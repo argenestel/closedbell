@@ -28,3 +28,27 @@
 [data-look="tape"] .chart-band-edge { stroke-width: 2; }
 [data-look="tape"] .pill { border-radius: 2px; border: 1px solid currentColor; background: none; }
 [data-look="tape"] .context-head h1, [data-look="tape"] .page-head h1 { letter-spacing: -0.01em; }
+
+/* ── note: banknote. Engraved green-grey; the ticket sits on the left like the order slip you fill in
+   first, sections are separated by double rules, and the ticket is a tinted slip rather than a card. ── */
+[data-look="note"] .workspace { grid-template-columns: minmax(340px, 390px) minmax(0, 1fr); }
+[data-look="note"] .vault-grid { grid-template-columns: minmax(320px, 370px) minmax(0, 1fr); }
+[data-look="note"] .workspace > .ticket, [data-look="note"] .vault-grid > .ticket { order: -1; }
+[data-look="note"] .ticket { background: var(--surface-2); border: 0; border-top: 4px double var(--accent); border-radius: 0 0 var(--r-card) var(--r-card); }
+[data-look="note"] .ticket .token-chip, [data-look="note"] .ticket .presets button, [data-look="note"] .ticket .flip { background: var(--surface); }
+[data-look="note"] .segmented { background: var(--surface-3); }
+[data-look="note"] .section { border-top: 3px double var(--line-strong); padding-top: 12px; }
+[data-look="note"] .facts { border-top: 3px double var(--line-strong); border-bottom: 3px double var(--line-strong); }
+[data-look="note"] .section-head h2 { font-size: var(--fs-lg); font-weight: 700; }
+[data-look="note"] .context-head h1, [data-look="note"] .page-head h1 { font-weight: 700; letter-spacing: -0.02em; font-size: 26px; }
+[data-look="note"] .tab-thumb,
+[data-theme="light"][data-look="note"] .tab-thumb { background: var(--accent-soft); box-shadow: none; }
+[data-look="note"] .tab.is-active { color: var(--accent-text); }
+[data-look="note"] .ticker { background: var(--surface-2); border-bottom: 3px double var(--line-strong); }
+[data-look="note"] .ticker-item.is-on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
+[data-look="note"] .chart-closed { fill: var(--surface-2); }
+[data-look="note"] .btn-primary { font-weight: 700; }
+@media (max-width: 960px) {
+  [data-look="note"] .workspace, [data-look="note"] .vault-grid { grid-template-columns: 1fr; }
+  [data-look="note"] .workspace > .ticket { order: 0; }
+}
