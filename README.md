@@ -29,6 +29,20 @@ All ids: `apps/agent/config/testnet.json`. Stock tokens are mocks priced from re
 - MCP server (stdio): `CLOSEDBELL_URL=https://<host> pnpm --filter @closedbell/agent mcp` — tools `closedbell_markets`, `closedbell_quote`, `closedbell_trade`, `closedbell_vault`, `closedbell_analyst`, `closedbell_faucet`.
 - Agent skill: `docs/agent-skill/SKILL.md`. SDK: `apps/agent/src/sdk/client.ts`.
 
+## Looks
+
+The web app ships five complete looks, each with a dark and a light theme. Switch from the footer or with `?look=`:
+
+| Look | `?look=` | Idea |
+|---|---|---|
+| After hours | `night` | Default. Blue-slate evening, cool paper by day; the desk's quote in cerulean, amber only for "widened". |
+| Ticker tape | `tape` | Paper and ink, IBM Plex with mono numerals, dense ruled rows, selected stock printed in reverse on the tape. |
+| Banknote | `note` | Engraved green-grey, Libre Franklin, ticket on the left as a slip, double rules. |
+| Board | `mono` | Black and white only, Archivo; colour reserved for price moves and desk decisions. |
+| Harbor | `harbor` | Roomy and rounded for first-time traders, Onest, teal, raised ticket and pill controls. |
+
+Palettes live in `apps/web/design/palettes.json`; `pnpm --filter @closedbell/web theme` regenerates `src/theme.css` and refuses to write it if any text or status colour misses WCAG AA. Per-look layout is in `src/looks.css`.
+
 ## Calibration
 Closed-market spreads are fitted to 2 years of real close→open gaps: the gap beats the quoted half-spread at most 9.8% of the time for any symbol (was up to 46.6%). `pnpm --filter @closedbell/agent backtest:gaps`, details in `docs/calibration.md`.
 

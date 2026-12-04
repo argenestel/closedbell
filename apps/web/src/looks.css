@@ -50,7 +50,7 @@
 [data-look="note"] .btn-primary { font-weight: 700; }
 @media (max-width: 960px) {
   [data-look="note"] .workspace, [data-look="note"] .vault-grid { grid-template-columns: 1fr; }
-  [data-look="note"] .workspace > .ticket { order: 0; }
+  [data-look="note"] .workspace > .ticket, [data-look="note"] .vault-grid > .ticket { order: 0; }
 }
 
 /* ── mono: board. Black and white only; colour is left to price moves and desk decisions. Structure
