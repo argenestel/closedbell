@@ -191,7 +191,7 @@ export interface PnlSummary {
   snapshots: { at: string; bookValueUsd: number }[];
 }
 
-export interface RiskEvent { at: string; kind: string; symbol?: string; message?: string; detail?: unknown }
+export interface RiskEvent { at: string; kind: "state" | "rebalance" | "error"; symbol?: string; mode?: string; reason?: string; side?: string; tokens?: number; cashUsd?: number; txId?: string; hcsTxId?: string }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: unknown) {
@@ -253,7 +253,7 @@ export const api = {
   withdrawInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string }>(`/api/vault/withdraw?account=${account}`),
   confirmWithdraw: (txId: string) => post<{ ok: boolean; payoutUsd?: number; reason?: string; hashscan?: string }>("/api/vault/withdraw/confirm", { txId }),
   pnl: () => get<PnlSummary>("/api/pnl"),
-  riskEvents: () => get<RiskEvent[]>("/api/risk/events"),
+  riskEvents: () => get<{ events: RiskEvent[] }>("/api/risk/events").then((r) => r.events ?? []),
   runScenario: async (id: string) => {
     const res = await fetch(`/api/scenarios/${id}`, { method: "POST" });
     if (!res.ok) throw new Error(`scenario returned ${res.status}`);

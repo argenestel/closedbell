@@ -28,6 +28,8 @@ import { decideByPolicy } from "./desk/policy.js";
 import { buildView, syntheticDepth } from "./desk/view.js";
 import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
+import { pnlSummary } from "./dealer/pnl.js";
+import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { balancesOf } from "./chain/balances.js";
 import { drip } from "./faucet.js";
 import { z } from "zod";
@@ -94,9 +96,19 @@ app.post("/api/faucet", async (c) => {
   return c.json(res, res.ok ? 200 : 400);
 });
 
+app.get("/api/pnl", (c) => {
+  try {
+    return c.json(pnlSummary());
+  } catch (err) {
+    return c.json({ error: "pnl unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
+
+app.get("/api/risk/events", (c) => c.json({ events: riskEvents(), last: lastRiskTick() }));
+
 app.get("/api/dealer", async (c) => {
   try {
-    return c.json(await deskStatus());
+    return c.json({ ...(await deskStatus()), risk: lastRiskTick()?.symbols ?? null });
   } catch (err) {
     return c.json({ error: "dealer unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
   }
@@ -238,4 +250,8 @@ app.post("/api/assess", async (c) => {
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`ClosedBell desk on http://localhost:${info.port} (${env.HEDERA_NETWORK})`);
+  if (networkConfig()?.network === "testnet" && process.env.RISK_LOOP !== "0") {
+    startRiskLoop({ intervalMs: 30_000 });
+    console.log("risk loop started (30s)");
+  }
 });

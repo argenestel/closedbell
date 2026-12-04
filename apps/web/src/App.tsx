@@ -143,7 +143,15 @@ export function App() {
                     {risk.data && risk.data.length > 0 ? (
                       <ul className="risk-list">
                         {risk.data.slice(0, 20).map((e, i) => (
-                          <li key={i}><span className="muted small">{localTime(e.at)}</span><b>{e.symbol ?? "Desk"}</b><span>{e.message ?? e.kind}</span></li>
+                          <li key={i}>
+                            <span className="muted small">{localTime(e.at)}</span>
+                            <b>{e.symbol ?? "Desk"}</b>
+                            <span>
+                              {e.kind === "state" && <><Pill tone={e.mode === "paused" ? "stop" : e.mode === "widened" ? "hold" : "fill"}>{e.mode}</Pill> {e.reason}</>}
+                              {e.kind === "rebalance" && <>Rebalanced via issuer: {e.side} {e.tokens?.toFixed(4)} tokens for ${e.cashUsd?.toFixed(2)}</>}
+                              {e.kind === "error" && <span className="down">{e.reason}</span>}
+                            </span>
+                          </li>
                         ))}
                       </ul>
                     ) : (
