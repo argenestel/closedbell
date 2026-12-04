@@ -20,6 +20,9 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "books", label: "Books" },
 ];
 
+// Mainnet pools are read for price checks; show the liquid reference pairs, not every meme pool.
+const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
+
 const hashscanTx = (network: string, txId: string) => {
   const [acct, rest] = txId.split("@");
   return rest ? `https://hashscan.io/${network}/transaction/${acct}-${rest.replace(".", "-")}` : `https://hashscan.io/${network}/transaction/${txId}`;
@@ -329,7 +332,7 @@ export function App() {
                     <table className="table">
                       <thead><tr><th scope="col">Pool</th><th scope="col">Fee</th><th scope="col" className="r">Price</th><th scope="col" className="r">TVL</th></tr></thead>
                       <tbody>
-                        {pools.data.slice(0, 20).map((pl) => (
+                        {pools.data.filter((pl) => BENCHMARK.has(pl.token0.symbol) && BENCHMARK.has(pl.token1.symbol)).slice(0, 12).map((pl) => (
                           <tr key={String(pl.id)}>
                             <td><span className="pair"><span className="pair-icons"><TokenIcon symbol={pl.token0.symbol} size={22} /><TokenIcon symbol={pl.token1.symbol} size={22} /></span><b>{pl.token0.symbol} / {pl.token1.symbol}</b></span></td>
                             <td className="muted num">{(pl.fee / 10_000).toFixed(2)}%</td>

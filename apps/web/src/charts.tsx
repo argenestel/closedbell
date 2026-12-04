@@ -96,10 +96,13 @@ export function TimeChart({
     });
     if (tail) segs.push({ kind: "gap", t0: last.t, t1: tail, x0: x, x1: x + gapUnit * k, stale: true });
 
+    // Sessions first: a gap shares its end time with the next session's first print, and that print
+    // belongs to the session, not to the gap's left edge.
     const tx = (t: number) => {
       for (const s of segs) {
-        if (t >= s.t0 && t <= s.t1) return s.kind === "session" ? s.x0 + ((t - s.t0) / Math.max(1, s.t1 - s.t0)) * (s.x1 - s.x0) : s.x0;
+        if (s.kind === "session" && t >= s.t0 && t <= s.t1) return s.x0 + ((t - s.t0) / Math.max(1, s.t1 - s.t0)) * (s.x1 - s.x0);
       }
+      for (const s of segs) if (t >= s.t0 && t <= s.t1) return s.x0;
       return t < segs[0].t0 ? segs[0].x0 : segs[segs.length - 1].x1;
     };
 
@@ -180,7 +183,7 @@ export function TimeChart({
             </div>
           )}
           {band && !h && (
-            <div className="chart-band-label" style={{ top: Math.min(height - PAD.b - 20, model.ty(band.lo) + 6) }}>
+            <div className="chart-band-label" style={{ top: model.ty(band.lo) + 26 > height - PAD.b ? Math.max(PAD.t, model.ty(band.hi) - 24) : model.ty(band.lo) + 6 }}>
               desk {format(band.lo)} / {format(band.hi)}
             </div>
           )}

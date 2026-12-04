@@ -103,13 +103,13 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
               <table className="table">
                 <thead><tr><th scope="col">Asset</th><th scope="col" className="r">Tokens</th><th scope="col" className="r">Fair value</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th></tr></thead>
                 <tbody>
-                  <tr><td><b>cbUSD</b> <span className="muted">cash</span></td><td className="r num">{nav.cashUsd.toFixed(2)}</td><td className="r num">$1.00</td><td className="r num">${nav.cashUsd.toFixed(2)}</td><td className="r num">{((nav.cashUsd / (book || 1)) * 100).toFixed(1)}%</td></tr>
+                  <tr><td><b>cbUSD</b> <span className="muted">cash</span></td><td className="r num">{nav.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="r num">$1.00</td><td className="r num">${nav.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="r num">{((nav.cashUsd / (book || 1)) * 100).toFixed(1)}%</td></tr>
                   {nav.positions.map((p) => (
                     <tr key={p.symbol}>
                       <td><b>m{p.symbol}</b></td>
                       <td className="r num">{p.tokens.toFixed(4)}</td>
                       <td className="r num">${p.fairValue.toFixed(2)}</td>
-                      <td className="r num">${p.valueUsd.toFixed(2)}</td>
+                      <td className="r num">${p.valueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className="r num">{((p.valueUsd / (book || 1)) * 100).toFixed(1)}%</td>
                     </tr>
                   ))}

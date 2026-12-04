@@ -142,7 +142,7 @@ number-flow-react { font-variant-numeric: tabular-nums; }
 .chart-grid { stroke: var(--line); stroke-width: 1; }
 .chart-axis { fill: var(--text-3); font-size: 11px; font-family: var(--font); font-variant-numeric: tabular-nums; }
 .chart-closed { fill: var(--surface-2); }
-.chart-stale { fill: var(--surface-2); opacity: 0.55; }
+.chart-stale { fill: var(--surface-2); }
 .chart-stale-line { stroke: var(--text-3); stroke-width: 1.5; stroke-dasharray: 3 4; }
 .chart-band { fill: var(--desk-soft); }
 .chart-band-edge { stroke: var(--desk); stroke-width: 1.5; }

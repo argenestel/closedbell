@@ -371,7 +371,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
             <div className={`status status-${q.mode === "open" ? "fill" : "hold"}`}>
               <p className="status-line">
                 <b>{q.mode === "open" ? "Live price, tight quote" : "Exchange closed, wider quote"}</b>
-                <span className="num">±{spreadPct?.toFixed(2)}%</span>
+                {q.mode !== "open" && <span className="num">±{spreadPct?.toFixed(2)}%</span>}
               </p>
               {q.mode !== "open" && (
                 <p className="status-why">Last real price is {age(q.referenceAgeSec ?? 0)} old{nextOpen ? `; opens ${etTime(nextOpen)}` : ""}.</p>
