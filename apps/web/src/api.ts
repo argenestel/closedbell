@@ -63,6 +63,7 @@ export interface Job {
   signature: string | null;
   digest: string;
   paidBy?: { payer?: string; amount?: number; txId: string };
+  execution?: { status: "none" | "not_sent" | "sent"; reason?: string; txId?: string };
 }
 
 export interface Books {

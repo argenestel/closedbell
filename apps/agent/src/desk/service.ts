@@ -117,7 +117,7 @@ function finish(
   // Honest about execution: decisions are not yet routed to a pool.
   // TODO: route fills to the mock mAAPL/mNVDA SaucerSwap testnet pools and book them as simulated.
   const execution: Job["execution"] = fills
-    ? { status: "not_sent", reason: view.replay ? "replay: no order is sent" : "testnet mock pools not deployed yet" }
+    ? { status: "not_sent", reason: view.replay ? "this is a replay, so no order is sent" : "testnet mock pools are not deployed yet" }
     : { status: "none" };
   const body = { mandate, final: d, view };
   const { digest, signature } = sign(body);
