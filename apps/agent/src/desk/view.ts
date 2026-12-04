@@ -18,7 +18,7 @@ export type DepthProvider = (
 ) => Promise<{ depth: DepthPoint[]; label: string }>;
 
 /** x*y=k pool with `liquidityUsd` per side and the token mid offset from fair by `midOffsetBps`. */
-export function syntheticDepth(liquidityUsd = 2_000, midOffsetBps = 0, feeBps = 30): DepthProvider {
+export function syntheticDepth(liquidityUsd = 25_000, midOffsetBps = 0, feeBps = 30): DepthProvider {
   return async (_s, notionalUsd, fair, side) => {
     const mid = fair * (1 + midOffsetBps / 10_000);
     const tokenReserve = liquidityUsd / mid;

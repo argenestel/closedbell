@@ -7,6 +7,7 @@
  *   GET  /api/books             operating book (real) and strategy book (simulated)
  *   GET  /api/scenarios         staged demo scenarios
  *   POST /api/scenarios/:id     run a scenario through the full pipeline (labelled replay, free)
+ *   POST /api/preview           free: what the desk would do now (rule policy, nothing recorded)
  *   POST /api/assess            paid: 402 with payment instructions until X-Payment-Tx verifies
  */
 import { serve } from "@hono/node-server";
@@ -21,6 +22,7 @@ import { SYMBOLS, type Symbol } from "./market/reference.js";
 import { SCENARIOS, scenarioMandate, type ScenarioId } from "./desk/scenarios.js";
 import { recentJobs, runJob } from "./desk/service.js";
 import { Mandate } from "./desk/types.js";
+import { decideByPolicy } from "./desk/policy.js";
 import { buildView, syntheticDepth } from "./desk/view.js";
 import { listPools } from "./saucerswap/index.js";
 
@@ -61,6 +63,39 @@ app.get("/api/market/:symbol", async (c) => {
 app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50), jobs: recentJobs() }));
 
 app.get("/api/books", (c) => c.json(summary()));
+
+/**
+ * Free preview of what the desk would do with an order right now: live market view + rule
+ * policy only. No Claude, no HCS, no signature, nothing recorded. Paying gets the real job.
+ */
+app.post("/api/preview", async (c) => {
+  const parsed = Mandate.safeParse({ customer: "preview", ...(await c.req.json().catch(() => ({}))) });
+  if (!parsed.success) return c.json({ error: "invalid order", issues: parsed.error.issues }, 400);
+  const m = parsed.data;
+  try {
+    const view = await buildView(m.symbol, m.notionalUsd, syntheticDepth(), m.side);
+    const d = decideByPolicy(m, view, Math.max((await deskBalanceHbar()) ?? 0, env.MIN_CASH_RESERVE_HBAR));
+    const full = view.depth.at(-1)!;
+    return c.json({
+      decision: d,
+      market: {
+        cashOpen: view.cashOpen,
+        referenceFresh: view.referenceFresh,
+        referencePrice: view.referencePrice,
+        referenceAgeSec: view.referenceAgeSec,
+        referenceSource: view.referenceSource,
+        nextCashOpen: view.nextCashOpen,
+        tokenPrice: full.avgPriceUsd,
+        depthSource: view.depthSource,
+      },
+      tokensOut: m.side === "buy" ? m.notionalUsd / full.avgPriceUsd : null,
+      feeHbar: env.ASSESSMENT_FEE_HBAR,
+      capBps: Math.min(m.maxPremiumBps, env.MAX_PREMIUM_BPS),
+    });
+  } catch (err) {
+    return c.json({ error: "preview unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
 
 /** Mainnet SaucerSwap V2 pools, largest first (read-only, cached in the module). */
 app.get("/api/pools", async (c) => {
