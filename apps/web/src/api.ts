@@ -21,63 +21,6 @@ export interface SessionReport {
   error?: string;
 }
 
-export interface Desk {
-  name: string;
-  network: string;
-  evmAddress: string | null;
-  accountId: string | null;
-  balanceHbar: number | null;
-  assessmentFeeHbar: number;
-  hcsTopicId: string | null;
-  hashscan: string | null;
-  llm: string;
-  referenceSource: string;
-}
-
-export interface Candidate {
-  kind: "execute" | "partial" | "defer" | "refuse" | "buy_evidence";
-  fraction: number;
-  premiumBps: number | null;
-  allowed: boolean;
-  reason: string;
-  plan?: { trigger: string; slices: { fraction: number; condition: string }[]; abortIf: string; refundUnfilled: boolean };
-  evidence?: { what: string; costHbar: number; couldFlipTo: string };
-}
-
-export interface Decision {
-  mandateId: string;
-  chosen: Candidate;
-  considered: Candidate[];
-  fairValuePerToken: number;
-  rationale: string;
-  decidedBy: "policy" | "llm";
-  at: string;
-  replay?: string;
-}
-
-export interface Job {
-  mandate: { id: string; customer: string; symbol: string; side: string; notionalUsd: number; maxPremiumBps: number };
-  decisions: Decision[];
-  final: Decision;
-  hcs: { sequence: number | null; txId: string | null; topicId: string; offline: boolean }[];
-  signature: string | null;
-  digest: string;
-  paidBy?: { payer?: string; amount?: number; txId: string };
-  execution?: { status: "none" | "not_sent" | "sent"; reason?: string; txId?: string };
-}
-
-export interface Books {
-  operating: {
-    revenueHbar: number;
-    costsHbar: number;
-    profitHbar: number;
-    capitalInHbar: number;
-    independentPayers: number;
-    entries: { id: string; at: string; kind: string; hbar: number; counterparty: string; memo: string; txId?: string }[];
-  };
-  strategy: { simulated: true; pnlUsd: number; fills: { id: string; at: string; symbol: string; side: string; tokens: number; avgPriceUsd: number; fairValueUsd: number }[] };
-}
-
 export interface Pool {
   id: number | string;
   token0: { symbol: string; id?: string; decimals?: number; priceUsd?: number | null };
@@ -86,38 +29,6 @@ export interface Pool {
   price?: number | null;
   tvlUsd?: number | null;
   volume24hUsd?: number | null;
-}
-
-export interface Scenario {
-  id: string;
-  title: string;
-  symbol: string;
-}
-
-export interface OrderInput {
-  id?: string;
-  customer?: string;
-  symbol: string;
-  side: "buy" | "sell";
-  notionalUsd: number;
-  maxPremiumBps: number;
-}
-
-export interface Preview {
-  decision: Decision;
-  market: {
-    cashOpen: boolean;
-    referenceFresh: boolean;
-    referencePrice: number;
-    referenceAgeSec: number;
-    referenceSource: string;
-    nextCashOpen: string | null;
-    tokenPrice: number;
-    depthSource: string;
-  };
-  tokensOut: number | null;
-  feeHbar: number;
-  capBps: number;
 }
 
 export interface DealerQuote {
@@ -146,7 +57,7 @@ export interface DealerStatus {
   bookValueUsd?: number;
   dailyPnlUsd: number;
   dailyLossLimitUsd: number;
-  symbols: { symbol: string; mode: string; bid: number | null; ask: number | null; fairValue: number | null; halfSpreadBps: number | null; reasons: string[]; inventoryTokens: number }[];
+  symbols: { symbol: string; mode: string; riskMode: "quoting" | "widened" | "paused"; reason: string; bid: number | null; ask: number | null; fairValue: number | null; halfSpreadBps: number | null; reasons: string[]; inventoryTokens: number; inventoryValueUsd: number }[];
 }
 
 export interface FillResult {
@@ -159,6 +70,7 @@ export interface FillResult {
 export interface NetworkInfo {
   network: string;
   vault: string;
+  hcsTopic?: string;
   tokens: { usd: { id: string; symbol: string }; lp: { id: string; symbol: string }; stocks: Record<string, { id: string; symbol: string; decimals: number }> };
 }
 
@@ -203,12 +115,6 @@ export interface AnalystSummary {
   lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; inputs?: { headlines: number; earnings: number } } | null;
 }
 
-export class ApiError extends Error {
-  constructor(message: string, public status: number, public body: unknown) {
-    super(message);
-  }
-}
-
 /** POST that returns the JSON body even for 4xx (the desk explains refusals in the body). */
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -223,8 +129,10 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface PricePoint { t: number; p: number }
+
 export const api = {
-  desk: () => get<Desk>("/api/desk"),
+  history: (symbol: string) => get<{ symbol: string; points: PricePoint[] }>(`/api/history/${symbol}`).then((r) => r.points),
   market: () => get<SessionReport[]>("/api/market"),
   tape: () => get<{ hcs: { sequence: number; at: string; message: unknown }[] }>("/api/tape"),
   pools: () => get<Pool[]>("/api/pools"),

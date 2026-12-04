@@ -49,6 +49,15 @@ export function WalletButton({ wallet, refreshKey }: { wallet: ReturnType<typeof
     };
   }, [wallet.account, refreshKey]);
 
+  if (!wallet.account && !WC_PROJECT_ID) {
+    // No wallet connection on this deployment: say what trades use instead of showing a dead button.
+    return (
+      <span className="demo-chip" title="Trades on this deployment settle from a testnet agent account. Add a WalletConnect project id to trade from HashPack.">
+        <i className="live-dot is-live" /> Demo agent
+      </span>
+    );
+  }
+
   if (!wallet.account) {
     return (
       <motion.button className="wallet-btn" onClick={wallet.connect} whileTap={{ scale: 0.97 }} disabled={wallet.connecting}>

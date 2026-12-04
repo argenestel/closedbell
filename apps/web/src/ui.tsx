@@ -27,68 +27,28 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
 }
 
 const TOKEN_COLORS: Record<string, string> = {
-  AAPL: "#8e8e93",
-  NVDA: "#5e9e0b",
-  TSLA: "#cc2a36",
-  SPY: "#3466c2",
-  HBAR: "#2b2b2b",
-  WHBAR: "#2b2b2b",
+  HBAR: "#3a3a3a",
+  WHBAR: "#3a3a3a",
   USDC: "#2775ca",
   SAUCE: "#1e9e7e",
   HBARX: "#0f7a60",
 };
 
-/** Letter-mark avatar. Stock tokens carry a small "m" badge: they are testnet mocks. */
+/** Crypto tokens are round letter marks. Stock tokens are square ticker marks: they're testnet mocks of a listed share. */
 export function TokenIcon({ symbol, size = 28, mock = false }: { symbol: string; size?: number; mock?: boolean }) {
   const clean = symbol.replace(/^HTS-/, "").replace(/\[.*\]$/, "");
-  const bg = TOKEN_COLORS[clean] ?? `hsl(${[...clean].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 30% 40%)`;
+  if (mock) {
+    return (
+      <span className="ticker-mark" style={{ width: size, height: size, fontSize: Math.max(8, size * (clean.length > 3 ? 0.26 : 0.32)) }} aria-hidden="true">
+        {clean}
+      </span>
+    );
+  }
+  const bg = TOKEN_COLORS[clean] ?? `hsl(${[...clean].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 28% 42%)`;
   return (
     <span className="token-icon" style={{ width: size, height: size, background: bg, fontSize: size * 0.4 }} aria-hidden="true">
       {clean.charAt(0)}
-      {mock && <i className="token-mock">m</i>}
     </span>
-  );
-}
-
-export function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-  return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="modal-layer"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-        >
-          <motion.div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={title}
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.98 }}
-            transition={SPRING.panel}
-          >
-            <header className="modal-head">
-              <h2>{title}</h2>
-              <button className="icon-btn" onClick={onClose} aria-label="Close">
-                <svg viewBox="0 0 20 20" width="16" height="16"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-              </button>
-            </header>
-            {children}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
   );
 }
 

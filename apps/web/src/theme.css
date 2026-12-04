@@ -1,7 +1,8 @@
 /*
  * ClosedBell theme tokens. See docs/ui-components.json → themeDirection.
- * Warm graphite neutrals, one amber "bell" accent for the primary action and active state,
- * status colours reserved for decisions. No gradients, no glow, no glass.
+ * Graphite neutrals, one amber "bell" accent reserved for the primary action, the selected state
+ * and the desk's quote band. Status colours only for desk decisions. No gradients, glow or glass.
+ * Radii step down with hierarchy (ticket 14, legs 10, rows 8) instead of one soft radius everywhere.
  */
 :root,
 [data-theme="dark"] {
@@ -14,7 +15,7 @@
   --line-strong: #403d38;
   --text: #f3f0ea;
   --text-2: #aaa49a;
-  --text-3: #77726a;
+  --text-3: #9a958b;
 
   --accent: #f0b84d;
   --accent-hover: #f6c76a;
@@ -24,7 +25,6 @@
 
   --fill: #4ccf8a;    --fill-bg: rgba(76, 207, 138, 0.12);
   --hold: #a9b8cc;    --hold-bg: rgba(169, 184, 204, 0.12);
-  --iris: #b6a3ff;    --iris-bg: rgba(182, 163, 255, 0.13);
   --stop: #ff7a6b;    --stop-bg: rgba(255, 122, 107, 0.12);
   --idle: #8d877d;    --idle-bg: rgba(141, 135, 125, 0.14);
   --up: #4ccf8a;
@@ -38,15 +38,15 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f7f5f1;
+  --bg: #f3f3f1;
   --surface: #ffffff;
-  --surface-2: #f2efe9;
-  --surface-3: #e9e5dd;
-  --line: #e7e2d9;
-  --line-strong: #d6cfc3;
-  --text: #1b1915;
-  --text-2: #5f5a51;
-  --text-3: #938c80;
+  --surface-2: #ebebe8;
+  --surface-3: #dfdfdb;
+  --line: #e0e0dc;
+  --line-strong: #c9c9c3;
+  --text: #19191a;
+  --text-2: #53534e;
+  --text-3: #686862;
 
   --accent: #f0b84d;
   --accent-hover: #e9ab33;
@@ -56,7 +56,6 @@
 
   --fill: #138a52;    --fill-bg: rgba(19, 138, 82, 0.1);
   --hold: #4f6480;    --hold-bg: rgba(79, 100, 128, 0.1);
-  --iris: #6047d6;    --iris-bg: rgba(96, 71, 214, 0.09);
   --stop: #c9372c;    --stop-bg: rgba(201, 55, 44, 0.09);
   --idle: #7d776c;    --idle-bg: rgba(125, 119, 108, 0.12);
   --up: #138a52;
@@ -73,16 +72,17 @@
   --display: "Funnel Display", "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 
-  --r-card: 24px;
-  --r-panel: 16px;
-  --r-row: 12px;
-  --r-btn: 14px;
+  --r-card: 14px;
+  --r-panel: 10px;
+  --r-row: 8px;
+  --r-btn: 10px;
   --r-pill: 999px;
 
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 15px;
   --fs-lg: 17px;
-  --fs-xl: 26px;
-  --fs-amount: 40px;
+  --fs-xl: 24px;
+  --fs-amount: 36px;
+  --fs-figure: 30px;
 }

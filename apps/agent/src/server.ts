@@ -18,7 +18,7 @@ import { deskAccountId, env, networkConfig } from "./config.js";
 import { deskBalanceHbar, HASHSCAN } from "./hedera/client.js";
 import { readTape } from "./hedera/hcs.js";
 import { sessionReport } from "./market/clocks.js";
-import { referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
+import { priceHistory, referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
 import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
 import { pnlSummary } from "./dealer/pnl.js";
@@ -62,6 +62,16 @@ app.get("/api/market/:symbol", async (c) => {
   const s = c.req.param("symbol").toUpperCase() as Symbol;
   if (!SYMBOLS.includes(s)) return c.json({ error: "unknown symbol" }, 404);
   return c.json(await sessionReport(s));
+});
+
+app.get("/api/history/:symbol", async (c) => {
+  const s = c.req.param("symbol").toUpperCase() as Symbol;
+  if (!SYMBOLS.includes(s)) return c.json({ error: "unknown symbol" }, 404);
+  try {
+    return c.json({ symbol: s, points: await priceHistory(s) });
+  } catch (err) {
+    return c.json({ error: "history unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
 });
 
 app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50) }));

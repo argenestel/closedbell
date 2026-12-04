@@ -43,12 +43,16 @@ export const localTime = (iso: string) =>
 
 export const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-export type Tone = "fill" | "hold" | "iris" | "stop" | "idle";
+export type Tone = "fill" | "hold" | "stop" | "idle";
 
-export const ACTION: Record<string, { label: string; tone: Tone }> = {
-  execute: { label: "Fill", tone: "fill" },
-  partial: { label: "Partial fill", tone: "fill" },
-  defer: { label: "Wait", tone: "hold" },
-  refuse: { label: "Refuse", tone: "stop" },
-  buy_evidence: { label: "Check facts", tone: "iris" },
-};
+/** "Dec 3, 2:08 PM" in local time */
+export const localDateTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Prices across very different magnitudes without scientific notation. */
+export function price(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const a = Math.abs(n);
+  const digits = a >= 1000 ? 2 : a >= 1 ? 4 : a >= 0.01 ? 5 : Math.min(12, 2 - Math.floor(Math.log10(a)) + 3);
+  return n.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: a >= 1 ? 2 : 0 });
+}

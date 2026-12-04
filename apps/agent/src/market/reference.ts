@@ -119,3 +119,23 @@ export async function getReference(symbol: Symbol): Promise<Reference> {
   refCache.set(symbol, { at: Date.now(), ref });
   return ref;
 }
+
+export interface PricePoint { t: number; p: number }
+const historyCache = new Map<Symbol, { at: number; points: PricePoint[] }>();
+
+/** Regular-session prices (15-minute bars) for the last few sessions; gaps between them are closures. */
+export async function priceHistory(symbol: Symbol): Promise<PricePoint[]> {
+  const hit = historyCache.get(symbol);
+  if (hit && Date.now() - hit.at < 60_000) return hit.points;
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=5d`, {
+    headers: { "User-Agent": "Mozilla/5.0 (ClosedBell desk)" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`yahoo ${res.status}`);
+  const body = (await res.json()) as { chart: { result: { timestamp?: number[]; indicators: { quote: { close: (number | null)[] }[] } }[] } };
+  const r = body.chart.result[0]!;
+  const close = r.indicators.quote[0]?.close ?? [];
+  const points = (r.timestamp ?? []).map((t, i) => ({ t: t * 1000, p: close[i] ?? NaN })).filter((x) => Number.isFinite(x.p));
+  historyCache.set(symbol, { at: Date.now(), points });
+  return points;
+}
