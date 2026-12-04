@@ -1,0 +1,5 @@
+# HTTPS in front of the agent. Replace the host with your domain, or keep the sslip.io name for the server IP.
+{$CLOSEDBELL_HOST} {
+	encode gzip
+	reverse_proxy 127.0.0.1:8787
+}

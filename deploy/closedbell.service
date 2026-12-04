@@ -1,0 +1,21 @@
+[Unit]
+Description=ClosedBell dealer agent (API, risk loop, AI analyst, web app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=opc
+WorkingDirectory=/opt/closedbell/apps/agent
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=384
+Environment=WEB_DIST=/opt/closedbell/apps/web/dist
+ExecStart=/usr/bin/node --import tsx src/server.ts
+Restart=always
+RestartSec=5
+# Secrets live in /opt/closedbell/.env and apps/agent/.env (mode 600), loaded by src/config.ts.
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -12,7 +12,7 @@ importers:
     dependencies:
       '@hashgraph/sdk':
         specifier: ^2.81.0
-        version: 2.81.0(bn.js@5.2.3)(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))
+        version: 2.81.0(bn.js@5.2.3)(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1))
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
@@ -53,6 +53,21 @@ importers:
       '@number-flow/react':
         specifier: ^0.6.2
         version: 0.6.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@reown/appkit':
+        specifier: ^1.8.24
+        version: 1.8.24(@types/react@19.3.3)(debug@4.4.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.2.0(react@19.3.1))(zod@3.25.76)
+      '@reown/appkit-common':
+        specifier: ^1.8.24
+        version: 1.8.24(typescript@7.0.2)(zod@3.25.76)
+      '@reown/appkit-controllers':
+        specifier: ^1.8.24
+        version: 1.8.24(@types/react@19.3.3)(react@19.3.1)(typescript@7.0.2)(zod@3.25.76)
+      '@reown/appkit-utils':
+        specifier: ^1.8.24
+        version: 1.8.24(@types/react@19.3.3)(debug@4.4.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.2.0(react@19.3.1))(valtio@2.1.7(@types/react@19.3.3)(react@19.3.1))(zod@3.25.76)
+      '@reown/walletkit':
+        specifier: ^1.7.0
+        version: 1.7.0(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1))(typescript@7.0.2)(zod@3.25.76)
       '@walletconnect/modal':
         specifier: ^2.7.0
         version: 2.7.0(@types/react@19.3.3)(react@19.3.1)
@@ -4076,7 +4091,7 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.3
 
-  '@hashgraph/cryptography@1.17.0(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))':
+  '@hashgraph/cryptography@1.17.0(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1))':
     dependencies:
       '@noble/curves': 1.8.1
       ansi-regex: 6.2.2
@@ -4089,7 +4104,7 @@ snapshots:
       debug: 4.4.1
       forge-light: 1.1.4
       js-base64: 3.7.7
-      react-native-get-random-values: 2.0.0(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))
+      react-native-get-random-values: 2.0.0(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1))
       spark-md5: 3.0.2
       strip-ansi: 7.1.2
       tweetnacl: 1.0.3
@@ -4117,14 +4132,14 @@ snapshots:
       protobufjs: 8.0.0
       strip-ansi: 7.1.2
 
-  '@hashgraph/sdk@2.81.0(bn.js@5.2.3)(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))':
+  '@hashgraph/sdk@2.81.0(bn.js@5.2.3)(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1))':
     dependencies:
       '@ethersproject/abi': 5.8.0
       '@ethersproject/bignumber': 5.8.0
       '@ethersproject/bytes': 5.8.0
       '@ethersproject/rlp': 5.8.0
       '@grpc/grpc-js': 1.12.6
-      '@hiero-ledger/cryptography': '@hashgraph/cryptography@1.17.0(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))'
+      '@hiero-ledger/cryptography': '@hashgraph/cryptography@1.17.0(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1))'
       '@hiero-ledger/proto': '@hashgraph/proto@2.26.0-beta.3(ansi-regex@6.2.2)(ansi-styles@6.2.3)(debug@4.4.1)(protobufjs@8.0.0)(strip-ansi@7.1.2)'
       ansi-regex: 6.2.2
       ansi-styles: 6.2.3
@@ -4611,13 +4626,6 @@ snapshots:
       react-native: 0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.3
-
-  '@react-native/virtualized-lists@0.88.1(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      invariant: 2.2.4
-      nullthrows: 1.1.1
-      react: 19.3.1
-      react-native: 0.88.1(@babel/core@7.29.16)(react@19.3.1)
 
   '@reown/appkit-common@1.8.24(typescript@7.0.2)(zod@3.22.4)':
     dependencies:
@@ -7702,10 +7710,10 @@ snapshots:
       fast-base64-decode: 1.0.0
       react-native: 0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1)
 
-  react-native-get-random-values@2.0.0(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1)):
+  react-native-get-random-values@2.0.0(react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1)):
     dependencies:
       fast-base64-decode: 1.0.0
-      react-native: 0.88.1(@babel/core@7.29.16)(react@19.3.1)
+      react-native: 0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1)
 
   react-native@0.88.1(@babel/core@7.29.16)(@types/react@19.3.3)(react@19.3.1):
     dependencies:
@@ -7741,46 +7749,6 @@ snapshots:
       yargs: 17.7.3
     optionalDependencies:
       '@types/react': 19.3.3
-    transitivePeerDependencies:
-      - '@babel/core'
-      - '@react-native-community/cli'
-      - '@react-native/metro-config'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1):
-    dependencies:
-      '@react-native/asset-utils': 0.88.1
-      '@react-native/codegen': 0.88.1(@babel/core@7.29.16)
-      '@react-native/community-cli-plugin': 0.88.1
-      '@react-native/gradle-plugin': 0.88.1
-      '@react-native/normalize-colors': 0.88.1
-      '@react-native/virtualized-lists': 0.88.1(react-native@0.88.1(@babel/core@7.29.16)(react@19.3.1))(react@19.3.1)
-      anser: 1.4.10
-      ansi-regex: 5.0.1
-      base64-js: 1.5.1
-      flow-enums-runtime: 0.0.6
-      flow-parser: 0.327.0
-      hermes-compiler: 260318099.0.5
-      invariant: 2.2.4
-      memoize-one: 5.2.1
-      metro-runtime: 0.87.3
-      metro-source-map: 0.87.3
-      nullthrows: 1.1.1
-      pretty-format: 29.7.0
-      promise: 8.3.0
-      react: 19.3.1
-      react-devtools-core: 6.1.5
-      react-refresh: 0.14.2
-      regenerator-runtime: 0.13.11
-      scheduler: 0.28.0
-      semver: 7.8.6
-      stacktrace-parser: 0.1.11
-      tinyglobby: 0.2.17
-      whatwg-fetch: 3.6.20
-      ws: 7.5.14
-      yargs: 17.7.3
     transitivePeerDependencies:
       - '@babel/core'
       - '@react-native-community/cli'
