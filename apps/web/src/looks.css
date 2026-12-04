@@ -85,3 +85,42 @@
 [data-look="mono"] .presets button, [data-look="mono"] .token-chip, [data-look="mono"] .flip { border-color: var(--text); }
 [data-look="mono"] .pill { background: none; border: 1px solid currentColor; border-radius: 0; }
 [data-look="mono"] .live-dot.is-live::after { display: none; }
+
+/* ── harbor: roomy and rounded for first-time traders. Bigger amounts and touch targets, a raised
+   ticket instead of an outlined one, pill controls, no rules between sections, just space. ── */
+[data-look="harbor"] { --fs-amount: 44px; --fs-md: 16px; }
+[data-look="harbor"] .content { max-width: 1120px; padding-top: 32px; }
+[data-look="harbor"] .workspace, [data-look="harbor"] .vault-grid { gap: 44px; }
+[data-look="harbor"] .ticket { border: 0; box-shadow: var(--float); padding: 18px 20px 20px; }
+[data-theme="dark"][data-look="harbor"] .ticket { background: var(--surface-2); }
+[data-look="harbor"] .tab, [data-look="harbor"] .tab-thumb { border-radius: var(--r-pill); }
+[data-look="harbor"] .tab-thumb,
+[data-theme="light"][data-look="harbor"] .tab-thumb { background: var(--accent-soft); box-shadow: none; }
+[data-look="harbor"] .tab.is-active { color: var(--accent-text); }
+[data-look="harbor"] .ticker { border-bottom: 0; gap: 6px; padding-top: 12px; padding-bottom: 4px; }
+[data-look="harbor"] .ticker-item { border-radius: var(--r-pill); padding: 6px 12px; background: var(--surface-2); }
+[data-look="harbor"] .ticker-item.is-on { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+[data-look="harbor"] .segmented, [data-look="harbor"] .segmented button, [data-look="harbor"] .segmented-thumb { border-radius: var(--r-pill); }
+[data-look="harbor"] .segmented button { padding: 8px 20px; }
+[data-look="harbor"] .presets button { border-radius: var(--r-pill); padding: 6px 14px; font-size: var(--fs-sm); }
+[data-look="harbor"] .presets button.is-on { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
+[data-look="harbor"] .token-chip { border-radius: var(--r-pill); padding: 8px 14px; }
+[data-look="harbor"] .btn-primary { border-radius: var(--r-pill); padding: 17px; font-size: var(--fs-lg); }
+[data-look="harbor"] .flip { border-radius: 50%; width: 38px; height: 38px; }
+[data-look="harbor"] .flip-wrap { border-top-style: dashed; }
+[data-look="harbor"] .section { border-top: 0; padding-top: 8px; }
+[data-look="harbor"] .section-head h2 { font-size: var(--fs-lg); }
+[data-look="harbor"] .facts { border: 0; gap: 10px; }
+[data-look="harbor"] .facts div, [data-look="harbor"] .facts div + div { border: 0; padding: 12px 14px; border-radius: var(--r-row); background: var(--surface-2); }
+[data-look="harbor"] .context-head h1, [data-look="harbor"] .page-head h1 { font-size: 28px; }
+[data-look="harbor"] .pill { border-radius: var(--r-pill); padding: 3px 10px; }
+[data-look="harbor"] .chart-band-edge { stroke-width: 2; }
+[data-look="harbor"] .chart-line { stroke-width: 2.25; }
+[data-look="harbor"] .status { border: 0; border-radius: var(--r-row); padding: 10px 12px; margin: 4px 0; background: var(--surface-2); }
+[data-theme="dark"][data-look="harbor"] .status { background: var(--surface-3); }
+@media (max-width: 960px) {
+  [data-look="harbor"] .facts div:nth-child(n + 3) { border-top: 0; }
+}
+@media (max-width: 720px) {
+  [data-look="harbor"] .amount, [data-look="harbor"] .amount-prefix { font-size: 34px; }
+}
