@@ -1,0 +1,146 @@
+/**
+ * Deterministic candidate generation + baseline choice.
+ * The policy enumerates every action the desk could take, prices each one, and marks which
+ * pass the rails. An LLM (if configured) may pick among allowed candidates and explain; the
+ * policy's own pick is the fallback and the benchmark.
+ */
+import { activeCapBps, checkMandate, validateCandidate } from "./rails.js";
+import type { Candidate, ContingentPlan, Decision, Mandate, MarketView } from "./types.js";
+
+const EVIDENCE = {
+  livePrice: { what: "live Pyth reference price (paid feed)", costHbar: 0.05 },
+  corporateAction: { what: "issuer corporate-action notice + multiplier", costHbar: 0.2 },
+} as const;
+
+/** A >35% move vs previous close with no reconciled action is treated as a unit problem, not a market move. */
+export function unitAnomaly(v: MarketView): boolean {
+  if (v.pendingCorporateAction) return true;
+  if (!v.previousClose) return false;
+  return Math.abs(v.referencePrice / v.previousClose - 1) > 0.35;
+}
+
+export function fairValuePerToken(v: MarketView): number {
+  return v.sharesPerToken * v.referencePrice;
+}
+
+export function premiumBps(m: Mandate, fair: number, px: number): number {
+  const raw = m.side === "buy" ? px / fair - 1 : fair / px - 1;
+  return Math.round(raw * 10_000);
+}
+
+function openPlan(m: Mandate, v: MarketView, remaining: number): ContingentPlan {
+  const cut = (f: number) => Math.round(f * remaining * 100) / 100;
+  return {
+    trigger: v.nextCashOpen ? `cash session opens (${v.nextCashOpen}) and reference is live` : "reference becomes live",
+    slices: [
+      { fraction: cut(0.4), condition: `first live print; premium ≤ ${m.maxPremiumBps}bps` },
+      { fraction: cut(0.4), condition: "+15 min; premium still within cap" },
+      { fraction: cut(0.2), condition: "+30 min; premium still within cap" },
+    ],
+    abortIf: `opening print erases the apparent discount (premium > ${m.maxPremiumBps}bps) or mandate expires`,
+    refundUnfilled: true,
+  };
+}
+
+export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list: Candidate[]; fair: number; rails: string[] } {
+  const rails = checkMandate(m, v, cashHbar);
+  const fair = fairValuePerToken(v);
+  const list: Candidate[] = [];
+  const cap = activeCapBps(m, v);
+
+  list.push({
+    kind: "refuse",
+    fraction: 0,
+    premiumBps: null,
+    allowed: true,
+    reason: rails.ok ? "decline the mandate and return the customer's notional" : rails.failures.join("; "),
+  });
+  if (!rails.ok) return { list, fair, rails: rails.checked };
+
+  const full = v.depth.at(-1)!;
+  const fullPrem = premiumBps(m, fair, full.avgPriceUsd);
+  list.push({ kind: "execute", fraction: 1, premiumBps: fullPrem, allowed: false, reason: `fill 100% at ${fullPrem}bps vs fair value` });
+
+  const fitting = v.depth.filter((d) => d.fraction < 1 && cap !== null && premiumBps(m, fair, d.avgPriceUsd) <= cap);
+  const best = fitting.at(-1);
+  if (best) {
+    const prem = premiumBps(m, fair, best.avgPriceUsd);
+    list.push({
+      kind: "partial",
+      fraction: best.fraction,
+      premiumBps: prem,
+      allowed: false,
+      reason: `fill ${Math.round(best.fraction * 100)}% now at ${prem}bps; larger sizes breach the cap`,
+      plan: openPlan(m, v, 1 - best.fraction),
+    });
+  }
+
+  list.push({
+    kind: "defer",
+    fraction: 0,
+    premiumBps: null,
+    allowed: true,
+    reason: v.cashOpen ? "wait for a live, within-cap quote" : "cash market closed: the token print is not information",
+    plan: openPlan(m, v, 1),
+  });
+
+  // Value-of-information gate: only offer evidence that could change the action.
+  if (unitAnomaly(v)) {
+    list.push({
+      kind: "buy_evidence",
+      fraction: 0,
+      premiumBps: null,
+      allowed: false,
+      reason: "reference moved >35% vs previous close: confirm split/dividend and multiplier before any fill",
+      evidence: { ...EVIDENCE.corporateAction, couldFlipTo: "partial" },
+    });
+  } else if (v.cashOpen && !v.referenceFresh) {
+    list.push({
+      kind: "buy_evidence",
+      fraction: 0,
+      premiumBps: null,
+      allowed: false,
+      reason: `market open but reference is ${v.referenceAgeSec}s old (${v.referenceSource}); a live price could unlock execution`,
+      evidence: { ...EVIDENCE.livePrice, couldFlipTo: "execute" },
+    });
+  }
+
+  for (const c of list) {
+    if (c.kind === "refuse" || c.kind === "defer") continue;
+    const err = validateCandidate(c, m, v);
+    if (c.kind === "buy_evidence") c.allowed = err === null;
+    else c.allowed = err === null && !unitAnomaly(v);
+    if (err) c.reason += ` — blocked: ${err}`;
+    else if (c.kind !== "buy_evidence" && unitAnomaly(v)) c.reason += " — blocked: unreconciled unit anomaly";
+  }
+  return { list, fair, rails: rails.checked };
+}
+
+/** Baseline policy pick (also the fallback when no LLM is configured). */
+export function policyChoice(list: Candidate[], m: Mandate, v: MarketView): Candidate {
+  const by = (k: Candidate["kind"]) => list.find((c) => c.kind === k && c.allowed);
+  const expiresBeforeOpen = m.expiresAt && v.nextCashOpen && Date.parse(m.expiresAt) < Date.parse(v.nextCashOpen);
+  return (
+    by("buy_evidence") ??
+    by("execute") ??
+    by("partial") ??
+    (expiresBeforeOpen ? undefined : by("defer")) ??
+    list.find((c) => c.kind === "refuse")!
+  );
+}
+
+export function decideByPolicy(m: Mandate, v: MarketView, cashHbar: number): Decision {
+  const { list, fair, rails } = candidates(m, v, cashHbar);
+  const chosen = policyChoice(list, m, v);
+  return {
+    mandateId: m.id,
+    chosen,
+    considered: list,
+    fairValuePerToken: fair,
+    rationale: chosen.reason,
+    decidedBy: "policy",
+    railsChecked: rails,
+    at: v.now,
+    replay: v.replay,
+  };
+}
