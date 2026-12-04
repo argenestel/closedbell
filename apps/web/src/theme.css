@@ -177,8 +177,8 @@
 }
 
 [data-look="mono"] {
-  --font: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --display: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --display: "Archivo", ui-sans-serif, system-ui, sans-serif;
   --num: inherit;
   --r-card: 2px; --r-panel: 2px; --r-row: 2px; --r-btn: 2px;
 }

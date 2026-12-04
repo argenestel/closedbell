@@ -52,3 +52,36 @@
   [data-look="note"] .workspace, [data-look="note"] .vault-grid { grid-template-columns: 1fr; }
   [data-look="note"] .workspace > .ticket { order: 0; }
 }
+
+/* ── mono: board. Black and white only; colour is left to price moves and desk decisions. Structure
+   comes from weight and ink rules instead of fills: an outlined ticket, underline tabs, big figures. ── */
+[data-look="mono"] { --fs-amount: 42px; --fs-figure: 40px; }
+[data-look="mono"] .topbar { border-bottom: 1px solid var(--text); }
+[data-look="mono"] .tab-thumb,
+[data-theme="light"][data-look="mono"] .tab-thumb { inset: auto 8px -11px; height: 3px; border-radius: 0; background: var(--text); box-shadow: none; }
+[data-look="mono"] .tab.is-active { font-weight: 700; }
+[data-look="mono"] .ticker { border-bottom: 1px solid var(--text); }
+[data-look="mono"] .ticker-item { border-radius: 0; }
+[data-look="mono"] .ticker-item.is-on { background: none; box-shadow: inset 0 -3px 0 var(--text); }
+[data-look="mono"] .ticket { background: transparent; border: 2px solid var(--text); }
+[data-look="mono"] .segmented, [data-look="mono"] .segmented-thumb,
+[data-theme="light"][data-look="mono"] .segmented-thumb { border-radius: 0; }
+[data-look="mono"] .segmented { background: none; border: 1px solid var(--text); padding: 2px; }
+[data-look="mono"] .segmented-thumb,
+[data-theme="light"][data-look="mono"] .segmented-thumb { background: var(--text); box-shadow: none; }
+[data-look="mono"] .segmented button.is-on { color: var(--bg); }
+[data-look="mono"] .amount, [data-look="mono"] .amount-prefix { font-weight: 700; letter-spacing: -0.045em; }
+[data-look="mono"] .context-price > span { font-size: 44px; font-weight: 700; letter-spacing: -0.045em; }
+[data-look="mono"] .context-head h1, [data-look="mono"] .page-head h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.035em; }
+[data-look="mono"] .section { border-top: 1px solid var(--text); }
+[data-look="mono"] .section-head h2 { font-weight: 800; }
+[data-look="mono"] .facts { border-top: 1px solid var(--text); border-bottom: 1px solid var(--text); }
+[data-look="mono"] .facts dd { font-size: var(--fs-lg); font-weight: 700; }
+[data-look="mono"] .summary dd { font-size: 22px; font-weight: 700; }
+[data-look="mono"] .chart-closed { fill: var(--surface-2); }
+[data-look="mono"] .chart-band { fill: none; }
+[data-look="mono"] .chart-band-edge { stroke-dasharray: 2 3; stroke-width: 1.5; }
+[data-look="mono"] .btn-primary { border-radius: 0; font-weight: 700; }
+[data-look="mono"] .presets button, [data-look="mono"] .token-chip, [data-look="mono"] .flip { border-color: var(--text); }
+[data-look="mono"] .pill { background: none; border: 1px solid currentColor; border-radius: 0; }
+[data-look="mono"] .live-dot.is-live::after { display: none; }

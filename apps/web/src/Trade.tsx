@@ -159,7 +159,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
       />
 
       <dl className="facts">
-        <div><dt>Desk spread</dt><dd className="num">{row?.halfSpreadBps != null ? `±${(row.halfSpreadBps / 100).toFixed(2)}%` : "paused"}</dd></div>
+        <div><dt>Desk spread</dt><dd className="num">{row?.halfSpreadBps != null ? `±${(row.halfSpreadBps / 100).toFixed(2)}%` : row ? "not quoting" : "—"}</dd></div>
         <div><dt>Desk holds</dt><dd className="num">{row ? `${row.inventoryTokens.toFixed(4)} m${symbol}` : "—"}</dd></div>
         <div><dt>Last real price</dt><dd className="num">{report ? `${age(report.reference.ageSec)} ago` : "—"}</dd></div>
         <div><dt>Desk mode</dt><dd>{row ? row.riskMode : "—"}</dd></div>

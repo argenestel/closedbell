@@ -9,7 +9,7 @@ export const LOOKS = {
   night: { font: "Hanken Grotesk", num: null, r: [14, 10, 8], note: "After hours: blue-slate evening, the desk quote in cerulean. Default." },
   tape: { font: "IBM Plex Sans", num: "IBM Plex Mono", r: [4, 3, 2], note: "Ticker tape: paper and ink, mono numerals, dense; the desk quote stamped in blue." },
   note: { font: "Libre Franklin", num: null, r: [10, 8, 6], note: "Banknote: engraved green-grey, ticket on the left, double rules." },
-  mono: { font: "Schibsted Grotesk", num: null, r: [2, 2, 2], note: "Board: black and white; colour only for price moves and desk decisions." },
+  mono: { font: "Archivo", num: null, r: [2, 2, 2], note: "Board: black and white; colour only for price moves and desk decisions." },
   harbor: { font: "Onest", num: null, r: [22, 16, 12], note: "Harbor: roomy and rounded for first-time traders, teal." },
 };
 
