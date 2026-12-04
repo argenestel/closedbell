@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
 allowBuilds:
+  '@reown/appkit': false
   esbuild: true
   protobufjs: true
