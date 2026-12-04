@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deskAccountId, env, networkConfig } from "../config.js";
 import { publish } from "../hedera/hcs.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
@@ -18,11 +21,21 @@ export interface Rebalance extends Awaited<ReturnType<typeof issuerSwap>> {
 }
 export interface RiskError { kind: "error"; at: string; reason: string; symbol?: Symbol }
 export type RiskEvent = (StateChange | Rebalance | RiskError) & { hcsTxId?: string };
-const events: RiskEvent[] = [];
+// Recent events survive restarts (the full history is on the HCS topic).
+const EVENTS_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../data/risk-events.json");
+const events: RiskEvent[] = (() => {
+  if (process.env.NODE_TEST_CONTEXT) return [];
+  try { return existsSync(EVENTS_FILE) ? (JSON.parse(readFileSync(EVENTS_FILE, "utf8")) as RiskEvent[]).slice(-100) : []; } catch { return []; }
+})();
 
 function remember(event: RiskEvent) {
   events.push(event);
   if (events.length > 100) events.shift();
+  if (process.env.NODE_TEST_CONTEXT) return;
+  try {
+    mkdirSync(dirname(EVENTS_FILE), { recursive: true });
+    writeFileSync(EVENTS_FILE, JSON.stringify(events));
+  } catch {}
 }
 
 export function riskEvents(): RiskEvent[] {

@@ -78,7 +78,7 @@ function ExpiryRing({ expiresAt, ttlSec }: { expiresAt: string; ttlSec: number }
 const COMPONENTS: { key: "baseBps" | "stalenessBps" | "eventBps" | "sizeBps"; label: string; hint: string }[] = [
   { key: "baseBps", label: "Desk edge", hint: "the minimum the desk charges" },
   { key: "stalenessBps", label: "Price could have moved", hint: "time since the last real stock price, scaled by how volatile the stock is" },
-  { key: "eventBps", label: "Open approaching", hint: "extra width before the exchange opens" },
+  { key: "eventBps", label: "Events ahead", hint: "extra width before the open, plus anything the AI analyst flagged (earnings, halts, headlines)" },
   { key: "sizeBps", label: "Order size", hint: "bigger orders use more of the desk's inventory" },
 ];
 
@@ -300,6 +300,9 @@ export function Trade({ reports, network, account, onConnect, onFilled }: {
                       </li>
                     );
                   })}
+                  {q.reasons?.filter((r) => r.includes("AI analyst")).map((r) => (
+                    <li key={r} className="why-note">{r.replace(/^event risk: /, "")}</li>
+                  ))}
                   {q.components.skewBps !== 0 && (
                     <li className="why-note">
                       Prices lean {q.components.skewBps < 0 ? "lower: the desk holds extra and would rather sell" : "higher: the desk is short and would rather buy"} ({(Math.abs(q.components.skewBps) / 100).toFixed(2)}%).

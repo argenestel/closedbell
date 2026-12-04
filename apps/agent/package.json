@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "mcp": "tsx src/mcp.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "account:create": "tsx scripts/create-account.ts",
@@ -17,12 +18,13 @@
     "setup:testnet": "tsx scripts/setup-testnet.ts",
     "e2e:fill": "tsx scripts/e2e-fill.ts",
     "e2e:vault": "tsx scripts/e2e-vault.ts",
-    "risk:smoke": "tsx scripts/risk-smoke.ts"
+    "risk:smoke": "tsx scripts/risk-smoke.ts",
+    "backtest:gaps": "tsx scripts/backtest-gaps.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
     "@hashgraph/sdk": "^2.81.0",
     "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "dotenv": "^18.0.10",
     "ethers": "^6.17.0",
     "hono": "^4.13.23",

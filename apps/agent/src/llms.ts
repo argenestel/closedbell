@@ -1,0 +1,34 @@
+/** Served at /llms.txt so LLM agents can discover how to trade with the desk. */
+export const LLMS_TXT = `# ClosedBell
+
+> An AI dealer for tokenized US stocks on Hedera testnet. It quotes firm two-sided prices 24/7,
+> widens when the exchange is closed or an event is coming, and settles every trade as one atomic
+> Hedera transaction against its LP vault.
+
+Network: Hedera testnet. Tokens: cbUSD (6 decimals) and mock stock tokens mAAPL, mNVDA, mTSLA, mSPY,
+mQQQ, mMSFT, mGOOGL, mAMZN (8 decimals). Ids: GET /api/network.
+
+## Trade (any agent)
+1. POST /api/quote {"symbol":"AAPL","side":"buy","sizeUsd":100}
+   -> firm quote with quoteId, price, tokens, expiresAt (15s open / 30s closed), and the spread breakdown.
+2. POST /api/fill/prepare {"quoteId":"...","taker":"0.0.x"}
+   -> txBase64: one TransferTransaction (taker pays, vault delivers) already signed by the vault.
+3. Verify the bytes match the quote, sign with your key, then
+   POST /api/fill/submit {"quoteId":"...","signedTx":"<base64>"} -> settled fill + HashScan link.
+The TypeScript SDK (apps/agent/src/sdk/client.ts, ClosedBellClient.trade) does all three and verifies the bytes.
+Your account must be associated with cbUSD and the stock token (or have auto-association slots).
+Test dollars: POST /api/faucet {"account":"0.0.x"} (1,000 cbUSD per day).
+
+## Read
+- GET /api/dealer      per-symbol bid/ask, fair value, mode (quoting/widened/paused) and why
+- GET /api/analyst     the AI event-risk analyst's current view per symbol (earnings, halts, headlines)
+- GET /api/vault       LP vault NAV per share and holdings
+- GET /api/pnl         P&L split into spread earned, inventory, costs; recent fills
+- GET /api/risk/events risk-loop decisions (also on the HCS topic)
+
+## MCP
+An MCP server (stdio) wraps these tools: run \`pnpm --filter @closedbell/agent mcp\` with CLOSEDBELL_URL set.
+
+## Rules
+Testnet only. Quotes expire; refused or paused quotes say why. Max quote $2,000. Never sign bytes you did not verify.
+`;

@@ -64,6 +64,7 @@ export function App() {
   const nav = useLive(api.vault, 15_000);
   const pnl = useLive(api.pnl, 10_000);
   const risk = useLive(api.riskEvents, 15_000);
+  const analyst = useLive(api.analyst, 60_000);
 
   const reports = (market.data ?? []).filter((r) => !r.error);
   const network = net.data?.network ?? "testnet";
@@ -138,6 +139,27 @@ export function App() {
                     </div>
                   </div>
                   <div className="card"><FillsTable pnl={p} network={network} /></div>
+                  <div className="card">
+                    <div className="card-head">
+                      <h2>AI analyst</h2>
+                      <Pill tone={analyst.data?.configured ? "iris" : "idle"}>{analyst.data?.configured ? analyst.data.model.split("/").pop() : "Off"}</Pill>
+                    </div>
+                    <p className="muted small">
+                      Reads upcoming earnings and fresh headlines every {analyst.data?.intervalMin ?? 30} minutes and decides which stocks need a wider spread or a pause. It can only widen or pause, never tighten, and every change is logged on Hedera.
+                      {analyst.data?.lastRun && <> Last run {localTime(analyst.data.lastRun.at)}{analyst.data.lastRun.ok ? "" : `: failed (${analyst.data.lastRun.error})`}.</>}
+                    </p>
+                    {analyst.data ? (
+                      <ul className="risk-list">
+                        {analyst.data.views.map((v) => (
+                          <li key={v.symbol}>
+                            <span><Pill tone={!v.live ? "idle" : v.pause ? "stop" : v.risk === "high" || v.risk === "elevated" ? "hold" : "fill"}>{v.live ? (v.pause ? "paused" : v.risk) : "—"}</Pill></span>
+                            <b>{v.symbol}</b>
+                            <span>{v.live && v.extraBps > 0 ? `+${(v.extraBps / 100).toFixed(2)}% wider: ` : ""}{v.reason}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <SkeletonRows rows={4} />}
+                  </div>
                   <div className="card">
                     <div className="card-head"><h2>Risk agent</h2><Pill tone="iris">Live</Pill></div>
                     {risk.data && risk.data.length > 0 ? (

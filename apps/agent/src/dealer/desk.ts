@@ -6,6 +6,7 @@ import { unitAnomaly } from "../desk/policy.js";
 import { parseKey } from "../hedera/client.js";
 import { sessionReport } from "../market/clocks.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
+import { analystEventRisk, analystPause } from "./analyst.js";
 import { dailyRiskLimits } from "./pnl.js";
 import { DEFAULT_CONFIG, quote, type MarketState, type Quote, type TakerSide } from "./quote.js";
 
@@ -50,6 +51,7 @@ export async function marketState(symbol: Symbol, now = new Date()): Promise<Mar
     cashOpen: r.cashOpen,
     nextOpen: r.nextCashChange?.opens ? new Date(r.nextCashChange.at) : null,
     unitAnomaly: anomaly,
+    eventRisk: analystEventRisk(symbol, now),
   };
 }
 
@@ -102,6 +104,8 @@ export async function currentBook(): Promise<Book> {
 /** Both the RFQ and the risk/status views apply the rails to the same marked inventory. */
 function bookQuote(ctx: MarkedBook, symbol: Symbol, side: TakerSide, sizeUsd: number): Quote {
   const { book, bookValueUsd } = ctx;
+  const paused = analystPause(symbol, ctx.markets[symbol].now);
+  if (paused) return { ok: false, symbol, mode: "paused", reasons: [paused] };
   const tokens = book.tokens[symbol] ?? 0;
   // The concentration rail applies only when the vault takes on more of this stock.
   const config = side === "buy" ? { ...DEFAULT_CONFIG, maxInventoryShare: 1 } : DEFAULT_CONFIG;

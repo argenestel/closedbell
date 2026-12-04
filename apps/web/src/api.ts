@@ -193,6 +193,16 @@ export interface PnlSummary {
 
 export interface RiskEvent { at: string; kind: "state" | "rebalance" | "error"; symbol?: string; mode?: string; reason?: string; side?: string; tokens?: number; cashUsd?: number; txId?: string; hcsTxId?: string }
 
+export interface AnalystView { symbol: string; risk: "none" | "low" | "elevated" | "high"; extraBps: number; pause: boolean; reason: string; at?: string; expiresAt?: string; model?: string; live: boolean }
+export interface AnalystSummary {
+  configured: boolean;
+  model: string;
+  provider: string;
+  intervalMin: number;
+  views: AnalystView[];
+  lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; inputs?: { headlines: number; earnings: number } } | null;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: unknown) {
     super(message);
@@ -216,29 +226,8 @@ async function get<T>(path: string): Promise<T> {
 export const api = {
   desk: () => get<Desk>("/api/desk"),
   market: () => get<SessionReport[]>("/api/market"),
-  tape: () => get<{ hcs: { sequence: number; at: string; message: unknown }[]; jobs: Job[] }>("/api/tape"),
-  books: () => get<Books>("/api/books"),
+  tape: () => get<{ hcs: { sequence: number; at: string; message: unknown }[] }>("/api/tape"),
   pools: () => get<Pool[]>("/api/pools"),
-  scenarios: () => get<Scenario[]>("/api/scenarios"),
-  preview: async (o: OrderInput) => {
-    const res = await fetch("/api/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
-    if (!res.ok) throw new Error(`preview returned ${res.status}`);
-    return (await res.json()) as Preview;
-  },
-  /** Paid assessment. Throws ApiError with the server's reason when payment isn't verified. */
-  assess: async (o: OrderInput & { id: string; customer: string }, txId: string) => {
-    const res = await fetch("/api/assess", {
-      method: "POST",
-      headers: { "content-type": "application/json", "X-Payment-Tx": txId },
-      body: JSON.stringify(o),
-    });
-    const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      const b = body as { error?: string; reason?: string } | null;
-      throw new ApiError(b?.reason ?? b?.error ?? `assess returned ${res.status}`, res.status, body);
-    }
-    return body as Job;
-  },
   dealer: () => get<DealerStatus>("/api/dealer"),
   network: () => get<NetworkInfo>("/api/network"),
   account: (id: string) => get<AccountView>(`/api/account/${id}`),
@@ -254,9 +243,5 @@ export const api = {
   confirmWithdraw: (txId: string) => post<{ ok: boolean; usd?: number; feeUsd?: number; reason?: string }>("/api/vault/withdraw/confirm", { txId }),
   pnl: () => get<PnlSummary>("/api/pnl"),
   riskEvents: () => get<{ events: RiskEvent[] }>("/api/risk/events").then((r) => r.events ?? []),
-  runScenario: async (id: string) => {
-    const res = await fetch(`/api/scenarios/${id}`, { method: "POST" });
-    if (!res.ok) throw new Error(`scenario returned ${res.status}`);
-    return (await res.json()) as Job;
-  },
+  analyst: () => get<AnalystSummary>("/api/analyst"),
 };
