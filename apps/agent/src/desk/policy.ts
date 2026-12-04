@@ -31,13 +31,13 @@ export function premiumBps(m: Mandate, fair: number, px: number): number {
 function openPlan(m: Mandate, v: MarketView, remaining: number): ContingentPlan {
   const cut = (f: number) => Math.round(f * remaining * 100) / 100;
   return {
-    trigger: v.nextCashOpen ? `cash session opens (${v.nextCashOpen}) and reference is live` : "reference becomes live",
+    trigger: v.nextCashOpen ? "stock market opens and a live price is available" : "a live stock price is available",
     slices: [
-      { fraction: cut(0.4), condition: `first live print; premium ≤ ${m.maxPremiumBps}bps` },
-      { fraction: cut(0.4), condition: "+15 min; premium still within cap" },
-      { fraction: cut(0.2), condition: "+30 min; premium still within cap" },
+      { fraction: cut(0.4), condition: `at the first live price, if it is within ${pctText(m.maxPremiumBps)} of fair value` },
+      { fraction: cut(0.4), condition: "15 minutes later, if the price is still inside the limit" },
+      { fraction: cut(0.2), condition: "30 minutes later, if the price is still inside the limit" },
     ],
-    abortIf: `opening print erases the apparent discount (premium > ${m.maxPremiumBps}bps) or mandate expires`,
+    abortIf: `opening price wipes out the discount (more than ${pctText(m.maxPremiumBps)} over fair value) or the order expires`,
     refundUnfilled: true,
   };
 }
