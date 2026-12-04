@@ -13,7 +13,7 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { deskAccountId, env } from "./config.js";
-import { deskBalanceHbar, HASHSCAN, verifyPayment } from "./hedera/client.js";
+import { canonicalTxId, deskBalanceHbar, HASHSCAN, verifyPayment } from "./hedera/client.js";
 import { readTape } from "./hedera/hcs.js";
 import { hasTx, recordOperating, summary } from "./ledger/books.js";
 import { sessionReport } from "./market/clocks.js";
@@ -27,7 +27,7 @@ import { listPools } from "./saucerswap/index.js";
 const app = new Hono();
 app.use("/api/*", cors());
 
-const usedPayments = new Set<string>();
+const inFlight = new Set<string>();
 
 app.get("/api/health", (c) => c.json({ ok: true }));
 
@@ -99,38 +99,51 @@ app.post("/api/assess", async (c) => {
   const parsed = Mandate.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid mandate", issues: parsed.error.issues }, 400);
   const mandate = parsed.data;
+  const memo = `closedbell:${mandate.id}`;
 
-  const txId = c.req.header("X-Payment-Tx");
+  const rawTx = c.req.header("X-Payment-Tx");
   const accountId = deskAccountId();
-  if (!txId) {
+  if (!rawTx) {
     return c.json(
       {
         error: "payment required",
         payTo: accountId ?? env.DESK_EVM_ADDRESS,
         network: env.HEDERA_NETWORK,
         amountHbar: env.ASSESSMENT_FEE_HBAR,
-        memo: `closedbell:${mandate.id}`,
-        retryWith: "X-Payment-Tx: <hedera transaction id>",
+        memo,
+        mandateId: mandate.id,
+        retryWith: "Resend the same mandate (including this mandateId) with header X-Payment-Tx: <hedera transaction id>",
       },
       402,
     );
   }
-  if (usedPayments.has(txId) || hasTx(txId)) return c.json({ error: "payment already used" }, 409);
-  const pay = await verifyPayment(txId, env.ASSESSMENT_FEE_HBAR);
-  if (!pay.ok) return c.json({ error: "payment not verified", reason: pay.reason }, 402);
-  usedPayments.add(txId);
+  const txId = canonicalTxId(rawTx);
+  if (!txId) return c.json({ error: "malformed X-Payment-Tx" }, 400);
+  // Lock on the canonical id before any await so concurrent duplicates cannot both pass.
+  if (inFlight.has(txId) || hasTx(txId)) return c.json({ error: "payment already used" }, 409);
+  inFlight.add(txId);
+  try {
+    const pay = await verifyPayment(txId, env.ASSESSMENT_FEE_HBAR, memo);
+    if (!pay.ok) return c.json({ error: "payment not verified", reason: pay.reason }, 402);
 
-  recordOperating({
-    kind: "fee_revenue",
-    hbar: pay.amount!,
-    usd: null,
-    counterparty: pay.payer ?? "unknown",
-    memo: `assessment ${mandate.id} ${mandate.symbol}`,
-    txId,
-  });
+    const view = await buildView(mandate.symbol, mandate.notionalUsd, syntheticDepth(), mandate.side);
+    const job = await runJob(mandate, view, { payer: pay.payer, amount: pay.amount, txId });
 
-  const view = await buildView(mandate.symbol, mandate.notionalUsd, syntheticDepth());
-  return c.json(await runJob(mandate, view, { payer: pay.payer, amount: pay.amount, txId }));
+    // Book the fee only once a decision was delivered; a failed job leaves the payment reusable.
+    recordOperating({
+      kind: "fee_revenue",
+      hbar: pay.amount!,
+      usd: null,
+      counterparty: pay.payer ?? "unknown",
+      memo: `assessment ${mandate.id} ${mandate.symbol}`,
+      txId,
+    });
+    return c.json(job);
+  } catch (err) {
+    return c.json({ error: "assessment failed; the payment was not consumed, retry with the same transaction", reason: err instanceof Error ? err.message : String(err) }, 500);
+  } finally {
+    inFlight.delete(txId);
+  }
 });
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => {

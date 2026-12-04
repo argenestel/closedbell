@@ -23,8 +23,9 @@ export function checkMandate(m: Mandate, v: MarketView, cashHbar: number): RailR
 
 /** Premium cap that applies right now: after-hours caps only apply when the mandate opted in. */
 export function activeCapBps(m: Mandate, v: MarketView): number | null {
-  if (v.cashOpen && v.referenceFresh) return m.maxPremiumBps;
-  if (!v.cashOpen && m.afterHours?.allowed) return m.afterHours.maxPremiumBps;
+  // The desk-wide limit always binds; a mandate can only tighten it.
+  if (v.cashOpen && v.referenceFresh) return Math.min(m.maxPremiumBps, env.MAX_PREMIUM_BPS);
+  if (!v.cashOpen && m.afterHours?.allowed) return Math.min(m.afterHours.maxPremiumBps, env.MAX_PREMIUM_BPS);
   return null; // no execution permitted on this information
 }
 

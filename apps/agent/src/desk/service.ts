@@ -21,6 +21,7 @@ export interface Job {
   signature: string | null;
   digest: string;
   paidBy?: { payer?: string; amount?: number; txId: string };
+  execution: { status: "none" | "not_sent" | "sent"; reason?: string; txId?: string };
 }
 
 /**
@@ -74,12 +75,18 @@ export async function runJob(mandate: Mandate, view: MarketView & { depthSource?
   if (d.chosen.kind === "buy_evidence" && d.chosen.evidence) {
     const ev = d.chosen.evidence;
     // The operating book only holds real, settled money: a cost is recorded only when an
-    // actual vendor payment settles. Replays never touch it.
-    if (!view.replay) {
-      const paid = await purchaseEvidence(ev.what, ev.costHbar);
-      if (paid) {
-        recordOperating({ kind: "data_cost", hbar: -ev.costHbar, usd: null, counterparty: paid.vendor, memo: `${ev.what} for ${mandate.id}`, txId: paid.txId });
-      }
+    // actual vendor payment settles. Replays simulate the purchase and never touch the book.
+    const paid = view.replay ? null : await purchaseEvidence(ev.what, ev.costHbar);
+    if (paid) {
+      recordOperating({ kind: "data_cost", hbar: -ev.costHbar, usd: null, counterparty: paid.vendor, memo: `${ev.what} for ${mandate.id}`, txId: paid.txId });
+    }
+    if (!view.replay && !paid) {
+      // No evidence was actually bought, so the view must not improve. Wait instead.
+      const wait = d.considered.find((c) => c.kind === "defer" && c.allowed) ?? d.considered.find((c) => c.kind === "refuse")!;
+      d = { ...d, chosen: wait, rationale: `Needed ${ev.what}, but no evidence vendor payment settled, so the desk will not act on unverified data. ${wait.reason}.` };
+      decisions.push(d);
+      hcs.push(await tape("decision", mandate, d, { evidenceUnavailable: ev.what }));
+      return finish(mandate, view, decisions, d, hcs, paidBy);
     }
     let improved: MarketView = view;
     if (view.pendingCorporateAction) {
@@ -88,16 +95,33 @@ export async function runJob(mandate: Mandate, view: MarketView & { depthSource?
       const ratio = action.kind === "split" && action.ratio ? action.ratio : 1;
       improved = { ...view, sharesPerToken: view.sharesPerToken * ratio, pendingCorporateAction: null, previousClose: null };
     } else if (view.cashOpen && !view.referenceFresh) {
-      improved = { ...view, referenceFresh: true, referenceAgeSec: 1, referenceSource: "pyth (paid)" };
+      improved = { ...view, referenceFresh: true, referenceAgeSec: 1, referenceSource: view.replay ? "simulated live price (replay)" : "pyth (paid)" };
     }
     d = await decide(mandate, improved, cashForRails);
     decisions.push(d);
     hcs.push(await tape("decision", mandate, d, { afterEvidence: ev.what }));
   }
 
-  const body = { mandate, final: d, view: { ...view, depth: view.depth } };
+  return finish(mandate, view, decisions, d, hcs, paidBy);
+}
+
+function finish(
+  mandate: Mandate,
+  view: MarketView & { depthSource?: string },
+  decisions: Decision[],
+  d: Decision,
+  hcs: Job["hcs"],
+  paidBy?: Job["paidBy"],
+): Job {
+  const fills = d.chosen.kind === "execute" || d.chosen.kind === "partial";
+  // Honest about execution: decisions are not yet routed to a pool.
+  // TODO: route fills to the mock mAAPL/mNVDA SaucerSwap testnet pools and book them as simulated.
+  const execution: Job["execution"] = fills
+    ? { status: "not_sent", reason: view.replay ? "replay: no order is sent" : "testnet mock pools not deployed yet" }
+    : { status: "none" };
+  const body = { mandate, final: d, view };
   const { digest, signature } = sign(body);
-  const job: Job = { mandate, view, decisions, final: d, hcs, signature, digest, paidBy };
+  const job: Job = { mandate, view, decisions, final: d, hcs, signature, digest, paidBy, execution };
   recent.push(job);
   return job;
 }

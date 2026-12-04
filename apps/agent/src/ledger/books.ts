@@ -93,6 +93,6 @@ export function summary() {
 }
 
 /** True if a payment transaction was already credited (survives restarts, unlike memory). */
-export function hasTx(txId: string): boolean {
-  return load().operating.some((e) => e.txId === txId);
+export function hasTx(canonicalTxId: string): boolean {
+  return load().operating.some((e) => e.txId === canonicalTxId);
 }

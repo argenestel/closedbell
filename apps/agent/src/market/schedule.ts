@@ -81,8 +81,8 @@ export function nextTransition(s: Schedule, from = new Date()): { at: Date; open
   const start = isOpen(s, from);
   const t = new Date(Math.ceil(from.getTime() / 60000) * 60000);
   for (let i = 0; i < 8 * 1440; i++) {
-    t.setTime(t.getTime() + 60000);
     if (isOpen(s, t) !== start) return { at: new Date(t), opens: !start };
+    t.setTime(t.getTime() + 60000);
   }
   return null;
 }

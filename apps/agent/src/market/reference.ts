@@ -71,7 +71,8 @@ async function fromPyth(symbol: Symbol): Promise<Reference> {
     publishTime: p.publish_time,
     ageSec: Math.max(0, Math.floor(Date.now() / 1000) - p.publish_time),
     source: "pyth",
-    previousClose: null,
+    // Pyth latest has no previous close; borrow it so the split/unit rail keeps working.
+    previousClose: await fromYahoo(symbol).then((y) => y.previousClose).catch(() => null),
   };
 }
 
