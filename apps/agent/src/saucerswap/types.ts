@@ -45,10 +45,16 @@ export interface SwapPath {
 
 export interface Quote {
   network: import("./addresses.js").Network;
+  /** "quoterV2" = on-chain simulation; "local-single-tick" = estimate from pool price and
+   * active liquidity, assuming the swap does not cross an initialized tick. */
+  method: "quoterV2" | "local-single-tick";
+  blockNumber: number;
+  /** Mirror consensus timestamp in seconds with fractional precision. */
+  blockTimestamp: string;
   path: string;
   amountIn: bigint;
   amountOut: bigint;
-  /** Fractional improvement/loss against pre-swap spot, expressed as percent.
+  /** Shortfall against pre-swap spot, expressed as percent.
    * Includes pool fees. A negative value means execution improves on spot.
    */
   priceImpactPercent: number;

@@ -22,6 +22,7 @@ import { SCENARIOS, scenarioMandate, type ScenarioId } from "./desk/scenarios.js
 import { recentJobs, runJob } from "./desk/service.js";
 import { Mandate } from "./desk/types.js";
 import { buildView, syntheticDepth } from "./desk/view.js";
+import { listPools } from "./saucerswap/index.js";
 
 const app = new Hono();
 app.use("/api/*", cors());
@@ -60,6 +61,28 @@ app.get("/api/market/:symbol", async (c) => {
 app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50), jobs: recentJobs() }));
 
 app.get("/api/books", (c) => c.json(summary()));
+
+/** Mainnet SaucerSwap V2 pools, largest first (read-only, cached in the module). */
+app.get("/api/pools", async (c) => {
+  try {
+    const list = await listPools();
+    const pools = [...list.pools]
+      .sort((a, b) => (b.tvlUsd ?? 0) - (a.tvlUsd ?? 0))
+      .map((p) => ({
+        id: p.id,
+        contractId: p.contractId,
+        token0: { symbol: p.token0.symbol, id: p.token0.id, decimals: p.token0.decimals, priceUsd: p.token0.priceUsd ?? null },
+        token1: { symbol: p.token1.symbol, id: p.token1.id, decimals: p.token1.decimals, priceUsd: p.token1.priceUsd ?? null },
+        fee: p.fee,
+        price: p.spotPrice ?? null,
+        tvlUsd: p.tvlUsd ?? null,
+        volume24hUsd: p.volume24hUsd ?? null,
+      }));
+    return c.json(pools);
+  } catch (err) {
+    return c.json({ error: "pool data unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
 
 app.get("/api/scenarios", (c) =>
   c.json(Object.entries(SCENARIOS).map(([id, s]) => ({ id, title: s.title, symbol: s.view().symbol }))),
