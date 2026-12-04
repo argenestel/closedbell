@@ -1,0 +1,80 @@
+/**
+ * The four clocks a stock token lives on. They do not share a calendar:
+ *  1. token transfer  — Hedera HTS, always on
+ *  2. DEX execution   — SaucerSwap, on whenever the pool has liquidity
+ *  3. cash reference  — the US listing venue session (from Pyth's published schedule)
+ *  4. issuer mint/redeem — issuer window; for mock tokens we model it as the regular session
+ * Execution being possible says nothing about information being fresh.
+ */
+import { env } from "../config.js";
+import { getFeedMeta, getReference, type Reference, type Symbol } from "./reference.js";
+import { isHalfDay, isOpen, nextTransition } from "./schedule.js";
+
+export type ClockState = "open" | "closed" | "degraded";
+
+export interface Clock {
+  name: "token-transfer" | "dex-execution" | "cash-reference" | "issuer-mint-redeem";
+  state: ClockState;
+  detail: string;
+  nextChange?: string;
+}
+
+export interface SessionReport {
+  symbol: Symbol;
+  at: string;
+  clocks: Clock[];
+  reference: Reference;
+  cashOpen: boolean;
+  referenceFresh: boolean;
+  halfDay: boolean;
+  nextCashChange: { at: string; opens: boolean } | null;
+}
+
+export async function sessionReport(symbol: Symbol, dexLiquid = true, now = new Date()): Promise<SessionReport> {
+  const [meta, reference] = await Promise.all([getFeedMeta(symbol), getReference(symbol)]);
+  const cashOpen = isOpen(meta.schedule, now);
+  const next = nextTransition(meta.schedule, now);
+  const referenceFresh = cashOpen && reference.ageSec <= env.MAX_REFERENCE_AGE_SEC;
+  const nextIso = next ? next.at.toISOString() : undefined;
+
+  const clocks: Clock[] = [
+    { name: "token-transfer", state: "open", detail: "HTS transfers settle 24/7 on Hedera" },
+    {
+      name: "dex-execution",
+      state: dexLiquid ? "open" : "degraded",
+      detail: dexLiquid ? "SaucerSwap pool has liquidity" : "pool liquidity unavailable",
+    },
+    {
+      name: "cash-reference",
+      state: cashOpen ? (referenceFresh ? "open" : "degraded") : "closed",
+      detail: cashOpen
+        ? `${meta.pythSymbol} live; reference age ${reference.ageSec}s (${reference.source})`
+        : `${meta.pythSymbol} closed; last print is ${formatAge(reference.ageSec)} old`,
+      nextChange: nextIso,
+    },
+    {
+      name: "issuer-mint-redeem",
+      state: cashOpen ? "open" : "closed",
+      detail: "mock issuer window mirrors the regular session",
+      nextChange: nextIso,
+    },
+  ];
+
+  return {
+    symbol,
+    at: now.toISOString(),
+    clocks,
+    reference,
+    cashOpen,
+    referenceFresh,
+    halfDay: isHalfDay(meta.schedule, now),
+    nextCashChange: next ? { at: next.at.toISOString(), opens: next.opens } : null,
+  };
+}
+
+function formatAge(sec: number): string {
+  if (sec < 120) return `${sec}s`;
+  if (sec < 7200) return `${Math.round(sec / 60)}m`;
+  if (sec < 172800) return `${Math.round(sec / 3600)}h`;
+  return `${Math.round(sec / 86400)}d`;
+}
