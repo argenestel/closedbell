@@ -1,3 +1,30 @@
 /* Per-look layout. theme.css (generated) sets each look's palette, type and radii; this file changes
    structure so the five looks differ in how they read, not only in colour. night is the baseline
    in styles.css and needs no overrides. */
+
+/* ── tape: ticker tape. Paper and ink, mono numerals, dense rows; the selected stock is printed in
+   reverse on the tape and the desk's quote is the only colour that isn't a price move. ── */
+[data-look="tape"] { --fs-amount: 32px; --fs-figure: 26px; --fs-md: 14px; }
+[data-look="tape"] .content { padding-top: 18px; max-width: 1240px; }
+[data-look="tape"] .ticker { gap: 0; padding: 0 24px; border-top: 2px solid var(--text); border-bottom: 2px solid var(--text); }
+[data-look="tape"] .ticker-item { border-radius: 0; padding: 7px 12px; border-right: 1px solid var(--line); }
+[data-look="tape"] .ticker-item:hover { background: var(--surface-2); }
+[data-look="tape"] .ticker-item.is-on { background: var(--text); box-shadow: none; }
+[data-look="tape"] .ticker-item.is-on, [data-look="tape"] .ticker-item.is-on b, [data-look="tape"] .ticker-item.is-on span { color: var(--bg); }
+[data-look="tape"] .tab-thumb,
+[data-theme="light"][data-look="tape"] .tab-thumb { inset: auto 6px -11px; height: 2px; border-radius: 0; background: var(--text); box-shadow: none; }
+[data-look="tape"] .tab.is-active { font-weight: 650; }
+[data-look="tape"] .topbar { border-bottom: 0; }
+[data-look="tape"] .ticket { border: 1px solid var(--text); background: var(--surface); top: 64px; }
+[data-look="tape"] .ticket-head { border-bottom: 1px solid var(--line); margin: 0 -16px; padding: 0 16px 10px; }
+[data-look="tape"] .leg { padding: 12px 0 16px; }
+[data-look="tape"] .btn-primary { border-radius: var(--r-panel); letter-spacing: 0.01em; }
+[data-look="tape"] .section { border-top: 2px solid var(--text); padding-top: 10px; }
+[data-look="tape"] .facts { border-top: 2px solid var(--text); border-bottom: 1px solid var(--text); }
+[data-look="tape"] .table td { padding-top: 6px; padding-bottom: 6px; }
+[data-look="tape"] .activity-row { padding: 7px 0; }
+[data-look="tape"] .chart-line { stroke-width: 1.5; }
+[data-look="tape"] .chart-closed { fill: none; }
+[data-look="tape"] .chart-band-edge { stroke-width: 2; }
+[data-look="tape"] .pill { border-radius: 2px; border: 1px solid currentColor; background: none; }
+[data-look="tape"] .context-head h1, [data-look="tape"] .page-head h1 { letter-spacing: -0.01em; }
