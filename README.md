@@ -19,9 +19,18 @@ All ids: `apps/agent/config/testnet.json`. Stock tokens are mocks priced from re
 ## How it works
 1. **Quote** — `POST /api/quote` returns a signed, expiring price. Half-spread = desk edge + possible drift since the last real print (volatility × √time) + pre-open width + size impact; mid skews with inventory. Paused 5 min before the open, on split-like moves, at the 2% daily loss stop.
 2. **Fill** — `POST /api/fill/prepare` builds one atomic TransferTransaction (taker pays, vault delivers, taker pays the fee) co-signed by the vault; the taker signs (HashPack via WalletConnect, or the SDK) and `POST /api/fill/submit` settles it. Byte-exact tamper checks, one fill per quote.
-3. **Risk loop** — every 30s: marks the book to market, publishes state changes to HCS, enforces limits, and rebalances through the issuer mint/redeem window only while the exchange is open.
-4. **Vault** — deposit cbUSD for cbLP shares at NAV; withdraw at NAV minus a 10 bps exit fee (cash, or pro-rata in kind).
-5. **Books** — P&L split into spread earned, inventory gains/losses, and costs (Hedera fees from the mirror node). Deposits never count as profit.
+3. **AI analyst** — every 30 min an LLM (DeepSeek V4.1 Flash by default; any OpenAI-compatible endpoint) reads upcoming earnings (Nasdaq) and fresh headlines (Google News) and rates event risk per stock. Code-enforced guardrails: it can only widen (capped per risk level) or pause (high risk only), views expire on their own, and every change is published to HCS with the model's reason. `GET /api/analyst`.
+4. **Risk loop** — every 30s: marks the book to market, publishes state changes to HCS, enforces limits, and rebalances through the issuer mint/redeem window only while the exchange is open.
+5. **Vault** — deposit cbUSD for cbLP shares at NAV; withdraw at NAV minus a 10 bps exit fee (cash, or pro-rata in kind).
+6. **Books** — P&L split into spread earned, inventory gains/losses, and costs (Hedera fees from the mirror node). Deposits never count as profit.
+
+## For agents
+- `GET /llms.txt` — how to trade with the desk, in plain text.
+- MCP server (stdio): `CLOSEDBELL_URL=https://<host> pnpm --filter @closedbell/agent mcp` — tools `closedbell_markets`, `closedbell_quote`, `closedbell_trade`, `closedbell_vault`, `closedbell_analyst`, `closedbell_faucet`.
+- Agent skill: `docs/agent-skill/SKILL.md`. SDK: `apps/agent/src/sdk/client.ts`.
+
+## Calibration
+Closed-market spreads are fitted to 2 years of real close→open gaps: the gap beats the quoted half-spread at most 9.8% of the time for any symbol (was up to 46.6%). `pnpm --filter @closedbell/agent backtest:gaps`, details in `docs/calibration.md`.
 
 ## Layout
 - `apps/agent` — Hono API: `src/dealer` (quote, fill, risk, pnl, issuer), `src/vault`, `src/market` (session clocks from Pyth schedules, reference prices), `src/saucerswap` (mainnet pool reads), `src/sdk/client.ts` (taker SDK for other agents).
@@ -36,12 +45,16 @@ pnpm --filter @closedbell/agent setup:testnet   # idempotent: accounts, tokens, 
 pnpm --filter @closedbell/agent start          # API + risk loop on :8787
 pnpm dev:web                                    # app on :5173
 ```
+Analyst: set `LLM_API_KEY` (and optionally `LLM_BASE_URL`, `LLM_MODEL`) in `apps/agent/.env`. Without it the desk runs on the quote model alone.
 Optional: `VITE_WALLETCONNECT_PROJECT_ID` in `apps/web/.env` enables HashPack; without it the app trades through a labelled testnet demo agent.
+
+## Deploy
+`DEPLOY_HOST=user@host DEPLOY_KEY=~/.ssh/key ./deploy/deploy.sh` builds the web app, syncs to `/opt/closedbell`, and runs it under systemd (`deploy/closedbell.service`); the agent serves the web app and API on one port, with Caddy (`deploy/Caddyfile`) for HTTPS. Run exactly one desk process per vault.
 
 ## Checks
 ```bash
 cd apps/agent
-pnpm test            # 64 unit tests
+pnpm test            # 81 unit tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
 pnpm e2e:vault       # live testnet: deposit then withdraw
 pnpm risk:smoke      # one risk tick against the live vault
