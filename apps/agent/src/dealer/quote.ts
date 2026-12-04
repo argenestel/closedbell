@@ -26,12 +26,18 @@ export interface QuoteConfig {
   sizeImpactBps: number; // bps per 100% of available inventory consumed
   ttlOpenSec: number;
   ttlClosedSec: number;
+  /** Per-call volatility override; the gap backtest uses it to replay the pre-calibration engine. */
+  dailyVol?: number;
+  /** Closed-hours drift weight per calendar day; the gap backtest uses it to replay the old model. */
+  closedDayWeight?: number;
+  /** Fixed closed-market variance floor in trading days; see driftDays(). */
+  closedFloorDays?: number;
 }
 
 export const DEFAULT_CONFIG: QuoteConfig = {
   baseBps: 15,
-  stalenessZ: 0.6,
-  maxHalfSpreadBps: 400,
+  stalenessZ: 1.05,
+  maxHalfSpreadBps: 600, // raised from 400 after calibration: a wide honest quote beats no quote (TSLA weekends)
   preOpenFreezeMin: 5,
   preOpenWidenMin: 60,
   maxQuoteUsd: 2_000,
@@ -40,20 +46,28 @@ export const DEFAULT_CONFIG: QuoteConfig = {
   sizeImpactBps: 30,
   ttlOpenSec: 15,
   ttlClosedSec: 30,
+  closedDayWeight: 0.25,
+  closedFloorDays: 0.5,
 };
 
-/** Rough daily volatility (1 s.d. of a daily return). Assumptions, tuned per symbol later from data. */
+/**
+ * Daily volatility (1 s.d. of a close-to-close log return).
+ *
+ * The eight names below were measured over two years of daily bars in scripts/backtest-gaps.ts
+ * (2 Dec 2024 – 1 Dec 2026) and rounded to three decimals. The remaining names keep the older
+ * assumptions. Re-run `pnpm backtest:gaps` and refresh these when the measured vol drifts.
+ */
 export const DAILY_VOL: Record<string, number> = {
-  SPY: 0.01,
-  QQQ: 0.013,
-  AAPL: 0.016,
-  MSFT: 0.015,
-  GOOGL: 0.018,
-  AMZN: 0.019,
+  SPY: 0.011,
+  QQQ: 0.015,
+  AAPL: 0.018,
+  MSFT: 0.019,
+  GOOGL: 0.021,
+  AMZN: 0.022,
   META: 0.022,
-  NVDA: 0.03,
+  NVDA: 0.032,
   AMD: 0.032,
-  TSLA: 0.038,
+  TSLA: 0.036,
   PLTR: 0.04,
   MSTR: 0.05,
   GLD: 0.009,
@@ -119,13 +133,22 @@ export type Quote =
 const round = (x: number, d = 4) => Math.round(x * 10 ** d) / 10 ** d;
 
 /**
- * Variance-weighted hours of drift since the last print. Closed hours carry less variance per hour
- * than trading hours (overnight/weekend news is real but slower), so they count at a discount.
+ * Variance-weighted days of drift since the last print.
+ *
+ * A live session accumulates variance at trading speed. Closed hours count at a quarter of that,
+ * because overnight news is real but slower. On top of that every closure gets a fixed half-day
+ * floor: measured close→open gaps show weekend gap s.d. is only ~1.3x the overnight s.d., not the
+ * sqrt(3.8) ~= 1.9x that pure calendar-time scaling implies. The first overnight print carries most
+ * of the news, and an extra closed day adds comparatively little. With the old 0.05-day floor,
+ * 27-33% of weekend gaps exceeded the engine's half-spread; the 0.5 floor plus the measured
+ * vols and stalenessZ = 1.05 bring every symbol below ~10% on two years of data.
  */
-function driftDays(m: MarketState): number {
+function driftDays(m: MarketState, cfg: QuoteConfig): number {
   const hours = Math.max(0, (m.now.getTime() - m.referenceTime.getTime()) / 3_600_000);
   if (m.cashOpen) return hours / 6.5; // live session: drift accumulates at trading speed
-  return (hours * 0.25) / 24 + 0.05; // closed: ~a quarter of a trading day per calendar day, plus a floor
+  const dayWeight = cfg.closedDayWeight ?? 0.25;
+  const floor = cfg.closedFloorDays ?? 0.5;
+  return (hours * dayWeight) / 24 + floor;
 }
 
 export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cfg: QuoteConfig = DEFAULT_CONFIG): Quote {
@@ -144,10 +167,10 @@ export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cf
   }
 
   const fair = m.referencePrice * m.sharesPerToken;
-  const vol = DAILY_VOL[symbol] ?? DEFAULT_VOL;
+  const vol = cfg.dailyVol ?? DAILY_VOL[symbol] ?? DEFAULT_VOL;
 
   // Staleness: charge a fraction of the plausible drift since the last print.
-  const drift = vol * Math.sqrt(driftDays(m));
+  const drift = vol * Math.sqrt(driftDays(m, cfg));
   const stalenessBps = m.cashOpen && (m.now.getTime() - m.referenceTime.getTime()) < 120_000 ? 0 : cfg.stalenessZ * drift * 10_000;
   if (!m.cashOpen) reasons.push("exchange closed: spread includes possible drift since the last print");
   else if (stalenessBps > 0) reasons.push("reference price is not fresh: spread widened");
