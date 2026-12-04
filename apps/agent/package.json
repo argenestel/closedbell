@@ -11,7 +11,9 @@
     "account:create": "tsx scripts/create-account.ts",
     "account:status": "tsx scripts/account-status.ts",
     "saucerswap:smoke": "tsx scripts/saucerswap-smoke.ts",
-    "test": "node --import tsx --test src/**/*.test.ts"
+    "test": "node --import tsx --test src/**/*.test.ts",
+    "setup:topic": "tsx scripts/setup-topic.ts",
+    "setup:tokens": "tsx scripts/setup-tokens.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

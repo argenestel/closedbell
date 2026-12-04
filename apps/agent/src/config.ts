@@ -8,6 +8,8 @@ const Env = z.object({
   DESK_ACCOUNT_ID_TESTNET: z.string().optional(),
   DESK_ACCOUNT_ID_MAINNET: z.string().optional(),
   HCS_TOPIC_ID: z.string().optional(),
+  MOCK_TOKEN_MAAPL: z.string().optional(),
+  MOCK_TOKEN_MNVDA: z.string().optional(),
   PYTH_API_KEY: z.string().optional(),
   PYTH_HERMES_URL: z.string().default("https://hermes.pyth.network"),
   ANTHROPIC_API_KEY: z.string().optional(),
