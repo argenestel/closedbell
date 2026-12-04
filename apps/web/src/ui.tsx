@@ -34,16 +34,9 @@ const TOKEN_COLORS: Record<string, string> = {
   HBARX: "#0f7a60",
 };
 
-/** Crypto tokens are round letter marks. Stock tokens are square ticker marks: they're testnet mocks of a listed share. */
-export function TokenIcon({ symbol, size = 28, mock = false }: { symbol: string; size?: number; mock?: boolean }) {
+/** Round letter marks for the crypto tokens in the mainnet pool table. */
+export function TokenIcon({ symbol, size = 28 }: { symbol: string; size?: number }) {
   const clean = symbol.replace(/^HTS-/, "").replace(/\[.*\]$/, "");
-  if (mock) {
-    return (
-      <span className="ticker-mark" style={{ width: size, height: size, fontSize: Math.max(8, size * (clean.length > 3 ? 0.26 : 0.32)) }} aria-hidden="true">
-        {clean}
-      </span>
-    );
-  }
   const bg = TOKEN_COLORS[clean] ?? `hsl(${[...clean].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 28% 42%)`;
   return (
     <span className="token-icon" style={{ width: size, height: size, background: bg, fontSize: size * 0.4 }} aria-hidden="true">

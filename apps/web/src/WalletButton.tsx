@@ -53,7 +53,7 @@ export function WalletButton({ wallet, refreshKey }: { wallet: ReturnType<typeof
     // No wallet connection on this deployment: say what trades use instead of showing a dead button.
     return (
       <span className="demo-chip" title="Trades on this deployment settle from a testnet agent account. Add a WalletConnect project id to trade from HashPack.">
-        <i className="live-dot is-live" /> Demo agent
+        Demo agent
       </span>
     );
   }

@@ -6,7 +6,6 @@ import { api, type DealerQuote, type DealerStatus, type FillResult, type PnlSumm
 import { TimeChart } from "./charts";
 import { age, duration, etTime, localDateTime } from "./format";
 import { Num, press, Segmented, Shimmer, SPRING, USD } from "./motion";
-import { TokenIcon } from "./ui";
 import { signPrepared, WC_PROJECT_ID } from "./wallet";
 
 export type Fill = PnlSummary["fills"][number];
@@ -57,7 +56,6 @@ function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; 
             return (
               <Command.Item key={r.symbol} value={value} onSelect={() => { onPick(r.symbol); onOpenChange(false); }}>
                 {active.toLowerCase() === value.toLowerCase() && <motion.span layoutId="cmdk-active" className="cmdk-active" transition={SPRING.snappy} />}
-                <TokenIcon symbol={r.symbol} size={34} mock />
                 <span className="cmdk-name">
                   <b>m{r.symbol}</b>
                   <small>{NAMES[r.symbol]}</small>
@@ -106,11 +104,11 @@ const PRESETS = [50, 100, 500, 1000];
 
 const TokenChip = ({ symbol, onClick }: { symbol: string; onClick: () => void }) => (
   <motion.button className="token-chip" onClick={onClick} {...press} aria-label={`m${symbol}, change stock`}>
-    <TokenIcon symbol={symbol} size={24} mock />m{symbol}
+    m{symbol}
     <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 8l5 5 5-5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
   </motion.button>
 );
-const UsdChip = () => <span className="token-chip static"><span className="usd-mark">$</span>cbUSD</span>;
+const UsdChip = () => <span className="token-chip static">cbUSD</span>;
 
 function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   symbol: string;
@@ -132,7 +130,6 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   return (
     <section className="context" aria-label={`m${symbol} market`}>
       <header className="context-head">
-        <TokenIcon symbol={symbol} size={44} mock />
         <div>
           <h1>m{symbol} <span className="context-name">{NAMES[symbol]}</span></h1>
           <p className="context-session">
@@ -173,7 +170,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
           {mine.map((f) => (
             <li key={f.txId}>
               <button onClick={() => onOpenFill(f)}>
-                <span className={f.side === "buy" ? "up" : "down"}>{f.side === "buy" ? "Taker bought" : "Taker sold"}</span>
+                <span>{f.side === "buy" ? "Taker bought" : "Taker sold"}</span>
                 <span className="num">{f.tokens.toFixed(4)} at ${f.price.toFixed(2)}</span>
                 <span className="muted num">{localDateTime(f.at ?? f.consensusAt ?? "")}</span>
               </button>

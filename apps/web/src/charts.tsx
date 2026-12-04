@@ -179,8 +179,8 @@ export function TimeChart({
               <span>{timeLabel(h.p.t)}</span>
             </div>
           )}
-          {band && (
-            <div className="chart-band-label" style={{ top: Math.max(0, model.ty(band.hi) - 22) }}>
+          {band && !h && (
+            <div className="chart-band-label" style={{ top: 0 }}>
               desk {format(band.lo)} / {format(band.hi)}
             </div>
           )}

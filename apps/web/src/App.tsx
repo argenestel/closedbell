@@ -37,7 +37,6 @@ function FillsList({ pnl, onOpen, limit }: { pnl: PnlSummary | null; onOpen: (f:
         return (
           <motion.li key={f.txId} layout="position" initial={i === 0 ? { opacity: 0, y: -6 } : false} animate={{ opacity: 1, y: 0 }} transition={SPRING.panel}>
             <button className="activity-row" onClick={() => onOpen(f)}>
-              <TokenIcon symbol={f.symbol} size={34} mock />
               <span className="activity-main">
                 <span className="activity-title">{f.side === "buy" ? "Sold" : "Bought"} {f.tokens.toFixed(6)} m{f.symbol} {f.side === "buy" ? "to" : "from"} {f.taker}</span>
                 <span className="activity-why num">At ${f.price.toFixed(2)} vs fair ${f.fairValue.toFixed(2)}, ${f.notionalUsd.toFixed(2)}</span>
@@ -64,7 +63,6 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
             <div className="drawer-body">
               <header className="drawer-head">
                 <div className="drawer-title">
-                  <TokenIcon symbol={fill.symbol} size={36} mock />
                   <div>
                     <Drawer.Title>{fill.side === "buy" ? "Desk sold" : "Desk bought"} m{fill.symbol}</Drawer.Title>
                     <p className="muted small">{NAMES[fill.symbol]}, {localDateTime(fillTime(fill))}</p>
@@ -207,7 +205,6 @@ export function App() {
               <section className="page">
                 <div className="page-head">
                   <h1>Activity</h1>
-                  <p className="muted">Trades the desk settled, and what its agents decided.</p>
                 </div>
 
                 <section className="section">
@@ -252,7 +249,7 @@ export function App() {
                           <span className="muted small num">{localDateTime(e.at)}</span>
                           <b>{e.symbols.length > 3 ? `${e.symbols.length} stocks` : e.symbols.join(", ")}</b>
                           <span>
-                            {e.kind === "state" && <><Pill tone={e.mode === "paused" ? "stop" : e.mode === "widened" ? "hold" : "fill"}>{e.mode}</Pill> {e.reason}</>}
+                            {e.kind === "state" && (e.mode === "quoting" ? <>Quoting, {e.reason}</> : <><Pill tone={e.mode === "paused" ? "stop" : "hold"}>{e.mode}</Pill> {e.reason}</>)}
                             {e.kind === "rebalance" && <>Rebalanced through the issuer: {e.side} {e.tokens?.toFixed(4)} tokens for ${e.cashUsd?.toFixed(2)}</>}
                             {e.kind === "error" && <span className="down">{e.reason}</span>}
                           </span>
@@ -270,10 +267,9 @@ export function App() {
               <section className="page">
                 <div className="page-head">
                   <h1>Books</h1>
-                  <p className="muted">Spread earned by quoting, what the market did to the inventory, and what it cost to run.</p>
                 </div>
                 <dl className="summary">
-                  <div><dt>Net P&L</dt><dd className={`figure ${p && p.netPnlUsd < 0 ? "down" : ""}`}><Num value={p?.netPnlUsd ?? 0} format={USD} /></dd></div>
+                  <div><dt>Net P&L</dt><dd className={p && p.netPnlUsd < 0 ? "down" : "up"}><Num value={p?.netPnlUsd ?? 0} format={USD} /></dd></div>
                   <div><dt>Spread earned</dt><dd className="up"><Num value={p?.spreadEarnedUsd ?? 0} format={USD} /></dd></div>
                   <div><dt>Inventory</dt><dd className={p && p.inventoryPnlUsd < 0 ? "down" : "up"}><Num value={p?.inventoryPnlUsd ?? 0} format={USD} /></dd></div>
                   <div><dt>Costs</dt><dd className="down"><Num value={-(p?.costsUsd ?? 0)} format={USD} /></dd></div>
@@ -303,12 +299,12 @@ export function App() {
                         <tbody>
                           {dealer.data.symbols.map((s) => (
                             <tr key={s.symbol}>
-                              <td><span className="pair"><TokenIcon symbol={s.symbol} size={24} mock /><b>m{s.symbol}</b></span></td>
+                              <td><b>m{s.symbol}</b> <span className="muted">{NAMES[s.symbol]}</span></td>
                               <td className="r num">{s.inventoryTokens.toFixed(4)}</td>
                               <td className="r num">${s.inventoryValueUsd.toFixed(2)}</td>
                               <td className="r num">{book ? ((s.inventoryValueUsd / book) * 100).toFixed(1) : "0.0"}%</td>
                               <td className="r num">{s.bid != null ? `$${s.bid.toFixed(2)}` : "—"} / {s.ask != null ? `$${s.ask.toFixed(2)}` : "—"}</td>
-                              <td><Pill tone={s.riskMode === "paused" ? "stop" : s.riskMode === "widened" ? "hold" : "fill"}>{s.riskMode}</Pill></td>
+                              <td>{s.riskMode === "quoting" ? <span className="muted">quoting</span> : <Pill tone={s.riskMode === "paused" ? "stop" : "hold"}>{s.riskMode}</Pill>}</td>
                             </tr>
                           ))}
                         </tbody>

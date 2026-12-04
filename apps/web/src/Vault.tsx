@@ -5,7 +5,7 @@ import { api, type NetworkInfo, type PnlSummary, type VaultNav } from "./api";
 import { TimeChart } from "./charts";
 import { localDateTime } from "./format";
 import { Num, press, Segmented, Shimmer, USD } from "./motion";
-import { SkeletonRows, TokenIcon } from "./ui";
+import { SkeletonRows } from "./ui";
 import { sendToken, WC_PROJECT_ID } from "./wallet";
 
 type Instructions = { payTo: string; tokenId: string; memo: string; minUsd?: number };
@@ -94,7 +94,7 @@ export function Vault({ nav, net, pnl, account, onConnect, onChanged }: {
       <div className="vault-grid">
         <div>
           <dl className="summary">
-            <div><dt>Value per share</dt><dd className="figure">{nav ? <Num value={nav.navPerShare} format={{ minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "…"}</dd></div>
+            <div><dt>Value per share</dt><dd>{nav ? <Num value={nav.navPerShare} format={{ minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "…"}</dd></div>
             <div><dt>Book value</dt><dd>{nav ? <Num value={nav.bookValueUsd} format={USD} /> : "…"}</dd></div>
             <div><dt>Shares</dt><dd>{nav ? <Num value={nav.sharesOutstanding} format={{ maximumFractionDigits: 0 }} /> : "…"}</dd></div>
             <div><dt>Cash</dt><dd>{nav ? `${((nav.cashUsd / (book || 1)) * 100).toFixed(0)}% of book` : "…"}</dd></div>
@@ -120,10 +120,10 @@ export function Vault({ nav, net, pnl, account, onConnect, onChanged }: {
               <table className="table">
                 <thead><tr><th scope="col">Asset</th><th scope="col" className="r">Tokens</th><th scope="col" className="r">Fair value</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th></tr></thead>
                 <tbody>
-                  <tr><td><span className="pair"><span className="usd-mark">$</span><b>cbUSD</b></span></td><td className="r num">{nav.cashUsd.toFixed(2)}</td><td className="r num">$1.00</td><td className="r num">${nav.cashUsd.toFixed(2)}</td><td className="r num">{((nav.cashUsd / (book || 1)) * 100).toFixed(1)}%</td></tr>
+                  <tr><td><b>cbUSD</b> <span className="muted">cash</span></td><td className="r num">{nav.cashUsd.toFixed(2)}</td><td className="r num">$1.00</td><td className="r num">${nav.cashUsd.toFixed(2)}</td><td className="r num">{((nav.cashUsd / (book || 1)) * 100).toFixed(1)}%</td></tr>
                   {nav.positions.map((p) => (
                     <tr key={p.symbol}>
-                      <td><span className="pair"><TokenIcon symbol={p.symbol} size={24} mock /><b>m{p.symbol}</b></span></td>
+                      <td><b>m{p.symbol}</b></td>
                       <td className="r num">{p.tokens.toFixed(4)}</td>
                       <td className="r num">${p.fairValue.toFixed(2)}</td>
                       <td className="r num">${p.valueUsd.toFixed(2)}</td>
@@ -144,7 +144,7 @@ export function Vault({ nav, net, pnl, account, onConnect, onChanged }: {
             <label className="leg-label" htmlFor="vault-amount">{mode === "deposit" ? "You deposit" : "You redeem"}</label>
             <div className="leg-row">
               <input id="vault-amount" className="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
-              <span className="token-chip static">{mode === "deposit" ? <><span className="usd-mark">$</span>cbUSD</> : <>cbLP</>}</span>
+              <span className="token-chip static">{mode === "deposit" ? "cbUSD" : "cbLP"}</span>
             </div>
             <p className="leg-foot"><span>{mode === "deposit" ? "Minimum 10 cbUSD" : "A 10 bps exit fee stays in the vault"}</span></p>
           </div>
