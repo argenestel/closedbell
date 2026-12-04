@@ -83,7 +83,7 @@ export async function runJob(mandate: Mandate, view: MarketView & { depthSource?
     if (!view.replay && !paid) {
       // No evidence was actually bought, so the view must not improve. Wait instead.
       const wait = d.considered.find((c) => c.kind === "defer" && c.allowed) ?? d.considered.find((c) => c.kind === "refuse")!;
-      d = { ...d, chosen: wait, rationale: `Needed ${ev.what}, but no evidence vendor payment settled, so the desk will not act on unverified data. ${wait.reason}.` };
+      d = { ...d, chosen: wait, rationale: `The desk needed ${ev.what} but could not buy it, so it will not act on data it cannot check. ${wait.reason.charAt(0).toUpperCase() + wait.reason.slice(1)}.` };
       decisions.push(d);
       hcs.push(await tape("decision", mandate, d, { evidenceUnavailable: ev.what }));
       return finish(mandate, view, decisions, d, hcs, paidBy);

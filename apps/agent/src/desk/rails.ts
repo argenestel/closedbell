@@ -32,13 +32,18 @@ export function activeCapBps(m: Mandate, v: MarketView): number | null {
 export function validateCandidate(c: Candidate, m: Mandate, v: MarketView): string | null {
   if (c.kind === "execute" || c.kind === "partial") {
     const cap = activeCapBps(m, v);
-    if (cap === null) return "no execution cap applies: reference not live and no after-hours consent";
-    if (c.premiumBps === null || c.premiumBps > cap) return `premium ${c.premiumBps}bps exceeds cap ${cap}bps`;
-    if (c.fraction <= 0 || c.fraction > 1) return "fill fraction out of range";
-    if (v.pendingCorporateAction) return "unreconciled corporate action: units must be resolved before execution";
+    if (cap === null) return "the stock price isn't live, so no fill is allowed";
+    if (c.premiumBps === null || c.premiumBps > cap) return `${pctText(c.premiumBps)} over fair value is past the ${pctText(cap)} limit`;
+    if (c.fraction <= 0 || c.fraction > 1) return "fill size is out of range";
+    if (v.pendingCorporateAction) return "a split or dividend has to be confirmed first";
   }
   if (c.kind === "buy_evidence" && c.evidence && c.evidence.costHbar > m.evidenceBudgetHbar) {
-    return "evidence cost exceeds the mandate's evidence budget";
+    return "the data costs more than this order's data budget";
   }
   return null;
+}
+
+/** 125 -> "1.25%" */
+export function pctText(bps: number | null): string {
+  return bps === null ? "n/a" : `${(bps / 100).toFixed(2)}%`;
 }

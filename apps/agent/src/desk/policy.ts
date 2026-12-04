@@ -4,7 +4,7 @@
  * pass the rails. An LLM (if configured) may pick among allowed candidates and explain; the
  * policy's own pick is the fallback and the benchmark.
  */
-import { activeCapBps, checkMandate, validateCandidate } from "./rails.js";
+import { activeCapBps, checkMandate, pctText, validateCandidate } from "./rails.js";
 import type { Candidate, ContingentPlan, Decision, Mandate, MarketView } from "./types.js";
 
 const EVIDENCE = {
@@ -53,13 +53,13 @@ export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list:
     fraction: 0,
     premiumBps: null,
     allowed: true,
-    reason: rails.ok ? "decline the mandate and return the customer's notional" : rails.failures.join("; "),
+    reason: rails.ok ? "decline the order and return the money" : rails.failures.join("; "),
   });
   if (!rails.ok) return { list, fair, rails: rails.checked };
 
   const full = v.depth.at(-1)!;
   const fullPrem = premiumBps(m, fair, full.avgPriceUsd);
-  list.push({ kind: "execute", fraction: 1, premiumBps: fullPrem, allowed: false, reason: `fill 100% at ${fullPrem}bps vs fair value` });
+  list.push({ kind: "execute", fraction: 1, premiumBps: fullPrem, allowed: false, reason: `fill the whole order at ${pctText(Math.abs(fullPrem))} ${fullPrem >= 0 ? "over" : "under"} fair value` });
 
   const fitting = v.depth.filter((d) => d.fraction < 1 && cap !== null && premiumBps(m, fair, d.avgPriceUsd) <= cap);
   const best = fitting.at(-1);
@@ -70,7 +70,7 @@ export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list:
       fraction: best.fraction,
       premiumBps: prem,
       allowed: false,
-      reason: `fill ${Math.round(best.fraction * 100)}% now at ${prem}bps; larger sizes breach the cap`,
+      reason: `fill ${Math.round(best.fraction * 100)}% now at ${pctText(prem)} over fair value; bigger sizes go past the price limit`,
       plan: openPlan(m, v, 1 - best.fraction),
     });
   }
@@ -80,7 +80,7 @@ export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list:
     fraction: 0,
     premiumBps: null,
     allowed: true,
-    reason: v.cashOpen ? "wait for a live, within-cap quote" : "cash market closed: the token print is not information",
+    reason: v.cashOpen ? "wait for a price inside the limit" : "the stock market is closed, so the token price can't be checked against the real stock",
     plan: openPlan(m, v, 1),
   });
 
@@ -91,7 +91,7 @@ export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list:
       fraction: 0,
       premiumBps: null,
       allowed: false,
-      reason: "reference moved >35% vs previous close: confirm split/dividend and multiplier before any fill",
+      reason: "the stock price moved more than 35% since the last close; check for a split or dividend before trading",
       evidence: { ...EVIDENCE.corporateAction, couldFlipTo: "partial" },
     });
   } else if (v.cashOpen && !v.referenceFresh) {
@@ -100,7 +100,7 @@ export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list:
       fraction: 0,
       premiumBps: null,
       allowed: false,
-      reason: `market open but reference is ${v.referenceAgeSec}s old (${v.referenceSource}); a live price could unlock execution`,
+      reason: `the market is open but the stock price is ${v.referenceAgeSec}s old; a live price could allow a fill`,
       evidence: { ...EVIDENCE.livePrice, couldFlipTo: "execute" },
     });
   }
@@ -110,8 +110,8 @@ export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list:
     const err = validateCandidate(c, m, v);
     if (c.kind === "buy_evidence") c.allowed = err === null;
     else c.allowed = err === null && !unitAnomaly(v);
-    if (err) c.reason += ` — blocked: ${err}`;
-    else if (c.kind !== "buy_evidence" && unitAnomaly(v)) c.reason += " — blocked: unreconciled unit anomaly";
+    if (err) c.reason += `. Not allowed: ${err}`;
+    else if (c.kind !== "buy_evidence" && unitAnomaly(v)) c.reason += ". Not allowed: a split or dividend has to be confirmed first";
   }
   return { list, fair, rails: rails.checked };
 }

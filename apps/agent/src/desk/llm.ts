@@ -31,7 +31,7 @@ How to judge:
 - An apparent crash that matches a split ratio is a unit problem, not a buying opportunity.
 - The customer's mandate (cap, expiry, after-hours consent) binds you; payment never relaxes it.
 
-Write the rationale in 2-3 plain sentences a judge can read on a public decision tape.`;
+Write the rationale in 2-3 plain sentences anyone can follow on a public decision log. Say "over fair value" as a percentage, not basis points.`;
 
 let client: Anthropic | null = null;
 function anthropic(): Anthropic | null {

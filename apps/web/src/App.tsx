@@ -1,48 +1,22 @@
 import { useCallback, useState } from "react";
-import { api, type Job, type SessionReport } from "./api";
-import { DecisionDrawer, DecisionList } from "./Decisions";
-import { MarketStatus } from "./MarketStatus";
-import { age, compactUsd, hbar, pct, usd } from "./format";
-import { Card, Empty, Pill } from "./ui";
+import { api, type Job } from "./api";
+import { ActivityList, DecisionDrawer } from "./Decisions";
+import { Trade } from "./Trade";
+import { age, compactUsd, duration, hbar, usd } from "./format";
+import { Empty, Logo, Modal, Pill, ThemeToggle, TokenIcon, useTheme } from "./ui";
 import { useLive, useNow } from "./useLive";
 
-type View = "overview" | "decisions" | "books" | "liquidity" | "hire";
-
-const NAV: { id: View; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "decisions", label: "Decisions" },
+type Page = "trade" | "activity" | "pools" | "books";
+const PAGES: { id: Page; label: string }[] = [
+  { id: "trade", label: "Trade" },
+  { id: "activity", label: "Activity" },
+  { id: "pools", label: "Pools" },
   { id: "books", label: "Books" },
-  { id: "liquidity", label: "Liquidity" },
-  { id: "hire", label: "Hire the desk" },
 ];
 
-function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className="logo">
-      <rect width="32" height="32" rx="8" />
-      <path d="M16 8c-3.6 0-5.8 2.8-5.8 6.3v4.1l-2 2.8h15.6l-2-2.8v-4.1C21.8 10.8 19.6 8 16 8z" />
-      <circle cx="16" cy="23.6" r="1.9" />
-    </svg>
-  );
-}
-
-function SymbolCard({ r, selected, onSelect }: { r: SessionReport; selected: boolean; onSelect: () => void }) {
-  const prev = r.reference.previousClose;
-  const change = prev ? ((r.reference.price - prev) / prev) * 100 : null;
-  return (
-    <button className={`symbol${selected ? " is-selected" : ""}`} onClick={onSelect} aria-pressed={selected}>
-      <span className="symbol-top">
-        <span className="strong">{r.symbol}</span>
-        {change != null && <span className={`small ${change >= 0 ? "up" : "down"}`}>{pct(change)}</span>}
-      </span>
-      <span className="symbol-price num">{usd(r.reference.price)}</span>
-      <span className="small muted">{r.cashOpen ? `Live, ${age(r.reference.ageSec)} ago` : `Last price ${age(r.reference.ageSec)} ago`}</span>
-    </button>
-  );
-}
-
 export function App() {
-  const now = useNow(15_000);
+  const { theme, toggle } = useTheme();
+  const now = useNow(30_000);
   const desk = useLive(api.desk, 30_000);
   const market = useLive(api.market, 15_000);
   const tape = useLive(api.tape, 10_000);
@@ -50,225 +24,210 @@ export function App() {
   const pools = useLive(api.pools, 60_000);
   const scenarios = useLive(api.scenarios, 300_000);
 
-  const [view, setView] = useState<View>("overview");
-  const [symbol, setSymbol] = useState("AAPL");
+  const [page, setPage] = useState<Page>("trade");
   const [open, setOpen] = useState<Job | null>(null);
+  const [demo, setDemo] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
   const close = useCallback(() => setOpen(null), []);
+  const closeDemo = useCallback(() => setDemo(false), []);
 
   const reports = (market.data ?? []).filter((r) => !r.error);
-  const report = reports.find((r) => r.symbol === symbol) ?? reports[0];
   const jobs = tape.data?.jobs ?? [];
   const network = desk.data?.network ?? "testnet";
+  const anyOpen = reports.some((r) => r.cashOpen);
+  const nextOpen = reports.find((r) => r.nextCashChange?.opens)?.nextCashChange?.at;
+  const op = books.data?.operating;
 
-  async function run(id: string) {
+  async function runScenario(id: string) {
     setRunning(id);
-    setRunError(null);
     try {
       const job = await api.runScenario(id);
       await tape.refresh();
+      setDemo(false);
       setOpen(job);
-    } catch (e) {
-      setRunError(e instanceof Error ? e.message : String(e));
     } finally {
       setRunning(null);
     }
   }
 
-  const scenarioCard = (
-    <Card title="Try a scenario">
-      <p className="card-copy">Run the desk against a staged market. Results are marked as replays and never touch the real books.</p>
-      <div className="scenarios">
-        {(scenarios.data ?? []).map((s) => (
-          <button key={s.id} className="scenario" disabled={running !== null} onClick={() => run(s.id)}>
-            <span className="strong">{s.title}</span>
-            <span className="small muted">{running === s.id ? "Running…" : `${s.symbol}, $100 order`}</span>
-          </button>
-        ))}
-      </div>
-      {runError && <p className="error">Couldn't run the scenario: {runError}</p>}
-    </Card>
-  );
-
-  const op = books.data?.operating;
-
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <Logo />
-          <div>
-            <p className="brand-name">ClosedBell</p>
-            <p className="small muted">Stock-token desk</p>
-          </div>
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-left">
+          <a className="brand" href="/" onClick={(e) => { e.preventDefault(); setPage("trade"); }}>
+            <Logo />
+            <span>ClosedBell</span>
+          </a>
+          <nav className="tabs" aria-label="Main">
+            {PAGES.map((p) => (
+              <button key={p.id} className={`tab${page === p.id ? " is-active" : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>
+                {p.label}
+              </button>
+            ))}
+          </nav>
         </div>
-        <nav aria-label="Sections">
-          {NAV.map((n) => (
-            <button
-              key={n.id}
-              className={`nav-item${view === n.id ? " is-active" : ""}`}
-              aria-current={view === n.id ? "page" : undefined}
-              onClick={() => setView(n.id)}
-            >
-              {n.label}
-              {n.id === "decisions" && jobs.length > 0 && <span className="count">{jobs.length}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <Pill tone={desk.error ? "red" : "blue"}>{desk.error ? "Desk offline" : `Hedera ${network}`}</Pill>
-          <p className="small muted">{desk.data?.accountId ?? "Account not funded yet"}</p>
-          {desk.data?.balanceHbar != null && <p className="small">{hbar(desk.data.balanceHbar)}</p>}
-          <p className="small muted">Decisions by {desk.data?.llm === "policy-only" ? "rule policy" : "Claude + rules"}</p>
+        <div className="topbar-right">
+          <span className={`status-chip ${anyOpen ? "is-open" : ""}`} title="US stock exchange">
+            <i className="dot" />
+            {anyOpen ? "Market open" : nextOpen ? `Market closed, opens in ${duration(Date.parse(nextOpen) - now.getTime())}` : "Market closed"}
+          </span>
+          <span className="net-chip">
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor" opacity=".18" /><path d="M7 5.5v9M13 5.5v9M7 8.5h6M7 11.5h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+            Hedera {network}
+          </span>
+          <ThemeToggle theme={theme} onToggle={toggle} />
         </div>
-      </aside>
+      </header>
 
-      <main className="main">
-        {view === "overview" && (
-          <div className="stack">
-            {report ? (
-              <MarketStatus r={report} now={now} />
-            ) : (
-              <Card>
-                <Empty>{market.error ? "Can't reach the desk API. Start it with pnpm dev:agent." : "Loading market status…"}</Empty>
-              </Card>
-            )}
-
-            <div className="symbols">
-              {reports.map((r) => (
-                <SymbolCard key={r.symbol} r={r} selected={r.symbol === report?.symbol} onSelect={() => setSymbol(r.symbol)} />
-              ))}
+      <main className="content">
+        {page === "trade" && (
+          <>
+            <div className="ticker" aria-label="Stock prices">
+              {reports.map((r) => {
+                const prev = r.reference.previousClose;
+                const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
+                return (
+                  <span key={r.symbol} className="ticker-item">
+                    <TokenIcon symbol={r.symbol} size={20} />
+                    <b>{r.symbol}</b>
+                    <span className="num">{usd(r.reference.price)}</span>
+                    {ch != null && <span className={`num ${ch >= 0 ? "pos" : "neg"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}%</span>}
+                  </span>
+                );
+              })}
             </div>
-
-            <div className="split">
-              <Card
-                title="Recent decisions"
-                action={jobs.length > 5 ? <button className="link-btn" onClick={() => setView("decisions")}>View all</button> : undefined}
-              >
-                <DecisionList jobs={jobs} onOpen={setOpen} limit={5} />
-              </Card>
-              {scenarioCard}
-            </div>
-          </div>
+            <Trade
+              reports={reports}
+              feeHbar={desk.data?.assessmentFeeHbar ?? 0.5}
+              payTo={desk.data?.accountId ?? null}
+              network={network}
+              onJob={(j) => { void tape.refresh(); setOpen(j); }}
+              onOpenScenarios={() => setDemo(true)}
+            />
+          </>
         )}
 
-        {view === "decisions" && (
-          <div className="stack">
+        {page === "activity" && (
+          <section className="page">
             <div className="page-head">
-              <h1>Decisions</h1>
-              <p className="muted">Every order the desk handled, with the options it turned down. Select one for details.</p>
+              <div>
+                <h1>Activity</h1>
+                <p className="muted">Every order the desk handled. Select one to see the options it weighed.</p>
+              </div>
+              <button className="btn-secondary" onClick={() => setDemo(true)}>Run a demo</button>
             </div>
-            <Card>
-              <DecisionList jobs={jobs} onOpen={setOpen} />
-            </Card>
-            {scenarioCard}
-          </div>
+            <div className="card"><ActivityList jobs={jobs} onOpen={setOpen} /></div>
+          </section>
         )}
 
-        {view === "books" && (
-          <div className="stack">
+        {page === "pools" && (
+          <section className="page">
             <div className="page-head">
-              <h1>Books</h1>
-              <p className="muted">Real money and simulated trading are kept apart, so profit only counts what other people actually paid.</p>
+              <div>
+                <h1>Pools</h1>
+                <p className="muted">Live SaucerSwap V2 liquidity on Hedera mainnet, read by the desk for routing and price checks.</p>
+              </div>
+            </div>
+            <div className="card flush">
+              {pools.data && pools.data.length > 0 ? (
+                <table className="table">
+                  <thead>
+                    <tr><th scope="col">#</th><th scope="col">Pool</th><th scope="col" className="r">Price</th><th scope="col" className="r">TVL</th></tr>
+                  </thead>
+                  <tbody>
+                    {pools.data.slice(0, 25).map((p, i) => (
+                      <tr key={String(p.id)}>
+                        <td className="muted num">{i + 1}</td>
+                        <td>
+                          <span className="pair">
+                            <span className="pair-icons"><TokenIcon symbol={p.token0.symbol} size={24} /><TokenIcon symbol={p.token1.symbol} size={24} /></span>
+                            <b>{p.token0.symbol}/{p.token1.symbol}</b>
+                            <span className="fee-badge">{(p.fee / 10_000).toFixed(2)}%</span>
+                          </span>
+                        </td>
+                        <td className="r num">{p.price != null ? p.price.toPrecision(5) : "—"}</td>
+                        <td className="r num">{compactUsd(p.tvlUsd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="pad"><Empty>{pools.error ? "Pool data isn't available right now." : "Loading pools…"}</Empty></div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {page === "books" && (
+          <section className="page">
+            <div className="page-head">
+              <div>
+                <h1>Books</h1>
+                <p className="muted">Real money and simulated trading are kept apart. Profit only counts fees other people paid.</p>
+              </div>
             </div>
             <div className="stats">
-              <Card><p className="stat-label">Operating profit</p><p className="stat-value num">{hbar(op?.profitHbar)}</p></Card>
-              <Card><p className="stat-label">Fees earned</p><p className="stat-value num">{hbar(op?.revenueHbar)}</p></Card>
-              <Card><p className="stat-label">Costs paid</p><p className="stat-value num">{hbar(op?.costsHbar)}</p></Card>
-              <Card><p className="stat-label">Paying customers</p><p className="stat-value num">{op?.independentPayers ?? 0}</p></Card>
+              <div className="stat"><span>Operating profit</span><b className="num">{hbar(op?.profitHbar)}</b></div>
+              <div className="stat"><span>Fees earned</span><b className="num">{hbar(op?.revenueHbar)}</b></div>
+              <div className="stat"><span>Costs paid</span><b className="num">{hbar(op?.costsHbar)}</b></div>
+              <div className="stat"><span>Paying customers</span><b className="num">{op?.independentPayers ?? 0}</b></div>
             </div>
-            <Card title="Operating book" action={<Pill tone="green">Real HBAR</Pill>}>
+            <div className="card">
+              <div className="card-head"><h2>Operating book</h2><Pill tone="green">Real HBAR</Pill></div>
               {op && op.entries.length > 0 ? (
-                <table className="decisions">
-                  <thead>
-                    <tr><th scope="col">Entry</th><th scope="col">Counterparty</th><th scope="col" className="num">Amount</th></tr>
-                  </thead>
+                <table className="table">
                   <tbody>
                     {op.entries.map((e) => (
-                      <tr key={e.id}>
-                        <td>{e.memo}</td>
-                        <td className="muted">{e.counterparty}</td>
-                        <td className={`num ${e.hbar >= 0 ? "up" : "down"}`}>{hbar(e.hbar)}</td>
-                      </tr>
+                      <tr key={e.id}><td>{e.memo}</td><td className="muted">{e.counterparty}</td><td className={`r num ${e.hbar >= 0 ? "pos" : "neg"}`}>{hbar(e.hbar)}</td></tr>
                     ))}
                   </tbody>
                 </table>
               ) : (
-                <Empty>No entries yet. The first fee shows up here when another agent pays for an assessment.</Empty>
+                <Empty>No entries yet. The first fee lands here when another agent pays for an order.</Empty>
               )}
-            </Card>
-            <Card title="Strategy book" action={<Pill tone="grey">Simulated</Pill>}>
-              <p className="card-copy">Fills on mock stock tokens on Hedera testnet. Shown for transparency, never counted as revenue.</p>
-              <p className="stat-value num">{usd(books.data?.strategy.pnlUsd)}</p>
-            </Card>
-          </div>
-        )}
-
-        {view === "liquidity" && (
-          <div className="stack">
-            <div className="page-head">
-              <h1>Liquidity</h1>
-              <p className="muted">Live SaucerSwap V2 pools on Hedera mainnet. The desk reads them for routing and price checks; it doesn't trade them.</p>
             </div>
-            <Card>
-              {pools.data && pools.data.length > 0 ? (
-                <table className="decisions">
-                  <thead>
-                    <tr><th scope="col">Pool</th><th scope="col" className="num">Fee</th><th scope="col" className="num">Price</th><th scope="col" className="num">Liquidity</th></tr>
-                  </thead>
-                  <tbody>
-                    {pools.data.slice(0, 20).map((p) => (
-                      <tr key={String(p.id)}>
-                        <td className="strong">{p.token0.symbol} / {p.token1.symbol}</td>
-                        <td className="num muted">{(p.fee / 10_000).toFixed(2)}%</td>
-                        <td className="num">{p.price != null ? p.price.toPrecision(5) : "—"}</td>
-                        <td className="num">{compactUsd(p.tvlUsd)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <Empty>{pools.error ? "Pool data isn't available right now." : "Loading pools…"}</Empty>
-              )}
-            </Card>
-          </div>
-        )}
-
-        {view === "hire" && (
-          <div className="stack narrow">
-            <div className="page-head">
-              <h1>Hire the desk</h1>
-              <p className="muted">Any agent can pay ClosedBell to handle a stock-token order. Answers are signed and published to HCS.</p>
+            <div className="card">
+              <div className="card-head"><h2>Strategy book</h2><Pill tone="grey">Simulated</Pill></div>
+              <p className="muted">Fills on mock stock tokens on Hedera testnet. Never counted as revenue.</p>
+              <p className="big num">{usd(books.data?.strategy.pnlUsd)}</p>
             </div>
-            <Card title="Pay the fee">
-              <p className="card-copy">
-                Send <b>{desk.data ? hbar(desk.data.assessmentFeeHbar) : "the fee"}</b> on Hedera {network} to
-              </p>
-              <code className="address">{desk.data?.accountId ?? desk.data?.evmAddress ?? "…"}</code>
-              <p className="card-copy">
-                with the memo <code>closedbell:&lt;your order id&gt;</code>. Payments older than 15 minutes aren't accepted.
-              </p>
-            </Card>
-            <Card title="Send your order">
-              <pre className="code">{`POST /api/assess
-X-Payment-Tx: 0.0.yours@1765000000.000000000
-
-{
-  "id": "your-order-id",
-  "customer": "0.0.yours",
-  "symbol": "AAPL",
-  "side": "buy",
-  "notionalUsd": 100,
-  "maxPremiumBps": 100
-}`}</pre>
-              <p className="card-copy small muted">Without the payment header you get a 402 response with these instructions.</p>
-            </Card>
-          </div>
+            <div className="card">
+              <div className="card-head"><h2>Desk account</h2></div>
+              <dl className="details">
+                <div><dt>Account</dt><dd>{desk.data?.accountId ?? "Not funded yet"}</dd></div>
+                <div><dt>EVM address</dt><dd className="mono">{desk.data?.evmAddress ?? "—"}</dd></div>
+                <div><dt>Balance</dt><dd className="num">{hbar(desk.data?.balanceHbar)}</dd></div>
+                <div><dt>Decisions by</dt><dd>{desk.data?.llm === "policy-only" ? "Rule policy" : "Claude + rules"}</dd></div>
+                <div><dt>Stock prices</dt><dd>{desk.data?.referenceSource === "pyth" ? "Pyth" : "Yahoo Finance (unofficial)"}</dd></div>
+              </dl>
+            </div>
+          </section>
         )}
       </main>
 
+      {demo && (
+        <Modal title="Demo scenarios" onClose={closeDemo}>
+          <p className="muted modal-copy">Run the desk against a staged market. Results are marked as demos and never touch the real books.</p>
+          <ul className="token-list">
+            {(scenarios.data ?? []).map((s) => (
+              <li key={s.id}>
+                <button disabled={running !== null} onClick={() => runScenario(s.id)}>
+                  <TokenIcon symbol={s.symbol} size={36} mock />
+                  <span className="token-list-name">
+                    <b>{s.title}</b>
+                    <small>{running === s.id ? "Running…" : `m${s.symbol}, $100 buy`}</small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
+
       <DecisionDrawer job={open} network={network} onClose={close} />
+      <footer className="foot muted">
+        Stock tokens here are testnet mocks. Stock prices {reports[0] ? `updated ${age(reports[0].reference.ageSec)} ago` : "loading"}.
+      </footer>
     </div>
   );
 }

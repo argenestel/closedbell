@@ -94,6 +94,38 @@ export interface Scenario {
   symbol: string;
 }
 
+export interface OrderInput {
+  id?: string;
+  customer?: string;
+  symbol: string;
+  side: "buy" | "sell";
+  notionalUsd: number;
+  maxPremiumBps: number;
+}
+
+export interface Preview {
+  decision: Decision;
+  market: {
+    cashOpen: boolean;
+    referenceFresh: boolean;
+    referencePrice: number;
+    referenceAgeSec: number;
+    referenceSource: string;
+    nextCashOpen: string | null;
+    tokenPrice: number;
+    depthSource: string;
+  };
+  tokensOut: number | null;
+  feeHbar: number;
+  capBps: number;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public body: unknown) {
+    super(message);
+  }
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path);
   if (!res.ok) throw new Error(`${path} returned ${res.status}`);
@@ -107,6 +139,25 @@ export const api = {
   books: () => get<Books>("/api/books"),
   pools: () => get<Pool[]>("/api/pools"),
   scenarios: () => get<Scenario[]>("/api/scenarios"),
+  preview: async (o: OrderInput) => {
+    const res = await fetch("/api/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
+    if (!res.ok) throw new Error(`preview returned ${res.status}`);
+    return (await res.json()) as Preview;
+  },
+  /** Paid assessment. Throws ApiError with the server's reason when payment isn't verified. */
+  assess: async (o: OrderInput & { id: string; customer: string }, txId: string) => {
+    const res = await fetch("/api/assess", {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Payment-Tx": txId },
+      body: JSON.stringify(o),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      const b = body as { error?: string; reason?: string } | null;
+      throw new ApiError(b?.reason ?? b?.error ?? `assess returned ${res.status}`, res.status, body);
+    }
+    return body as Job;
+  },
   runScenario: async (id: string) => {
     const res = await fetch(`/api/scenarios/${id}`, { method: "POST" });
     if (!res.ok) throw new Error(`scenario returned ${res.status}`);
