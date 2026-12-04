@@ -13,7 +13,8 @@
     "saucerswap:smoke": "tsx scripts/saucerswap-smoke.ts",
     "test": "node --import tsx --test src/**/*.test.ts",
     "setup:topic": "tsx scripts/setup-topic.ts",
-    "setup:tokens": "tsx scripts/setup-tokens.ts"
+    "setup:tokens": "tsx scripts/setup-tokens.ts",
+    "setup:testnet": "tsx scripts/setup-testnet.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

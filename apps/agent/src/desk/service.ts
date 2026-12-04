@@ -2,10 +2,9 @@
  * The desk's job pipeline: (paid) mandate → market view → decision → evidence loop → HCS → books.
  * Every response is signed with the desk key so a buyer can verify it came from this desk.
  */
-import { PrivateKey } from "@hashgraph/sdk";
 import { createHash } from "node:crypto";
-import { env } from "../config.js";
-import { deskBalanceHbar } from "../hedera/client.js";
+import { deskKey, env } from "../config.js";
+import { deskBalanceHbar, parseKey } from "../hedera/client.js";
 import { publish } from "../hedera/hcs.js";
 import { recordOperating } from "../ledger/books.js";
 import { reconcile } from "./corporate.js";
@@ -38,8 +37,9 @@ export const recentJobs = () => recent.slice(-50).reverse();
 
 function sign(payload: unknown): { digest: string; signature: string | null } {
   const digest = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
-  if (!env.DESK_PRIVATE_KEY) return { digest, signature: null };
-  const key = PrivateKey.fromStringECDSA(env.DESK_PRIVATE_KEY);
+  const raw = deskKey();
+  if (!raw) return { digest, signature: null };
+  const key = parseKey(raw);
   return { digest, signature: Buffer.from(key.sign(Buffer.from(digest, "hex"))).toString("hex") };
 }
 

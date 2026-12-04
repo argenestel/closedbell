@@ -1,15 +1,28 @@
-import "dotenv/config";
+import { config as loadEnv } from "dotenv";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { z } from "zod";
+
+// Repo-root .env (shared secrets: PRIVATE_KEY, PYTH_API_KEY) first, then apps/agent/.env overrides.
+const here = import.meta.dirname;
+loadEnv({ path: resolve(here, "../../../.env"), quiet: true });
+loadEnv({ path: resolve(here, "../.env"), override: true, quiet: true });
 
 const Env = z.object({
   HEDERA_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
+  // Issuer / treasury: mints test tokens and plays the stock issuer's mint/redeem window on testnet.
+  ISSUER_ACCOUNT_ID: z.string().optional(),
+  ISSUER_PRIVATE_KEY: z.string().optional(),
+  PRIVATE_KEY: z.string().optional(), // root .env funded key, used as issuer key when ISSUER_PRIVATE_KEY is unset
+  // Vault: the dealer's book. Takers trade against it; LP deposits go into it.
+  VAULT_ACCOUNT_ID: z.string().optional(),
+  VAULT_PRIVATE_KEY: z.string().optional(),
+  // Legacy desk identity (pre-vault); still used when no vault is configured.
   DESK_PRIVATE_KEY: z.string().optional(),
   DESK_EVM_ADDRESS: z.string().optional(),
   DESK_ACCOUNT_ID_TESTNET: z.string().optional(),
   DESK_ACCOUNT_ID_MAINNET: z.string().optional(),
   HCS_TOPIC_ID: z.string().optional(),
-  MOCK_TOKEN_MAAPL: z.string().optional(),
-  MOCK_TOKEN_MNVDA: z.string().optional(),
   PYTH_API_KEY: z.string().optional(),
   PYTH_HERMES_URL: z.string().default("https://hermes.pyth.network"),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -25,6 +38,40 @@ const Env = z.object({
 const cleaned = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ""));
 export const env = Env.parse(cleaned);
 
+export function issuerKey(): string | undefined {
+  return env.ISSUER_PRIVATE_KEY ?? env.PRIVATE_KEY;
+}
+
+/** The account counterparties pay and trade with: the vault when configured, else the legacy desk. */
 export function deskAccountId(): string | undefined {
+  if (env.VAULT_ACCOUNT_ID) return env.VAULT_ACCOUNT_ID;
   return env.HEDERA_NETWORK === "mainnet" ? env.DESK_ACCOUNT_ID_MAINNET : env.DESK_ACCOUNT_ID_TESTNET;
 }
+
+export function deskKey(): string | undefined {
+  return env.VAULT_PRIVATE_KEY ?? env.DESK_PRIVATE_KEY;
+}
+
+/** Public network config written by scripts/setup-testnet.ts (token and account ids, no secrets). */
+export interface NetworkConfig {
+  network: "testnet" | "mainnet";
+  issuer: string;
+  vault: string;
+  hcsTopic?: string;
+  tokens: {
+    usd: { id: string; symbol: string; decimals: number };
+    lp: { id: string; symbol: string; decimals: number };
+    stocks: Record<string, { id: string; symbol: string; decimals: number }>;
+  };
+  takers?: Record<string, string>;
+  createdAt: string;
+}
+
+const networkConfigPath = resolve(here, `../config/${env.HEDERA_NETWORK}.json`);
+
+export function networkConfig(): NetworkConfig | null {
+  if (!existsSync(networkConfigPath)) return null;
+  return JSON.parse(readFileSync(networkConfigPath, "utf8")) as NetworkConfig;
+}
+
+export const NETWORK_CONFIG_PATH = networkConfigPath;

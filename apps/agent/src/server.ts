@@ -20,7 +20,7 @@ import { canonicalTxId, deskBalanceHbar, HASHSCAN, verifyPayment } from "./heder
 import { readTape } from "./hedera/hcs.js";
 import { hasTx, recordOperating, summary } from "./ledger/books.js";
 import { sessionReport } from "./market/clocks.js";
-import { SYMBOLS, type Symbol } from "./market/reference.js";
+import { referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
 import { SCENARIOS, scenarioMandate, type ScenarioId } from "./desk/scenarios.js";
 import { recentJobs, runJob } from "./desk/service.js";
 import { Mandate } from "./desk/types.js";
@@ -49,7 +49,8 @@ app.get("/api/desk", async (c) => {
     hcsTopicId: env.HCS_TOPIC_ID ?? null,
     hashscan: accountId ? HASHSCAN(`account/${accountId}`) : null,
     llm: env.ANTHROPIC_API_KEY ? "claude-opus-5-5" : "policy-only",
-    referenceSource: env.PYTH_API_KEY ? "pyth" : "yahoo-unofficial",
+    referenceSource: referenceStatus().pythConfigured && referenceStatus().pythEquityEntitled ? "pyth" : "yahoo-unofficial",
+    pyth: referenceStatus(),
   });
 });
 

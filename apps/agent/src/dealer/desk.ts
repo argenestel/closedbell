@@ -5,9 +5,9 @@
  * Inventory comes from a provider. Until the desk holds real or testnet tokens, a clearly-labelled
  * simulated book is used (DEALER_SIM_BOOK_USD, default $1,000 split half cash, half across symbols).
  */
-import { PrivateKey } from "@hashgraph/sdk";
 import { createHash, randomUUID } from "node:crypto";
-import { env } from "../config.js";
+import { deskKey } from "../config.js";
+import { parseKey } from "../hedera/client.js";
 import { sessionReport } from "../market/clocks.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { corporateState } from "../desk/corporate.js";
@@ -105,9 +105,10 @@ export async function liveQuote(symbol: Symbol, side: TakerSide, sizeUsd: number
   for (const [id, v] of issued) if (Date.now() - v.at > 10 * 60_000) issued.delete(id);
 
   let signature: string | null = null;
-  if (env.DESK_PRIVATE_KEY) {
+  const key = deskKey();
+  if (key) {
     const digest = createHash("sha256").update(JSON.stringify({ quoteId, ...q })).digest();
-    signature = Buffer.from(PrivateKey.fromStringECDSA(env.DESK_PRIVATE_KEY).sign(digest)).toString("hex");
+    signature = Buffer.from(parseKey(key).sign(digest)).toString("hex");
   }
   return { ...q, quoteId, signature, bookSource: book.source };
 }

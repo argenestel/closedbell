@@ -7,7 +7,7 @@
 import { env } from "../config.js";
 import { parseSchedule, type Schedule } from "./schedule.js";
 
-export const SYMBOLS = ["AAPL", "NVDA", "TSLA", "SPY"] as const;
+export const SYMBOLS = ["AAPL", "NVDA", "TSLA", "SPY", "QQQ", "MSFT", "GOOGL", "AMZN"] as const;
 export type Symbol = (typeof SYMBOLS)[number];
 
 export interface FeedMeta {
@@ -96,16 +96,21 @@ async function fromYahoo(symbol: Symbol): Promise<Reference> {
   };
 }
 
+/** Set when Pyth says the plan isn't entitled to equity feeds, so we stop retrying every call. */
+let pythEquityEntitled = true;
+export const referenceStatus = () => ({ pythConfigured: Boolean(env.PYTH_API_KEY), pythEquityEntitled });
+
 export async function getReference(symbol: Symbol): Promise<Reference> {
   const hit = refCache.get(symbol);
   if (hit && Date.now() - hit.at < REF_TTL_MS) {
     return { ...hit.ref, ageSec: Math.max(0, Math.floor(Date.now() / 1000) - hit.ref.publishTime) };
   }
   let ref: Reference;
-  if (env.PYTH_API_KEY) {
+  if (env.PYTH_API_KEY && pythEquityEntitled) {
     try {
       ref = await fromPyth(symbol);
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === "pyth price 403") pythEquityEntitled = false;
       ref = await fromYahoo(symbol);
     }
   } else {

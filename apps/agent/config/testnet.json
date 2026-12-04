@@ -1,0 +1,65 @@
+{
+  "tokens": {
+    "usd": {
+      "id": "0.0.11684063",
+      "symbol": "cbUSD",
+      "decimals": 6
+    },
+    "stocks": {
+      "AAPL": {
+        "id": "0.0.11684064",
+        "symbol": "mAAPL",
+        "decimals": 8
+      },
+      "NVDA": {
+        "id": "0.0.11684065",
+        "symbol": "mNVDA",
+        "decimals": 8
+      },
+      "TSLA": {
+        "id": "0.0.11684066",
+        "symbol": "mTSLA",
+        "decimals": 8
+      },
+      "SPY": {
+        "id": "0.0.11684067",
+        "symbol": "mSPY",
+        "decimals": 8
+      },
+      "QQQ": {
+        "id": "0.0.11684068",
+        "symbol": "mQQQ",
+        "decimals": 8
+      },
+      "MSFT": {
+        "id": "0.0.11684069",
+        "symbol": "mMSFT",
+        "decimals": 8
+      },
+      "GOOGL": {
+        "id": "0.0.11684070",
+        "symbol": "mGOOGL",
+        "decimals": 8
+      },
+      "AMZN": {
+        "id": "0.0.11684071",
+        "symbol": "mAMZN",
+        "decimals": 8
+      }
+    },
+    "lp": {
+      "id": "0.0.11684072",
+      "symbol": "cbLP",
+      "decimals": 6
+    }
+  },
+  "network": "testnet",
+  "issuer": "0.0.8385085",
+  "takers": {
+    "alpha": "0.0.11684061",
+    "beta": "0.0.11684062"
+  },
+  "vault": "0.0.11684059",
+  "hcsTopic": "0.0.11684073",
+  "createdAt": "2026-12-01T06:01:34.214Z"
+}

@@ -1,5 +1,5 @@
 import { AccountId, Client, PrivateKey } from "@hashgraph/sdk";
-import { deskAccountId, env } from "../config.js";
+import { deskAccountId, deskKey, env, issuerKey } from "../config.js";
 
 export const MIRROR = {
   testnet: "https://testnet.mirrornode.hedera.com",
@@ -9,16 +9,33 @@ export const MIRROR = {
 export const HASHSCAN = (path: string) => `https://hashscan.io/${env.HEDERA_NETWORK}/${path}`;
 
 let client: Client | null = null;
+let issuer: Client | null = null;
 
-/** Returns a signing client, or null when the desk account isn't funded/configured yet. */
+const forNetwork = () => (env.HEDERA_NETWORK === "mainnet" ? Client.forMainnet() : Client.forTestnet());
+
+/** Hedera keys in this repo are ECDSA (hex or DER). */
+export function parseKey(raw: string): PrivateKey {
+  const k = raw.trim();
+  return k.startsWith("30") && k.length > 70 ? PrivateKey.fromStringDer(k) : PrivateKey.fromStringECDSA(k);
+}
+
+/** Signing client for the vault (desk) account, or null when not configured yet. */
 export function deskClient(): Client | null {
   if (client) return client;
   const id = deskAccountId();
-  if (!id || !env.DESK_PRIVATE_KEY) return null;
-  const c = env.HEDERA_NETWORK === "mainnet" ? Client.forMainnet() : Client.forTestnet();
-  c.setOperator(AccountId.fromString(id), PrivateKey.fromStringECDSA(env.DESK_PRIVATE_KEY));
-  client = c;
-  return c;
+  const key = deskKey();
+  if (!id || !key) return null;
+  client = forNetwork().setOperator(AccountId.fromString(id), parseKey(key));
+  return client;
+}
+
+/** Signing client for the issuer/treasury account (testnet token admin). */
+export function issuerClient(): Client | null {
+  if (issuer) return issuer;
+  const key = issuerKey();
+  if (!env.ISSUER_ACCOUNT_ID || !key) return null;
+  issuer = forNetwork().setOperator(AccountId.fromString(env.ISSUER_ACCOUNT_ID), parseKey(key));
+  return issuer;
 }
 
 export async function deskBalanceHbar(): Promise<number | null> {
