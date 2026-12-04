@@ -38,8 +38,11 @@ export function parseSchedule(raw: string): Schedule {
 }
 
 /** Local wall-clock parts in the schedule's timezone. */
-function localParts(date: Date, tz: string) {
-  const f = new Intl.DateTimeFormat("en-US", {
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+function formatter(tz: string) {
+  let f = fmtCache.get(tz);
+  if (f) return f;
+  f = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     year: "numeric",
     month: "2-digit",
@@ -49,6 +52,12 @@ function localParts(date: Date, tz: string) {
     weekday: "short",
     hourCycle: "h23",
   });
+  fmtCache.set(tz, f);
+  return f;
+}
+
+function localParts(date: Date, tz: string) {
+  const f = formatter(tz);
   const p = Object.fromEntries(f.formatToParts(date).map((x) => [x.type, x.value]));
   const dow = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(p.weekday!);
   return { mmdd: `${p.month}${p.day}`, dow, minutes: Number(p.hour) * 60 + Number(p.minute) };
@@ -83,4 +92,23 @@ export function isHalfDay(s: Schedule, date = new Date()): boolean {
   const { mmdd } = localParts(date, s.tz);
   const h = s.holidays.get(mmdd);
   return Array.isArray(h) && h.some((w) => w.end < 16 * 60);
+}
+
+/** Open windows for the calendar week (Mon 00:00 → Mon 00:00, schedule timezone) containing `now`. */
+export function weekWindows(s: Schedule, now = new Date()) {
+  const { dow, minutes } = localParts(now, s.tz);
+  const start = new Date(Math.floor(now.getTime() / 60000) * 60000 - (dow * 1440 + minutes) * 60000);
+  const end = new Date(start.getTime() + 7 * 86400000);
+  const windows: { start: string; end: string }[] = [];
+  let openAt: Date | null = null;
+  for (let t = start.getTime(); t <= end.getTime(); t += 5 * 60000) {
+    const d = new Date(t);
+    const o = t < end.getTime() && isOpen(s, d);
+    if (o && !openAt) openAt = d;
+    if (!o && openAt) {
+      windows.push({ start: openAt.toISOString(), end: d.toISOString() });
+      openAt = null;
+    }
+  }
+  return { weekStart: start.toISOString(), weekEnd: end.toISOString(), windows };
 }

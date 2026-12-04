@@ -8,7 +8,7 @@
  */
 import { env } from "../config.js";
 import { getFeedMeta, getReference, type Reference, type Symbol } from "./reference.js";
-import { isHalfDay, isOpen, nextTransition } from "./schedule.js";
+import { isHalfDay, isOpen, nextTransition, weekWindows } from "./schedule.js";
 
 export type ClockState = "open" | "closed" | "degraded";
 
@@ -28,6 +28,8 @@ export interface SessionReport {
   referenceFresh: boolean;
   halfDay: boolean;
   nextCashChange: { at: string; opens: boolean } | null;
+  week: { weekStart: string; weekEnd: string; windows: { start: string; end: string }[] };
+  timezone: string;
 }
 
 export async function sessionReport(symbol: Symbol, dexLiquid = true, now = new Date()): Promise<SessionReport> {
@@ -69,6 +71,8 @@ export async function sessionReport(symbol: Symbol, dexLiquid = true, now = new 
     referenceFresh,
     halfDay: isHalfDay(meta.schedule, now),
     nextCashChange: next ? { at: next.at.toISOString(), opens: next.opens } : null,
+    week: weekWindows(meta.schedule, now),
+    timezone: meta.schedule.tz,
   };
 }
 
