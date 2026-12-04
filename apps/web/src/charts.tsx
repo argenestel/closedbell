@@ -58,7 +58,7 @@ export function TimeChart({
 }) {
   const [wrap, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const PAD = { l: 0, r: 64, t: 10, b: 24 };
+  const PAD = { l: 0, r: 64, t: 22, b: 24 };
 
   const model = useMemo(() => {
     if (points.length < 2 || width < 120) return null;
@@ -146,7 +146,7 @@ export function TimeChart({
               s.kind === "gap" ? (
                 <g key={i}>
                   <rect x={s.x0} y={PAD.t} width={s.x1 - s.x0} height={height - PAD.t - PAD.b} className={s.stale ? "chart-stale" : "chart-closed"} />
-                  <text x={(s.x0 + s.x1) / 2} y={PAD.t + 14} textAnchor="middle" className="chart-axis">{s.stale ? `${hoursLabel(s.t1 - s.t0)} stale` : `${gapLabel} ${hoursLabel(s.t1 - s.t0)}`}</text>
+                  <text x={(s.x0 + s.x1) / 2} y={PAD.t - 8} textAnchor="middle" className="chart-axis">{s.stale ? `${hoursLabel(s.t1 - s.t0)} stale` : `${gapLabel} ${hoursLabel(s.t1 - s.t0)}`}</text>
                 </g>
               ) : (
                 <text key={i} x={s.x0 + 2} y={height - 8} className="chart-axis">{tickLabel(s.t0)}</text>
@@ -180,7 +180,7 @@ export function TimeChart({
             </div>
           )}
           {band && !h && (
-            <div className="chart-band-label" style={{ top: 0 }}>
+            <div className="chart-band-label" style={{ top: Math.min(height - PAD.b - 20, model.ty(band.lo) + 6) }}>
               desk {format(band.lo)} / {format(band.hi)}
             </div>
           )}

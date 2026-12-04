@@ -9,7 +9,7 @@ import { Vault } from "./Vault";
 import { WalletButton, useWallet } from "./WalletButton";
 import { age, compactUsd, duration, localDateTime, price } from "./format";
 import { Num, SPRING, USD } from "./motion";
-import { Empty, Logo, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
+import { Empty, Logo, LookSwitcher, Pill, SkeletonRows, ThemeToggle, TokenIcon, useLook, useTheme } from "./ui";
 import { useLive, useNow } from "./useLive";
 
 type Page = "trade" | "vault" | "activity" | "books" | "pools";
@@ -54,11 +54,12 @@ function FillsList({ pnl, onOpen, limit }: { pnl: PnlSummary | null; onOpen: (f:
 }
 
 function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: string; onClose: () => void }) {
+  const narrow = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
   return (
-    <Drawer.Root open={fill != null} onOpenChange={(o) => !o && onClose()} direction="right">
+    <Drawer.Root open={fill != null} onOpenChange={(o) => !o && onClose()} direction={narrow ? "bottom" : "right"}>
       <Drawer.Portal>
         <Drawer.Overlay className="drawer-overlay" />
-        <Drawer.Content className="drawer drawer-right" aria-describedby={undefined}>
+        <Drawer.Content className={`drawer ${narrow ? "drawer-bottom" : "drawer-right"}`} aria-describedby={undefined}>
           {fill && (
             <div className="drawer-body">
               <header className="drawer-head">
@@ -93,6 +94,7 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
 
 export function App() {
   const { theme, toggle } = useTheme();
+  const { look, setLook } = useLook();
   const now = useNow(30_000);
   const wallet = useWallet();
   const [page, setPage] = useState<Page>("trade");
@@ -183,7 +185,7 @@ export function App() {
         )}
 
         <main className="content">
-          <motion.div key={page} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.12 }}>
+          <div key={page}>
             {page === "trade" && (
               <Trade
                 symbol={symbol}
@@ -199,7 +201,7 @@ export function App() {
               />
             )}
 
-            {page === "vault" && <Vault nav={nav.data} net={net.data} pnl={p} account={wallet.account} onConnect={wallet.connect} onChanged={refreshAll} />}
+            {page === "vault" && <Vault nav={nav.data} net={net.data} account={wallet.account} onConnect={wallet.connect} onChanged={refreshAll} onBooks={() => go("books")} />}
 
             {page === "activity" && (
               <section className="page">
@@ -218,7 +220,7 @@ export function App() {
                     <span className="muted small">{a?.configured ? `${a.model}, every ${a.intervalMin} min` : "off"}</span>
                   </div>
                   {!a ? <SkeletonRows rows={2} /> : !a.configured ? (
-                    <p className="muted small">Off on this deployment. With an LLM key it reads earnings dates and headlines every 30 minutes and can widen or pause a stock; it can never tighten a quote.</p>
+                    <p className="muted small">Off on this deployment. With an LLM key it can widen or pause a stock, never tighten one.</p>
                   ) : (
                     <>
                       <p className="muted small">
@@ -272,7 +274,7 @@ export function App() {
                   <div><dt>Net P&L</dt><dd className={p && p.netPnlUsd < 0 ? "down" : "up"}><Num value={p?.netPnlUsd ?? 0} format={USD} /></dd></div>
                   <div><dt>Spread earned</dt><dd className="up"><Num value={p?.spreadEarnedUsd ?? 0} format={USD} /></dd></div>
                   <div><dt>Inventory</dt><dd className={p && p.inventoryPnlUsd < 0 ? "down" : "up"}><Num value={p?.inventoryPnlUsd ?? 0} format={USD} /></dd></div>
-                  <div><dt>Costs</dt><dd className="down"><Num value={-(p?.costsUsd ?? 0)} format={USD} /></dd></div>
+                  <div><dt>Costs</dt><dd><Num value={-(p?.costsUsd ?? 0)} format={USD} /></dd></div>
                   <div><dt>Book value</dt><dd><Num value={book} format={USD} /></dd></div>
                 </dl>
 
@@ -341,13 +343,14 @@ export function App() {
                 ) : pools.error ? <Empty>Pool data isn't available right now.</Empty> : <SkeletonRows rows={8} />}
               </section>
             )}
-          </motion.div>
+          </div>
         </main>
 
         <FillDrawer fill={openFill} network={network} onClose={() => setOpenFill(null)} />
         <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error", actionButton: "toast-action" } }} />
         <footer className="foot">
           <span>Hedera {network}. Stock tokens are testnet mocks priced from real markets.</span>
+          <LookSwitcher look={look} onChange={setLook} />
           <nav aria-label="Links">
             {net.data && <a href={`https://hashscan.io/${network}/account/${net.data.vault}`} target="_blank" rel="noreferrer">Vault {net.data.vault}</a>}
             {net.data?.hcsTopic && <a href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} target="_blank" rel="noreferrer">Decision log (HCS)</a>}

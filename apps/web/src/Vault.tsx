@@ -1,9 +1,7 @@
 import { motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { api, type NetworkInfo, type PnlSummary, type VaultNav } from "./api";
-import { TimeChart } from "./charts";
-import { localDateTime } from "./format";
+import { api, type NetworkInfo, type VaultNav } from "./api";
 import { Num, press, Segmented, Shimmer, USD } from "./motion";
 import { SkeletonRows } from "./ui";
 import { sendToken, WC_PROJECT_ID } from "./wallet";
@@ -18,10 +16,10 @@ function Copy({ value }: { value: string }) {
   );
 }
 
-export function Vault({ nav, net, pnl, account, onConnect, onChanged }: {
+export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
   nav: VaultNav | null;
   net: NetworkInfo | null;
-  pnl: PnlSummary | null;
+  onBooks: () => void;
   account: string | null;
   onConnect: () => void;
   onChanged: () => void;
@@ -82,7 +80,6 @@ export function Vault({ nav, net, pnl, account, onConnect, onChanged }: {
   }
 
   const book = nav?.bookValueUsd ?? 0;
-  const snaps = (pnl?.snapshots ?? []).map((s) => ({ t: Date.parse(s.at), p: s.bookValueUsd }));
 
   return (
     <section className="page">
@@ -97,25 +94,11 @@ export function Vault({ nav, net, pnl, account, onConnect, onChanged }: {
             <div><dt>Value per share</dt><dd>{nav ? <Num value={nav.navPerShare} format={{ minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "…"}</dd></div>
             <div><dt>Book value</dt><dd>{nav ? <Num value={nav.bookValueUsd} format={USD} /> : "…"}</dd></div>
             <div><dt>Shares</dt><dd>{nav ? <Num value={nav.sharesOutstanding} format={{ maximumFractionDigits: 0 }} /> : "…"}</dd></div>
-            <div><dt>Cash</dt><dd>{nav ? `${((nav.cashUsd / (book || 1)) * 100).toFixed(0)}% of book` : "…"}</dd></div>
           </dl>
 
-          <section className="section">
-            <div className="section-head"><h2>Book value</h2><span className="muted small">Marked to market every 30 seconds</span></div>
-            <TimeChart
-              points={snaps}
-              height={160}
-              format={(v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
-              timeLabel={(t) => localDateTime(new Date(t).toISOString())}
-              tickLabel={(t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-              gapMs={15 * 60_000}
-              gapLabel="offline"
-              label="Vault book value over recent risk ticks"
-            />
-          </section>
 
           <section className="section">
-            <div className="section-head"><h2>Holdings</h2></div>
+            <div className="section-head"><h2>Holdings</h2><button className="link" onClick={onBooks}>Book value and P&L</button></div>
             {nav ? (
               <table className="table">
                 <thead><tr><th scope="col">Asset</th><th scope="col" className="r">Tokens</th><th scope="col" className="r">Fair value</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th></tr></thead>

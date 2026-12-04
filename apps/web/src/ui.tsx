@@ -27,17 +27,17 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
 }
 
 const TOKEN_COLORS: Record<string, string> = {
-  HBAR: "#3a3a3a",
-  WHBAR: "#3a3a3a",
+  HBAR: "#4a5568",
+  WHBAR: "#4a5568",
   USDC: "#2775ca",
-  SAUCE: "#1e9e7e",
+  SAUCE: "#14735c",
   HBARX: "#0f7a60",
 };
 
 /** Round letter marks for the crypto tokens in the mainnet pool table. */
 export function TokenIcon({ symbol, size = 28 }: { symbol: string; size?: number }) {
   const clean = symbol.replace(/^HTS-/, "").replace(/\[.*\]$/, "");
-  const bg = TOKEN_COLORS[clean] ?? `hsl(${[...clean].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 28% 42%)`;
+  const bg = TOKEN_COLORS[clean] ?? `hsl(${[...clean].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 30% 34%)`;
   return (
     <span className="token-icon" style={{ width: size, height: size, background: bg, fontSize: size * 0.4 }} aria-hidden="true">
       {clean.charAt(0)}
@@ -45,8 +45,47 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: string; size?: number
   );
 }
 
+export const LOOKS = [
+  { id: "night", label: "After hours" },
+  { id: "tape", label: "Ticker tape" },
+  { id: "note", label: "Banknote" },
+  { id: "mono", label: "Board" },
+  { id: "harbor", label: "Harbor" },
+] as const;
+export type Look = (typeof LOOKS)[number]["id"];
+
+/** The look is booted in index.html before paint; this keeps it in sync when the reader switches. */
+export function useLook() {
+  const [look, setLook] = useState<Look>(() => (document.documentElement.dataset.look as Look) ?? "night");
+  useEffect(() => {
+    const d = document.documentElement;
+    d.dataset.look = look;
+    localStorage.setItem("cb-look", look);
+    const fonts = (window as unknown as { __LOOK_FONTS?: Record<string, string> }).__LOOK_FONTS;
+    const link = document.getElementById("look-font") as HTMLLinkElement | null;
+    if (fonts?.[look] && link) link.href = `https://fonts.googleapis.com/css2?family=${fonts[look]}&display=swap`;
+    const url = new URL(location.href);
+    url.searchParams.set("look", look);
+    history.replaceState(null, "", url);
+  }, [look]);
+  return { look, setLook };
+}
+
+export function LookSwitcher({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+  return (
+    <div className="looks" role="radiogroup" aria-label="Look">
+      <span>Look</span>
+      {LOOKS.map((l) => (
+        <button key={l.id} role="radio" aria-checked={look === l.id} className={look === l.id ? "is-on" : ""} onClick={() => onChange(l.id)}>
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function useTheme() {
-  const [theme, setTheme] = useState<"dark" | "light">(() => (localStorage.getItem("cb-theme") as "dark" | "light") ?? "dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => (document.documentElement.dataset.theme as "dark" | "light") ?? "dark");
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("cb-theme", theme);
@@ -82,13 +121,12 @@ export function ThemeToggle({ theme, onToggle }: { theme: "dark" | "light"; onTo
   );
 }
 
-/** Solid bell mark, no gradient. */
+/** Bell in ink; the clapper takes the desk colour. */
 export function Logo() {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className="logo">
-      <rect width="32" height="32" rx="9" fill="var(--accent)" />
-      <path d="M16 7.5c-3.7 0-6 2.9-6 6.5v4.2l-2.1 2.9h16.2L22 18.2V14c0-3.6-2.3-6.5-6-6.5z" fill="var(--accent-ink)" />
-      <circle cx="16" cy="24" r="2" fill="var(--accent-ink)" />
+      <path d="M16 4.5c-4.6 0-7.5 3.6-7.5 8.1v5.3l-2.7 3.6h20.4l-2.7-3.6v-5.3c0-4.5-2.9-8.1-7.5-8.1z" fill="var(--text)" />
+      <circle cx="16" cy="26" r="2.6" fill="var(--desk)" />
     </svg>
   );
 }

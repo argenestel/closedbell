@@ -124,7 +124,8 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   const prev = report?.reference.previousClose ?? null;
   const ch = price != null && prev ? ((price - prev) / prev) * 100 : null;
   const next = report?.nextCashChange;
-  const band = row?.bid != null && row?.ask != null ? { lo: row.bid, hi: row.ask } : undefined;
+  // Match the ticket: prefer the live quote for this stock, fall back to the desk's posted bid/ask.
+  const band = quote?.ok && quote.symbol === symbol && quote.bid != null && quote.ask != null ? { lo: quote.bid, hi: quote.ask } : row?.bid != null && row?.ask != null ? { lo: row.bid, hi: row.ask } : undefined;
   const mine = fills.filter((f) => f.symbol === symbol).slice(0, 4);
 
   return (

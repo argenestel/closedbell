@@ -74,7 +74,7 @@ number-flow-react { font-variant-numeric: tabular-nums; }
 .topbar-left, .topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: 18px; color: var(--text); font-family: var(--display); font-weight: 650; font-size: 19px; letter-spacing: -0.02em; }
 .brand, .brand:hover { text-decoration: none; }
-.logo { width: 28px; height: 28px; }
+.logo { width: 24px; height: 24px; }
 .tabs { display: flex; gap: 2px; }
 .tab { position: relative; padding: 7px 13px; border: 0; border-radius: var(--r-row); background: none; color: var(--text-2); font-weight: 550; }
 .tab:hover { color: var(--text); }
@@ -141,17 +141,18 @@ number-flow-react { font-variant-numeric: tabular-nums; }
 .chart svg { display: block; touch-action: pan-y; }
 .chart-grid { stroke: var(--line); stroke-width: 1; }
 .chart-axis { fill: var(--text-3); font-size: 11px; font-family: var(--font); font-variant-numeric: tabular-nums; }
-.chart-closed { fill: var(--surface-2); opacity: 0.6; }
-.chart-stale { fill: var(--surface-2); }
+.chart-closed { fill: var(--surface-2); }
+.chart-stale { fill: var(--surface-2); opacity: 0.55; }
 .chart-stale-line { stroke: var(--text-3); stroke-width: 1.5; stroke-dasharray: 3 4; }
-.chart-band { fill: var(--accent-soft); }
-.chart-band-edge { stroke: var(--accent); stroke-width: 1; }
+.chart-band { fill: var(--desk-soft); }
+.chart-band-edge { stroke: var(--desk); stroke-width: 1.5; }
 .chart-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart-cross { stroke: var(--text-3); stroke-width: 1; }
 .chart-dot { fill: var(--text); stroke: var(--bg); stroke-width: 2; }
 .chart-tip { position: absolute; transform: translateX(-50%); display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; pointer-events: none; }
 .chart-tip b { color: var(--text); font-size: var(--fs-sm); }
-.chart-band-label { position: absolute; right: 68px; font-size: var(--fs-xs); color: var(--accent-text); font-weight: 600; pointer-events: none; }
+.chart-band-label { position: absolute; right: 68px; display: inline-flex; align-items: center; gap: 6px; padding: 1px 6px; border-radius: 4px; background: var(--bg); font-size: var(--fs-xs); color: var(--text); font-weight: 600; pointer-events: none; }
+.chart-band-label::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--desk); }
 .chart-empty { display: grid; place-items: center; height: 100%; color: var(--text-3); font-size: var(--fs-sm); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 
 /* tickets: the only framed surfaces */
@@ -277,6 +278,7 @@ button.token-chip:hover { border-color: var(--line-strong); }
 .drawer-overlay { position: fixed; inset: 0; z-index: 20; background: var(--scrim); }
 .drawer { position: fixed; z-index: 21; display: flex; flex-direction: column; background: var(--surface); outline: none; }
 .drawer-right { top: 0; right: 0; bottom: 0; width: min(440px, 100vw); border-left: 1px solid var(--line); }
+.drawer-bottom { left: 0; right: 0; bottom: 0; max-height: 88vh; border-top: 1px solid var(--line); border-radius: var(--r-card) var(--r-card) 0 0; }
 .drawer-body { overflow-y: auto; padding: 20px; }
 .drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
 .drawer-title { display: flex; align-items: center; gap: 12px; }
@@ -394,3 +396,11 @@ button.token-chip:hover { border-color: var(--line-strong); }
   .summary { gap: 10px 24px; }
   .foot { padding: 16px; }
 }
+
+/* look switcher (footer) */
+.looks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.looks span { margin-right: 4px; }
+.looks button { padding: 3px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
+.looks button:hover { color: var(--text); }
+.looks button.is-on { color: var(--text); border-color: var(--line-strong); }
+.num, .amount, .context-price > span, .summary dd, .ticker-item span { font-family: var(--num, inherit); }
