@@ -120,10 +120,91 @@ export interface Preview {
   capBps: number;
 }
 
+export interface DealerQuote {
+  ok: boolean;
+  mode: "open" | "closed" | "paused" | "refused";
+  symbol: string;
+  side?: "buy" | "sell";
+  fairValue?: number;
+  mid?: number;
+  bid?: number;
+  ask?: number;
+  price?: number;
+  tokens?: number;
+  notionalUsd?: number;
+  expiresAt?: string;
+  components?: { baseBps: number; stalenessBps: number; eventBps: number; sizeBps: number; skewBps: number; halfSpreadBps: number };
+  referenceAgeSec?: number;
+  reasons: string[];
+  quoteId?: string;
+  bookSource?: string;
+}
+
+export interface DealerStatus {
+  bookSource: string;
+  cashUsd: number;
+  bookValueUsd?: number;
+  dailyPnlUsd: number;
+  dailyLossLimitUsd: number;
+  symbols: { symbol: string; mode: string; bid: number | null; ask: number | null; fairValue: number | null; halfSpreadBps: number | null; reasons: string[]; inventoryTokens: number }[];
+}
+
+export interface FillResult {
+  ok: boolean;
+  reason?: string;
+  hashscan?: string;
+  fill?: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; consensusAt: string };
+}
+
+export interface NetworkInfo {
+  network: string;
+  vault: string;
+  tokens: { usd: { id: string; symbol: string }; lp: { id: string; symbol: string }; stocks: Record<string, { id: string; symbol: string; decimals: number }> };
+}
+
+export interface AccountView {
+  account: string;
+  hbar: number;
+  usd: number;
+  lpShares: number;
+  stocks: Record<string, number>;
+}
+
+export interface VaultNav {
+  bookValueUsd: number;
+  sharesOutstanding: number;
+  navPerShare: number;
+  cashUsd: number;
+  positions: { symbol: string; tokens: number; fairValue: number; valueUsd: number }[];
+  at: string;
+}
+
+export interface PnlSummary {
+  since: string;
+  bookValueUsd: number;
+  spreadEarnedUsd: number;
+  inventoryPnlUsd: number;
+  costsUsd: number;
+  netPnlUsd: number;
+  dailyPnlUsd: number;
+  fills: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; consensusAt: string; spreadUsd?: number }[];
+  snapshots: { at: string; bookValueUsd: number }[];
+}
+
+export interface RiskEvent { at: string; kind: string; symbol?: string; message?: string; detail?: unknown }
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: unknown) {
     super(message);
   }
+}
+
+/** POST that returns the JSON body even for 4xx (the desk explains refusals in the body). */
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => null);
+  if (json === null) throw new Error(`${path} returned ${res.status}`);
+  return json as T;
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -158,6 +239,21 @@ export const api = {
     }
     return body as Job;
   },
+  dealer: () => get<DealerStatus>("/api/dealer"),
+  network: () => get<NetworkInfo>("/api/network"),
+  account: (id: string) => get<AccountView>(`/api/account/${id}`),
+  quote: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<DealerQuote>("/api/quote", { symbol, side, sizeUsd }),
+  prepareFill: (quoteId: string, taker: string) => post<{ ok: boolean; txBase64?: string; expiresAt?: string; reason?: string }>("/api/fill/prepare", { quoteId, taker }),
+  submitFill: (quoteId: string, signedTx: string) => post<FillResult>("/api/fill/submit", { quoteId, signedTx }),
+  demoTrade: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<FillResult & { quote?: DealerQuote }>("/api/demo/trade", { symbol, side, sizeUsd }),
+  faucet: (account: string) => post<{ ok: boolean; usd?: number; hashscan?: string; reason?: string }>("/api/faucet", { account }),
+  vault: () => get<VaultNav>("/api/vault"),
+  depositInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string; minUsd: number }>(`/api/vault/deposit?account=${account}`),
+  confirmDeposit: (txId: string) => post<{ ok: boolean; shares?: number; navPerShare?: number; reason?: string; hashscan?: string }>("/api/vault/deposit/confirm", { txId }),
+  withdrawInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string }>(`/api/vault/withdraw?account=${account}`),
+  confirmWithdraw: (txId: string) => post<{ ok: boolean; payoutUsd?: number; reason?: string; hashscan?: string }>("/api/vault/withdraw/confirm", { txId }),
+  pnl: () => get<PnlSummary>("/api/pnl"),
+  riskEvents: () => get<RiskEvent[]>("/api/risk/events"),
   runScenario: async (id: string) => {
     const res = await fetch(`/api/scenarios/${id}`, { method: "POST" });
     if (!res.ok) throw new Error(`scenario returned ${res.status}`);

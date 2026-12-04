@@ -1,18 +1,12 @@
 import { Command } from "cmdk";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, ApiError, type Job, type OrderInput, type Preview, type SessionReport } from "./api";
-import { ACTION, age, duration, etTime, hbar, sentence } from "./format";
+import { api, type DealerQuote, type FillResult, type SessionReport } from "./api";
+import { age, duration, etTime } from "./format";
 import { Num, press, Segmented, Shimmer, SPRING, USD } from "./motion";
-import { Modal, Pill, TokenIcon } from "./ui";
-
-const LIMITS = [
-  { value: "25", label: "0.25%" },
-  { value: "50", label: "0.50%" },
-  { value: "100", label: "1.00%" },
-];
-const newOrderId = () => `cb-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+import { Pill, TokenIcon } from "./ui";
+import { signPrepared, WC_PROJECT_ID } from "./wallet";
 
 function useDebounced<T>(value: T, ms: number) {
   const [v, setV] = useState(value);
@@ -23,7 +17,7 @@ function useDebounced<T>(value: T, ms: number) {
   return v;
 }
 
-/** catalog: token-command — keyboard-first picker, ⌘K from anywhere on the page. */
+/** catalog: token-command */
 function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; reports: SessionReport[]; onPick: (s: string) => void }) {
   const [active, setActive] = useState("");
   return (
@@ -39,20 +33,14 @@ function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; 
           {reports.map((r) => {
             const prev = r.reference.previousClose;
             const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
+            const value = `${r.symbol} m${r.symbol}`;
             return (
-              <Command.Item
-                key={r.symbol}
-                value={`${r.symbol} m${r.symbol}`}
-                onSelect={() => {
-                  onPick(r.symbol);
-                  onOpenChange(false);
-                }}
-              >
-                {active.toLowerCase() === `${r.symbol} m${r.symbol}`.toLowerCase() && <motion.span layoutId="cmdk-active" className="cmdk-active" transition={SPRING.snappy} />}
+              <Command.Item key={r.symbol} value={value} onSelect={() => { onPick(r.symbol); onOpenChange(false); }}>
+                {active.toLowerCase() === value.toLowerCase() && <motion.span layoutId="cmdk-active" className="cmdk-active" transition={SPRING.snappy} />}
                 <TokenIcon symbol={r.symbol} size={34} mock />
                 <span className="cmdk-name">
                   <b>m{r.symbol}</b>
-                  <small>{r.cashOpen ? <><i className="live-dot is-live" /> Exchange open</> : <><i className="live-dot" /> Exchange closed</>}</small>
+                  <small><i className={`live-dot${r.cashOpen ? " is-live" : ""}`} /> {r.cashOpen ? "Exchange open" : "Exchange closed"}</small>
                 </span>
                 <span className="cmdk-px">
                   <b className="num">${r.reference.price.toFixed(2)}</b>
@@ -67,92 +55,87 @@ function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; 
   );
 }
 
-function HireFlow({ open, order, feeHbar, payTo, network, onDone, onClose }: {
-  open: boolean;
-  order: OrderInput;
-  feeHbar: number;
-  payTo: string | null;
-  network: string;
-  onDone: (j: Job) => void;
-  onClose: () => void;
-}) {
-  const [id, setId] = useState(newOrderId);
-  const [txId, setTxId] = useState("");
-  const [payer, setPayer] = useState("");
-  const [busy, setBusy] = useState(false);
-  const memo = `closedbell:${id}`;
-
+/** Ring that drains until the quote expires. */
+function ExpiryRing({ expiresAt, ttlSec }: { expiresAt: string; ttlSec: number }) {
+  const [left, setLeft] = useState(() => Math.max(0, Date.parse(expiresAt) - Date.now()));
   useEffect(() => {
-    if (open) {
-      setId(newOrderId());
-      setTxId("");
-    }
-  }, [open]);
-
-  async function submit() {
-    setBusy(true);
-    try {
-      const job = await api.assess({ ...order, id, customer: payer || txId.split(/[@-]/)[0] || "unknown" }, txId.trim());
-      toast.success("Order submitted", { description: `${ACTION[job.final.chosen.kind].label} on m${job.mandate.symbol}. Signed and logged.` });
-      onDone(job);
-    } catch (e) {
-      toast.error("Payment not accepted", { description: e instanceof ApiError ? sentence(e.message) : String(e) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
+    const t = setInterval(() => setLeft(Math.max(0, Date.parse(expiresAt) - Date.now())), 250);
+    return () => clearInterval(t);
+  }, [expiresAt]);
+  const frac = Math.min(1, left / (ttlSec * 1000));
+  const c = 2 * Math.PI * 7;
   return (
-    <Modal open={open} title="Hire the desk" onClose={onClose}>
-      <ol className="hire-steps">
-        <li>
-          <p className="step-title">Send {hbar(feeHbar)} from your wallet</p>
-          <div className="kv"><span>To</span><code>{payTo ?? "Desk account not funded yet"}</code></div>
-          <div className="kv">
-            <span>Memo</span>
-            <code>{memo}</code>
-            <motion.button className="chip" {...press} onClick={() => { void navigator.clipboard?.writeText(memo); toast("Memo copied"); }}>Copy</motion.button>
-          </div>
-          <p className="hint">Hedera {network}. The memo must match exactly and the payment must be under 15 minutes old.</p>
-        </li>
-        <li>
-          <p className="step-title">Paste the transaction ID</p>
-          <input className="field" placeholder="0.0.12345@1765000000.123456789" value={txId} onChange={(e) => setTxId(e.target.value)} />
-          <input className="field" placeholder="Your account ID (optional)" value={payer} onChange={(e) => setPayer(e.target.value)} />
-        </li>
-      </ol>
-      <motion.button className="btn-primary" {...press} disabled={!txId.trim() || busy || !payTo} onClick={submit}>
-        {busy ? <Shimmer>Checking payment on Hedera</Shimmer> : payTo ? "Submit order" : "Waiting for desk funding"}
-      </motion.button>
-    </Modal>
+    <span className="expiry" title="The quote is firm until the ring empties">
+      <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+        <circle cx="9" cy="9" r="7" className="expiry-track" />
+        <circle cx="9" cy="9" r="7" className="expiry-fill" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
+      </svg>
+      <span className="num">{Math.ceil(left / 1000)}s</span>
+    </span>
   );
 }
 
-export function Trade({ reports, feeHbar, payTo, network, onJob, onOpenScenarios }: {
+const COMPONENTS: { key: "baseBps" | "stalenessBps" | "eventBps" | "sizeBps"; label: string; hint: string }[] = [
+  { key: "baseBps", label: "Desk edge", hint: "the minimum the desk charges" },
+  { key: "stalenessBps", label: "Price could have moved", hint: "time since the last real stock price, scaled by how volatile the stock is" },
+  { key: "eventBps", label: "Open approaching", hint: "extra width before the exchange opens" },
+  { key: "sizeBps", label: "Order size", hint: "bigger orders use more of the desk's inventory" },
+];
+
+const TokenChip = ({ symbol, onClick }: { symbol: string; onClick: () => void }) => (
+  <motion.button className="token-chip" onClick={onClick} {...press}>
+    <TokenIcon symbol={symbol} size={26} mock />m{symbol}
+    <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 8l5 5 5-5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+  </motion.button>
+);
+const UsdChip = () => <span className="token-chip static"><span className="usd-mark">$</span>cbUSD</span>;
+
+export function Trade({ reports, network, account, onConnect, onFilled }: {
   reports: SessionReport[];
-  feeHbar: number;
-  payTo: string | null;
   network: string;
-  onJob: (j: Job) => void;
-  onOpenScenarios: () => void;
+  account: string | null;
+  onConnect: () => void;
+  onFilled: (f: FillResult) => void;
 }) {
   const [symbol, setSymbol] = useState("AAPL");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("100");
-  const [limit, setLimit] = useState("100");
   const [picking, setPicking] = useState(false);
-  const [settings, setSettings] = useState(false);
-  const [hiring, setHiring] = useState(false);
   const [flips, setFlips] = useState(0);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
-  const [previewErr, setPreviewErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<null | "signing" | "settling" | "demo">(null);
+  const [showWhy, setShowWhy] = useState(false);
+  const reqId = useRef(0);
 
-  const notional = Number(amount);
-  const valid = Number.isFinite(notional) && notional > 0 && notional <= 10_000;
-  const order: OrderInput = useMemo(() => ({ symbol, side, notionalUsd: notional, maxPremiumBps: Number(limit) }), [symbol, side, notional, limit]);
-  const debounced = useDebounced(order, 300);
+  const size = Number(amount);
+  const valid = Number.isFinite(size) && size >= 1 && size <= 2_000;
   const report = reports.find((r) => r.symbol === symbol);
+  const input = useMemo(() => ({ symbol, side, size }), [symbol, side, size]);
+  const debounced = useDebounced(input, 300);
+
+  const refresh = useCallback(async () => {
+    if (!(debounced.size >= 1 && debounced.size <= 2_000)) return;
+    const id = ++reqId.current;
+    setLoading(true);
+    try {
+      const q = await api.quote(debounced.symbol, debounced.side, debounced.size);
+      if (id === reqId.current) setQuote(q);
+    } catch (e) {
+      if (id === reqId.current) setQuote({ ok: false, mode: "refused", symbol: debounced.symbol, reasons: [e instanceof Error ? e.message : String(e)] });
+    } finally {
+      if (id === reqId.current) setLoading(false);
+    }
+  }, [debounced]);
+
+  useEffect(() => void refresh(), [refresh]);
+
+  // Re-quote when the current quote expires: the desk never trades on a stale quote.
+  useEffect(() => {
+    if (!quote?.ok || !quote.expiresAt || busy) return;
+    const t = setTimeout(() => void refresh(), Math.max(500, Date.parse(quote.expiresAt) - Date.now()));
+    return () => clearTimeout(t);
+  }, [quote, busy, refresh]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,57 +148,87 @@ export function Trade({ reports, feeHbar, payTo, network, onJob, onOpenScenarios
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    if (!(debounced.notionalUsd > 0 && debounced.notionalUsd <= 10_000)) return;
-    let live = true;
-    setLoading(true);
-    api
-      .preview(debounced)
-      .then((p) => live && (setPreview(p), setPreviewErr(null)))
-      .catch((e) => live && setPreviewErr(e instanceof Error ? e.message : String(e)))
-      .finally(() => live && setLoading(false));
-    return () => {
-      live = false;
-    };
-  }, [debounced]);
-
-  const d = preview?.decision;
-  const a = d ? ACTION[d.chosen.kind] : null;
-  const tokens = preview ? notional / preview.market.tokenPrice : 0;
-  const nextOpen = preview?.market.nextCashOpen;
   const flip = () => {
     setSide((s) => (s === "buy" ? "sell" : "buy"));
     setFlips((f) => f + 1);
   };
+
+  const done = (res: FillResult, who: string) => {
+    toast.success(`${who} ${side === "buy" ? "bought" : "sold"} m${symbol}`, {
+      description: `${res.fill?.tokens.toFixed(6)} at $${res.fill?.price.toFixed(2)}. Settled on Hedera ${network}.`,
+      action: res.hashscan ? { label: "HashScan", onClick: () => window.open(res.hashscan, "_blank", "noopener") } : undefined,
+    });
+    onFilled(res);
+    void refresh();
+  };
+
+  async function tradeWithWallet() {
+    if (!quote?.ok || !quote.quoteId || !account) return;
+    try {
+      setBusy("signing");
+      const prep = await api.prepareFill(quote.quoteId, account);
+      if (!prep.ok || !prep.txBase64) throw new Error(prep.reason ?? "The desk couldn't prepare this trade.");
+      const signed = await signPrepared(prep.txBase64);
+      setBusy("settling");
+      const res = await api.submitFill(quote.quoteId, signed);
+      if (!res.ok) throw new Error(res.reason ?? "The trade didn't settle.");
+      done(res, "You");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(/TOKEN_NOT_ASSOCIATED/i.test(msg) ? "Your account can't hold this token yet" : "Trade not completed", {
+        description: /TOKEN_NOT_ASSOCIATED/i.test(msg) ? "Associate it once from your wallet, then trade again." : msg,
+      });
+      void refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function tradeAsDemo() {
+    try {
+      setBusy("demo");
+      const res = await api.demoTrade(symbol, side, size);
+      if (!res.ok) throw new Error(res.reason ?? "The demo trade didn't settle.");
+      done(res, "Demo agent");
+    } catch (e) {
+      toast.error("Demo trade not completed", { description: e instanceof Error ? e.message : String(e) });
+      void refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const q = quote;
+  const spreadPct = q?.ok && q.components ? q.components.halfSpreadBps / 100 : null;
+  const totalBps = q?.ok && q.components ? q.components.halfSpreadBps : 0;
+  const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
+  const ttl = q?.ok && q.mode === "open" ? 15 : 30;
+
+  let cta: { label: string; onClick?: () => void; disabled: boolean };
+  if (!valid) cta = { label: "Enter $1 to $2,000", disabled: true };
+  else if (!q?.ok) cta = { label: q?.mode === "paused" ? "Desk paused" : "No quote", disabled: true };
+  else if (busy === "signing") cta = { label: "Approve in your wallet", disabled: true };
+  else if (busy === "settling") cta = { label: "Settling on Hedera", disabled: true };
+  else if (busy === "demo") cta = { label: "Demo agent trading", disabled: true };
+  else if (account) cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: tradeWithWallet, disabled: false };
+  else if (WC_PROJECT_ID) cta = { label: "Connect wallet to trade", onClick: onConnect, disabled: false };
+  else cta = { label: `${side === "buy" ? "Buy" : "Sell"} as demo agent`, onClick: tradeAsDemo, disabled: false };
 
   return (
     <div className="trade">
       <div className="trade-card">
         <header className="trade-head">
           <Segmented label="Order side" value={side} onChange={(v) => { if (v !== side) flip(); }} options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} />
-          <div className="settings-wrap">
-            <button className={`icon-btn${settings ? " is-on" : ""}`} aria-label="Price limit" aria-expanded={settings} onClick={() => setSettings((s) => !s)}>
-              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 6h8M15 6h1M4 14h1M8 14h8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /><circle cx="13.5" cy="6" r="1.8" stroke="currentColor" strokeWidth="1.6" fill="none" /><circle cx="6.5" cy="14" r="1.8" stroke="currentColor" strokeWidth="1.6" fill="none" /></svg>
-            </button>
-            <AnimatePresence>
-              {settings && (
-                <motion.div className="popover" initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: 0.98 }} transition={SPRING.snappy} style={{ transformOrigin: "top right" }}>
-                  <p className="pop-title">Price limit</p>
-                  <p className="hint">The most over fair value the desk may pay, or under it when selling.</p>
-                  <Segmented label="Price limit" size="sm" value={limit} onChange={setLimit} options={LIMITS} />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          {q?.ok && q.expiresAt && !busy ? <ExpiryRing key={q.quoteId} expiresAt={q.expiresAt} ttlSec={ttl} /> : <span className="expiry muted small">{loading ? <Shimmer>Quoting</Shimmer> : null}</span>}
         </header>
 
         <div className="panel">
-          <p className="panel-label">{side === "buy" ? "You pay" : "You sell"}</p>
+          <p className="panel-label">{side === "buy" ? "You pay" : "You sell, worth"}</p>
           <div className="panel-row">
-            <input className="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} aria-label="Order amount in US dollars" />
-            <span className="token-chip static"><span className="usd-mark">$</span>USD</span>
+            <input className="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} aria-label="Order size in US dollars" />
+            {side === "buy" ? <UsdChip /> : <TokenChip symbol={symbol} onClick={() => setPicking(true)} />}
           </div>
-          <p className="panel-foot">{valid ? "Up to $10,000 per order" : "Enter an amount up to $10,000"}</p>
+          <p className="panel-foot"><span>{side === "buy" ? "Test dollars on Hedera testnet" : `About ${q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m${symbol}`}</span></p>
         </div>
 
         <div className="flip-wrap">
@@ -225,82 +238,93 @@ export function Trade({ reports, feeHbar, payTo, network, onJob, onOpenScenarios
         </div>
 
         <div className="panel">
-          <p className="panel-label">{side === "buy" ? "You receive about" : "Worth about"}</p>
+          <p className="panel-label">You receive</p>
           <div className="panel-row">
             <span className={`amount out${loading ? " is-stale" : ""}`}>
-              {side === "buy" ? <Num value={tokens} format={{ maximumFractionDigits: 4, minimumFractionDigits: 4 }} /> : <Num value={valid ? notional : 0} format={USD} />}
+              {side === "buy"
+                ? <Num value={q?.ok ? q.tokens ?? 0 : 0} format={{ minimumFractionDigits: 6, maximumFractionDigits: 6 }} />
+                : <Num value={q?.ok ? q.notionalUsd ?? 0 : 0} format={USD} />}
             </span>
-            <motion.button className="token-chip" onClick={() => setPicking(true)} {...press}>
-              <TokenIcon symbol={symbol} size={26} mock />
-              m{symbol}
-              <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 8l5 5 5-5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
-            </motion.button>
+            {side === "buy" ? <TokenChip symbol={symbol} onClick={() => setPicking(true)} /> : <UsdChip />}
           </div>
           <p className="panel-foot">
-            <span>{report ? <>Stock at <Num value={report.reference.price} format={USD} />, {report.cashOpen ? "live" : `last traded ${age(report.reference.ageSec)} ago`}</> : "Loading price…"}</span>
+            <span>{report ? <>Stock <Num value={report.reference.price} format={USD} />, {report.cashOpen ? "live" : `last traded ${age(report.reference.ageSec)} ago`}</> : "Loading price…"}</span>
             <kbd className="kbd-hint">⌘K</kbd>
           </p>
         </div>
 
         <motion.div layout transition={SPRING.panel} className="verdict-wrap" aria-live="polite">
           <AnimatePresence mode="popLayout" initial={false}>
-            {loading && !preview ? (
-              <motion.p key="loading" className="verdict verdict-idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                <Shimmer>Checking the market</Shimmer>
-              </motion.p>
-            ) : d && a ? (
-              <motion.div
-                key={`${d.chosen.kind}-${d.chosen.fraction}`}
-                className={`verdict verdict-${a.tone}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={SPRING.panel}
-              >
+            {q && !q.ok ? (
+              <motion.div key="refused" className={`verdict ${q.mode === "paused" ? "verdict-hold" : "verdict-stop"}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={SPRING.panel}>
                 <div className="verdict-top">
-                  <span className="verdict-label">{loading ? <Shimmer>Re-checking</Shimmer> : "The desk would"}</span>
-                  <Pill tone={a.tone}>{a.label}{d.chosen.fraction > 0 && d.chosen.fraction < 1 ? ` ${Math.round(d.chosen.fraction * 100)}%` : ""}</Pill>
+                  <span className="verdict-label">{q.mode === "paused" ? "The desk is paused" : "The desk can't quote this"}</span>
+                  <Pill tone={q.mode === "paused" ? "hold" : "stop"}>{q.mode === "paused" ? "Paused" : "No quote"}</Pill>
                 </div>
-                <p className="verdict-why">{sentence(d.rationale)}.</p>
+                <p className="verdict-why">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>
+              </motion.div>
+            ) : q?.ok ? (
+              <motion.div key={q.mode} className={`verdict ${q.mode === "open" ? "verdict-fill" : "verdict-hold"}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={SPRING.panel}>
+                <div className="verdict-top">
+                  <span className="verdict-label">{q.mode === "open" ? "Exchange open: tight quote" : "Exchange closed: still quoting, wider"}</span>
+                  <Pill tone={q.mode === "open" ? "fill" : "hold"}>±{spreadPct?.toFixed(2)}%</Pill>
+                </div>
+                <p className="verdict-why">
+                  {q.mode === "open"
+                    ? "The stock price is live, so the desk prices close to fair value."
+                    : `The last real price is ${age(q.referenceAgeSec ?? 0)} old. The desk charges for what could have changed since${nextOpen ? `; the exchange opens ${etTime(nextOpen)}` : ""}.`}
+                </p>
               </motion.div>
             ) : null}
           </AnimatePresence>
         </motion.div>
-        {previewErr && <p className="form-error">Preview unavailable. {previewErr}</p>}
 
-        {preview && d && (
-          <dl className="details">
-            <div><dt>Exchange</dt><dd>{preview.market.cashOpen ? <span className="up">Open</span> : <>Closed{nextOpen ? `, opens in ${duration(Date.parse(nextOpen) - Date.now())}` : ""}</>}</dd></div>
-            <div><dt>Fair value</dt><dd><Num value={d.fairValuePerToken} format={USD} /></dd></div>
-            <div><dt>Token price</dt><dd><Num value={preview.market.tokenPrice} format={USD} /></dd></div>
-            <div><dt>Price limit</dt><dd className="num">{(preview.capBps / 100).toFixed(2)}%</dd></div>
-            <div><dt>Desk fee</dt><dd className="num">{hbar(preview.feeHbar)}</dd></div>
-            {nextOpen && <div><dt>Next open</dt><dd>{etTime(nextOpen)}</dd></div>}
-          </dl>
+        {q?.ok && (
+          <>
+            <dl className="details">
+              <div><dt>Fair value</dt><dd><Num value={q.fairValue ?? 0} format={USD} /></dd></div>
+              <div><dt>Desk {side === "buy" ? "sells" : "buys"} at</dt><dd><Num value={q.price ?? 0} format={USD} /></dd></div>
+              <div><dt>Bid / ask</dt><dd className="num">${q.bid?.toFixed(2)} / ${q.ask?.toFixed(2)}</dd></div>
+              <div><dt>Why this spread</dt><dd><button className="link" onClick={() => setShowWhy((s) => !s)} aria-expanded={showWhy}>{showWhy ? "Hide" : "Show"}</button></dd></div>
+            </dl>
+            <AnimatePresence initial={false}>
+              {showWhy && q.components && (
+                <motion.ul className="why" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SPRING.panel}>
+                  {COMPONENTS.map((c) => {
+                    const v = q.components![c.key];
+                    return (
+                      <li key={c.key} title={c.hint}>
+                        <span className="why-label">{c.label}</span>
+                        <span className="why-bar"><motion.i initial={{ width: 0 }} animate={{ width: `${totalBps ? (v / totalBps) * 100 : 0}%` }} transition={SPRING.soft} /></span>
+                        <span className="num why-val">{(v / 100).toFixed(2)}%</span>
+                      </li>
+                    );
+                  })}
+                  {q.components.skewBps !== 0 && (
+                    <li className="why-note">
+                      Prices lean {q.components.skewBps < 0 ? "lower: the desk holds extra and would rather sell" : "higher: the desk is short and would rather buy"} ({(Math.abs(q.components.skewBps) / 100).toFixed(2)}%).
+                    </li>
+                  )}
+                </motion.ul>
+              )}
+            </AnimatePresence>
+          </>
         )}
 
-        <motion.button className="btn-primary" disabled={!valid} onClick={() => setHiring(true)} {...press}>
-          {valid ? `Hire the desk for ${hbar(feeHbar)}` : "Enter an amount"}
+        <motion.button className="btn-primary" disabled={cta.disabled} onClick={cta.onClick} {...press}>
+          {busy ? <Shimmer>{cta.label}</Shimmer> : cta.label}
         </motion.button>
         <p className="fineprint">
-          Free preview from the rule policy. Paid orders add Claude's judgment, a signed answer and a record on Hedera.{" "}
-          <button className="link" onClick={onOpenScenarios}>Try a demo</button>
+          {account
+            ? `Trades settle atomically on Hedera ${network}: your side and the desk's side move in one transaction.`
+            : WC_PROJECT_ID
+              ? "Connect HashPack to trade from your own account."
+              : "Wallet connection isn't configured on this deployment, so trades run through a test agent account. Settlement is real Hedera testnet."}
+          {nextOpen && !report?.cashOpen && ` Exchange opens in ${duration(Date.parse(nextOpen) - Date.now())}.`}
         </p>
       </div>
 
       <TokenCommand open={picking} onOpenChange={setPicking} reports={reports} onPick={setSymbol} />
-      <HireFlow
-        open={hiring}
-        order={order}
-        feeHbar={feeHbar}
-        payTo={payTo}
-        network={network}
-        onClose={() => setHiring(false)}
-        onDone={(j) => {
-          setHiring(false);
-          onJob(j);
-        }}
-      />
     </div>
   );
 }

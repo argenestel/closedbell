@@ -15,7 +15,7 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { deskAccountId, env } from "./config.js";
+import { deskAccountId, env, networkConfig } from "./config.js";
 import { canonicalTxId, deskBalanceHbar, HASHSCAN, verifyPayment } from "./hedera/client.js";
 import { readTape } from "./hedera/hcs.js";
 import { hasTx, recordOperating, summary } from "./ledger/books.js";
@@ -28,6 +28,8 @@ import { decideByPolicy } from "./desk/policy.js";
 import { buildView, syntheticDepth } from "./desk/view.js";
 import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
+import { balancesOf } from "./chain/balances.js";
+import { drip } from "./faucet.js";
 import { z } from "zod";
 
 const app = new Hono();
@@ -68,6 +70,29 @@ app.get("/api/market/:symbol", async (c) => {
 app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50), jobs: recentJobs() }));
 
 app.get("/api/books", (c) => c.json(summary()));
+
+/** Public network config: token and account ids (no secrets). */
+app.get("/api/network", (c) => {
+  const cfg = networkConfig();
+  if (!cfg) return c.json({ error: "network not set up" }, 503);
+  return c.json({ network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, tokens: cfg.tokens });
+});
+
+app.get("/api/account/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!/^0\.0\.\d+$/.test(id)) return c.json({ error: "enter an account id like 0.0.12345" }, 400);
+  try {
+    return c.json(await balancesOf(id));
+  } catch (err) {
+    return c.json({ error: "account unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
+
+app.post("/api/faucet", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { account?: string };
+  const res = await drip(String(body.account ?? ""));
+  return c.json(res, res.ok ? 200 : 400);
+});
 
 app.get("/api/dealer", async (c) => {
   try {

@@ -78,3 +78,19 @@ export async function associateTokens(tokenIds: string[]): Promise<string> {
   const res = await tx.executeWithSigner(signer);
   return res.transactionId.toString();
 }
+
+/** Sends a token from the connected account (e.g. cbUSD deposit or cbLP withdrawal) and returns the tx id. */
+export async function sendToken(tokenId: string, to: string, units: bigint, memo: string): Promise<string> {
+  const c = await getConnector();
+  const signer = c.signers[0];
+  if (!signer) throw new Error("Connect a wallet first.");
+  const { TransferTransaction } = await import("@hiero-ledger/sdk");
+  const from = signer.getAccountId();
+  const tx = await new TransferTransaction()
+    .addTokenTransfer(tokenId, from, -units)
+    .addTokenTransfer(tokenId, to, units)
+    .setTransactionMemo(memo)
+    .freezeWithSigner(signer);
+  const res = await tx.executeWithSigner(signer);
+  return res.transactionId.toString();
+}

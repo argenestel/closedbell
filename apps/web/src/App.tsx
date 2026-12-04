@@ -1,60 +1,80 @@
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { useCallback, useState } from "react";
-import { Toaster, toast } from "sonner";
-import { api, type Job } from "./api";
-import { ActivityList, DecisionDrawer } from "./Decisions";
+import { useState } from "react";
+import { Toaster } from "sonner";
+import { api, type PnlSummary } from "./api";
 import { Trade } from "./Trade";
-import { ACTION, age, compactUsd, duration, hbar } from "./format";
-import { Num, press, SPRING, USD } from "./motion";
-import { Empty, Logo, Modal, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
+import { Vault } from "./Vault";
+import { WalletButton, useWallet } from "./WalletButton";
+import { age, compactUsd, duration, localTime } from "./format";
+import { Num, SPRING, USD } from "./motion";
+import { Empty, Logo, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
 import { useLive, useNow } from "./useLive";
 
-type Page = "trade" | "activity" | "pools" | "books";
+type Page = "trade" | "vault" | "activity" | "pools" | "books";
 const PAGES: { id: Page; label: string }[] = [
   { id: "trade", label: "Trade" },
+  { id: "vault", label: "Vault" },
   { id: "activity", label: "Activity" },
   { id: "pools", label: "Pools" },
   { id: "books", label: "Books" },
 ];
 
+const hashscanTx = (network: string, txId: string) => {
+  const [acct, rest] = txId.split("@");
+  return rest ? `https://hashscan.io/${network}/transaction/${acct}-${rest.replace(".", "-")}` : `https://hashscan.io/${network}/transaction/${txId}`;
+};
+
+function FillsTable({ pnl, network }: { pnl: PnlSummary | null; network: string }) {
+  if (!pnl) return <SkeletonRows rows={4} />;
+  if (pnl.fills.length === 0) return <Empty>No trades yet. Place one on Trade: it settles on Hedera and shows up here.</Empty>;
+  return (
+    <ul className="activity">
+      {pnl.fills.map((f, i) => {
+        const edge = f.spreadUsd ?? Math.abs(f.price - f.fairValue) * f.tokens;
+        return (
+          <motion.li key={f.txId} layout="position" initial={i === 0 ? { opacity: 0, y: -8 } : false} animate={{ opacity: 1, y: 0 }} transition={SPRING.panel}>
+            <a className="activity-row" href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer">
+              <TokenIcon symbol={f.symbol} size={36} mock />
+              <span className="activity-main">
+                <span className="activity-title">{f.side === "buy" ? "Sold" : "Bought"} {f.tokens.toFixed(6)} m{f.symbol} {f.side === "buy" ? "to" : "from"} {f.taker}</span>
+                <span className="activity-why">At ${f.price.toFixed(2)} vs fair ${f.fairValue.toFixed(2)}, for ${f.notionalUsd.toFixed(2)}</span>
+              </span>
+              <span className="activity-side">
+                <Pill tone={edge >= 0 ? "fill" : "stop"}>{edge >= 0 ? "+" : ""}${edge.toFixed(2)} spread</Pill>
+                <span className="activity-time">{localTime(f.consensusAt)}</span>
+              </span>
+            </a>
+          </motion.li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function App() {
   const { theme, toggle } = useTheme();
   const now = useNow(30_000);
-  const desk = useLive(api.desk, 30_000);
-  const market = useLive(api.market, 15_000);
-  const tape = useLive(api.tape, 10_000);
-  const books = useLive(api.books, 15_000);
-  const pools = useLive(api.pools, 60_000);
-  const scenarios = useLive(api.scenarios, 300_000);
-
+  const wallet = useWallet();
   const [page, setPage] = useState<Page>("trade");
-  const [open, setOpen] = useState<Job | null>(null);
-  const [demo, setDemo] = useState(false);
-  const [running, setRunning] = useState<string | null>(null);
-  const close = useCallback(() => setOpen(null), []);
-  const closeDemo = useCallback(() => setDemo(false), []);
+  const [tick, setTick] = useState(0);
+
+  const net = useLive(api.network, 300_000);
+  const market = useLive(api.market, 15_000);
+  const pools = useLive(api.pools, 60_000);
+  const nav = useLive(api.vault, 15_000);
+  const pnl = useLive(api.pnl, 10_000);
+  const risk = useLive(api.riskEvents, 15_000);
 
   const reports = (market.data ?? []).filter((r) => !r.error);
-  const jobs = tape.data?.jobs ?? [];
-  const network = desk.data?.network ?? "testnet";
+  const network = net.data?.network ?? "testnet";
   const anyOpen = reports.some((r) => r.cashOpen);
   const nextOpen = reports.find((r) => r.nextCashChange?.opens)?.nextCashChange?.at;
-  const op = books.data?.operating;
-
-  async function runScenario(id: string) {
-    setRunning(id);
-    try {
-      const job = await api.runScenario(id);
-      await tape.refresh();
-      setDemo(false);
-      toast(`${ACTION[job.final.chosen.kind].label}: demo finished`, { description: "Opened the details. Demos never touch the real books." });
-      setOpen(job);
-    } catch (e) {
-      toast.error("The demo didn't run", { description: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setRunning(null);
-    }
-  }
+  const p = pnl.data;
+  const refreshAll = () => {
+    setTick((t) => t + 1);
+    void pnl.refresh();
+    void nav.refresh();
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -66,10 +86,10 @@ export function App() {
               <span>ClosedBell</span>
             </a>
             <nav className="tabs" aria-label="Main">
-              {PAGES.map((p) => (
-                <button key={p.id} className={`tab${page === p.id ? " is-active" : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>
-                  {page === p.id && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={SPRING.snappy} />}
-                  <span className="tab-label">{p.label}</span>
+              {PAGES.map((pg) => (
+                <button key={pg.id} className={`tab${page === pg.id ? " is-active" : ""}`} aria-current={page === pg.id ? "page" : undefined} onClick={() => setPage(pg.id)}>
+                  {page === pg.id && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={SPRING.snappy} />}
+                  <span className="tab-label">{pg.label}</span>
                 </button>
               ))}
             </nav>
@@ -81,6 +101,7 @@ export function App() {
             </span>
             <span className="net-chip">Hedera {network}</span>
             <ThemeToggle theme={theme} onToggle={toggle} />
+            <WalletButton wallet={wallet} refreshKey={tick} />
           </div>
         </header>
 
@@ -102,27 +123,33 @@ export function App() {
                       );
                     })}
                   </div>
-                  <Trade
-                    reports={reports}
-                    feeHbar={desk.data?.assessmentFeeHbar ?? 0.5}
-                    payTo={desk.data?.accountId ?? null}
-                    network={network}
-                    onJob={(j) => { void tape.refresh(); setOpen(j); }}
-                    onOpenScenarios={() => setDemo(true)}
-                  />
+                  <Trade reports={reports} network={network} account={wallet.account} onConnect={wallet.connect} onFilled={refreshAll} />
                 </>
               )}
+
+              {page === "vault" && <Vault nav={nav.data} net={net.data} account={wallet.account} onConnect={wallet.connect} onChanged={refreshAll} />}
 
               {page === "activity" && (
                 <section className="page">
                   <div className="page-head">
                     <div>
                       <h1>Activity</h1>
-                      <p className="muted">Every order the desk handled. Open one to see the options it weighed.</p>
+                      <p className="muted">Every trade the desk settled on Hedera, and what its risk agent decided. Trades open on HashScan.</p>
                     </div>
-                    <motion.button className="btn-secondary" onClick={() => setDemo(true)} {...press}>Run a demo</motion.button>
                   </div>
-                  <div className="card"><ActivityList jobs={jobs} loading={!tape.data} onOpen={setOpen} /></div>
+                  <div className="card"><FillsTable pnl={p} network={network} /></div>
+                  <div className="card">
+                    <div className="card-head"><h2>Risk agent</h2><Pill tone="iris">Live</Pill></div>
+                    {risk.data && risk.data.length > 0 ? (
+                      <ul className="risk-list">
+                        {risk.data.slice(0, 20).map((e, i) => (
+                          <li key={i}><span className="muted small">{localTime(e.at)}</span><b>{e.symbol ?? "Desk"}</b><span>{e.message ?? e.kind}</span></li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <Empty>No risk events yet. The agent logs widening, pauses and rebalances here.</Empty>
+                    )}
+                  </div>
                 </section>
               )}
 
@@ -131,37 +158,25 @@ export function App() {
                   <div className="page-head">
                     <div>
                       <h1>Pools</h1>
-                      <p className="muted">Live SaucerSwap V2 liquidity on Hedera mainnet. The desk reads it for routing and price checks.</p>
+                      <p className="muted">Live SaucerSwap V2 liquidity on Hedera mainnet, read for price checks. Stock-token liquidity there is still almost zero; that's the gap ClosedBell fills.</p>
                     </div>
                   </div>
                   <div className="card flush">
                     {pools.data && pools.data.length > 0 ? (
                       <table className="table">
-                        <thead>
-                          <tr><th scope="col">#</th><th scope="col">Pool</th><th scope="col" className="r">Price</th><th scope="col" className="r">TVL</th></tr>
-                        </thead>
+                        <thead><tr><th scope="col">#</th><th scope="col">Pool</th><th scope="col" className="r">Price</th><th scope="col" className="r">TVL</th></tr></thead>
                         <tbody>
-                          {pools.data.slice(0, 25).map((p, i) => (
-                            <tr key={String(p.id)}>
+                          {pools.data.slice(0, 25).map((pl, i) => (
+                            <tr key={String(pl.id)}>
                               <td className="muted num">{i + 1}</td>
-                              <td>
-                                <span className="pair">
-                                  <span className="pair-icons"><TokenIcon symbol={p.token0.symbol} size={24} /><TokenIcon symbol={p.token1.symbol} size={24} /></span>
-                                  <b>{p.token0.symbol} / {p.token1.symbol}</b>
-                                  <span className="fee-badge">{(p.fee / 10_000).toFixed(2)}%</span>
-                                </span>
-                              </td>
-                              <td className="r num">{p.price != null ? p.price.toPrecision(5) : "—"}</td>
-                              <td className="r num">{compactUsd(p.tvlUsd)}</td>
+                              <td><span className="pair"><span className="pair-icons"><TokenIcon symbol={pl.token0.symbol} size={24} /><TokenIcon symbol={pl.token1.symbol} size={24} /></span><b>{pl.token0.symbol} / {pl.token1.symbol}</b><span className="fee-badge">{(pl.fee / 10_000).toFixed(2)}%</span></span></td>
+                              <td className="r num">{pl.price != null ? pl.price.toPrecision(5) : "—"}</td>
+                              <td className="r num">{compactUsd(pl.tvlUsd)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
-                    ) : pools.error ? (
-                      <div className="pad"><Empty>Pool data isn't available right now.</Empty></div>
-                    ) : (
-                      <div className="pad"><SkeletonRows rows={8} /></div>
-                    )}
+                    ) : pools.error ? <div className="pad"><Empty>Pool data isn't available right now.</Empty></div> : <div className="pad"><SkeletonRows rows={8} /></div>}
                   </div>
                 </section>
               )}
@@ -171,79 +186,35 @@ export function App() {
                   <div className="page-head">
                     <div>
                       <h1>Books</h1>
-                      <p className="muted">Real money and simulated trading are kept apart. Profit only counts fees other people paid.</p>
+                      <p className="muted">Profit split into what the desk earned by quoting (spread), what the market did to its holdings (inventory), and what it paid to run.</p>
                     </div>
                   </div>
                   <div className="ledger-hero">
                     <div>
-                      <p className="muted small">Operating profit</p>
-                      <p className="ledger-figure"><Num value={op?.profitHbar ?? 0} format={{ maximumFractionDigits: 2, minimumFractionDigits: 2 }} suffix=" HBAR" /></p>
+                      <p className="muted small">Net P&L</p>
+                      <p className={`ledger-figure ${p && p.netPnlUsd < 0 ? "down" : ""}`}><Num value={p?.netPnlUsd ?? 0} format={USD} /></p>
                     </div>
                     <dl className="ledger-lines">
-                      <div><dt>Fees earned</dt><dd><Num value={op?.revenueHbar ?? 0} format={{ maximumFractionDigits: 2 }} suffix=" HBAR" /></dd></div>
-                      <div><dt>Costs paid</dt><dd><Num value={op?.costsHbar ?? 0} format={{ maximumFractionDigits: 2 }} suffix=" HBAR" /></dd></div>
-                      <div><dt>Paying customers</dt><dd><Num value={op?.independentPayers ?? 0} /></dd></div>
+                      <div><dt>Spread earned</dt><dd className="up"><Num value={p?.spreadEarnedUsd ?? 0} format={USD} /></dd></div>
+                      <div><dt>Inventory</dt><dd className={p && p.inventoryPnlUsd < 0 ? "down" : "up"}><Num value={p?.inventoryPnlUsd ?? 0} format={USD} /></dd></div>
+                      <div><dt>Costs</dt><dd className="down"><Num value={-(p?.costsUsd ?? 0)} format={USD} /></dd></div>
+                      <div><dt>Book value</dt><dd><Num value={p?.bookValueUsd ?? 0} format={USD} /></dd></div>
                     </dl>
                   </div>
                   <div className="card">
-                    <div className="card-head"><h2>Operating book</h2><Pill tone="fill">Real HBAR</Pill></div>
-                    {op && op.entries.length > 0 ? (
-                      <table className="table compact">
-                        <tbody>
-                          {op.entries.map((e) => (
-                            <tr key={e.id}><td>{e.memo}</td><td className="muted">{e.counterparty}</td><td className={`r num ${e.hbar >= 0 ? "up" : "down"}`}>{hbar(e.hbar)}</td></tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <Empty>No entries yet. The first fee lands here when another agent pays for an order.</Empty>
-                    )}
+                    <div className="card-head"><h2>Recent trades</h2><Pill tone="fill">On-chain</Pill></div>
+                    <FillsTable pnl={p} network={network} />
                   </div>
-                  <div className="card two-col">
-                    <div>
-                      <div className="card-head"><h2>Strategy book</h2><Pill tone="idle">Simulated</Pill></div>
-                      <p className="muted small">Fills on mock stock tokens on Hedera testnet. Never counted as revenue.</p>
-                      <p className="ledger-figure small-figure"><Num value={books.data?.strategy.pnlUsd ?? 0} format={USD} /></p>
-                    </div>
-                    <div>
-                      <div className="card-head"><h2>Desk account</h2></div>
-                      <dl className="details">
-                        <div><dt>Account</dt><dd>{desk.data?.accountId ?? "Not funded yet"}</dd></div>
-                        <div><dt>EVM address</dt><dd className="mono clip-text" title={desk.data?.evmAddress ?? ""}>{desk.data?.evmAddress ?? "—"}</dd></div>
-                        <div><dt>Balance</dt><dd className="num">{hbar(desk.data?.balanceHbar)}</dd></div>
-                        <div><dt>Decisions by</dt><dd>{desk.data?.llm === "policy-only" ? "Rule policy" : "Claude + rules"}</dd></div>
-                        <div><dt>Stock prices</dt><dd>{desk.data?.referenceSource === "pyth" ? "Pyth" : "Yahoo Finance (unofficial)"}</dd></div>
-                      </dl>
-                    </div>
-                  </div>
+                  <p className="muted small">Tracking since {p ? localTime(p.since) : "…"}. Stock prices {reports[0] ? `updated ${age(reports[0].reference.ageSec)} ago` : "loading"}.</p>
                 </section>
               )}
             </motion.div>
           </AnimatePresence>
         </main>
 
-        <Modal open={demo} title="Demo scenarios" onClose={closeDemo}>
-          <p className="muted modal-copy">Run the desk against a staged market. Demos are labelled and never touch the real books.</p>
-          <ul className="row-list">
-            {(scenarios.data ?? []).map((s) => (
-              <li key={s.id}>
-                <motion.button disabled={running !== null} onClick={() => runScenario(s.id)} {...press}>
-                  <TokenIcon symbol={s.symbol} size={36} mock />
-                  <span className="row-list-name">
-                    <b>{running === s.id ? <span className="shimmer">Running the desk</span> : s.title}</b>
-                    <small>m{s.symbol}, $100 buy</small>
-                  </span>
-                  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" className="row-chevron"><path d="M8 5l5 5-5 5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" /></svg>
-                </motion.button>
-              </li>
-            ))}
-          </ul>
-        </Modal>
-
-        <DecisionDrawer job={open} network={network} onClose={close} />
-        <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error" } }} />
+        <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error", actionButton: "toast-action" } }} />
         <footer className="foot muted">
-          Stock tokens are testnet mocks. Stock prices {reports[0] ? `updated ${age(reports[0].reference.ageSec)} ago` : "loading"}.
+          ClosedBell on Hedera {network}. Stock tokens are testnet mocks priced from real markets. Vault {net.data?.vault ?? "…"}.
         </footer>
       </div>
     </MotionConfig>
