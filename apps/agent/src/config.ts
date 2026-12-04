@@ -19,7 +19,9 @@ const Env = z.object({
   ALLOW_MAINNET_EXECUTION: z.string().optional(),
 });
 
-export const env = Env.parse(process.env);
+// Treat empty values in .env (e.g. "DESK_ACCOUNT_ID_TESTNET=") as unset.
+const cleaned = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ""));
+export const env = Env.parse(cleaned);
 
 export function deskAccountId(): string | undefined {
   return env.HEDERA_NETWORK === "mainnet" ? env.DESK_ACCOUNT_ID_MAINNET : env.DESK_ACCOUNT_ID_TESTNET;

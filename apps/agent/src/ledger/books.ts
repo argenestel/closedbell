@@ -91,3 +91,8 @@ export function summary() {
     strategy: { simulated: true, pnlUsd: strategyPnlUsd, fills: b.strategy.slice(-100).reverse() },
   };
 }
+
+/** True if a payment transaction was already credited (survives restarts, unlike memory). */
+export function hasTx(txId: string): boolean {
+  return load().operating.some((e) => e.txId === txId);
+}

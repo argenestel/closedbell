@@ -1,0 +1,115 @@
+/**
+ * ClosedBell HTTP API.
+ *   GET  /api/desk              identity, network, balance, fee, topic
+ *   GET  /api/market            four-clock session report for every symbol
+ *   GET  /api/market/:symbol
+ *   GET  /api/tape              HCS decision tape (mirror node) + recent local jobs
+ *   GET  /api/books             operating book (real) and strategy book (simulated)
+ *   GET  /api/scenarios         staged demo scenarios
+ *   POST /api/scenarios/:id     run a scenario through the full pipeline (labelled replay, free)
+ *   POST /api/assess            paid: 402 with payment instructions until X-Payment-Tx verifies
+ */
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { deskAccountId, env } from "./config.js";
+import { deskBalanceHbar, HASHSCAN, verifyPayment } from "./hedera/client.js";
+import { readTape } from "./hedera/hcs.js";
+import { hasTx, recordOperating, summary } from "./ledger/books.js";
+import { sessionReport } from "./market/clocks.js";
+import { SYMBOLS, type Symbol } from "./market/reference.js";
+import { SCENARIOS, scenarioMandate, type ScenarioId } from "./desk/scenarios.js";
+import { recentJobs, runJob } from "./desk/service.js";
+import { Mandate } from "./desk/types.js";
+import { buildView, syntheticDepth } from "./desk/view.js";
+
+const app = new Hono();
+app.use("/api/*", cors());
+
+const usedPayments = new Set<string>();
+
+app.get("/api/health", (c) => c.json({ ok: true }));
+
+app.get("/api/desk", async (c) => {
+  const accountId = deskAccountId() ?? null;
+  return c.json({
+    name: "ClosedBell",
+    network: env.HEDERA_NETWORK,
+    evmAddress: env.DESK_EVM_ADDRESS ?? null,
+    accountId,
+    balanceHbar: await deskBalanceHbar(),
+    assessmentFeeHbar: env.ASSESSMENT_FEE_HBAR,
+    hcsTopicId: env.HCS_TOPIC_ID ?? null,
+    hashscan: accountId ? HASHSCAN(`account/${accountId}`) : null,
+    llm: env.ANTHROPIC_API_KEY ? "claude-opus-5-5" : "policy-only",
+    referenceSource: env.PYTH_API_KEY ? "pyth" : "yahoo-unofficial",
+  });
+});
+
+app.get("/api/market", async (c) => {
+  const reports = await Promise.allSettled(SYMBOLS.map((s) => sessionReport(s)));
+  return c.json(reports.map((r, i) => (r.status === "fulfilled" ? r.value : { symbol: SYMBOLS[i], error: String(r.reason) })));
+});
+
+app.get("/api/market/:symbol", async (c) => {
+  const s = c.req.param("symbol").toUpperCase() as Symbol;
+  if (!SYMBOLS.includes(s)) return c.json({ error: "unknown symbol" }, 404);
+  return c.json(await sessionReport(s));
+});
+
+app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50), jobs: recentJobs() }));
+
+app.get("/api/books", (c) => c.json(summary()));
+
+app.get("/api/scenarios", (c) =>
+  c.json(Object.entries(SCENARIOS).map(([id, s]) => ({ id, title: s.title, symbol: s.view().symbol }))),
+);
+
+app.post("/api/scenarios/:id", async (c) => {
+  const id = c.req.param("id") as ScenarioId;
+  const s = SCENARIOS[id];
+  if (!s) return c.json({ error: "unknown scenario" }, 404);
+  return c.json(await runJob(scenarioMandate(id), { ...s.view(), depthSource: "staged replay" }));
+});
+
+app.post("/api/assess", async (c) => {
+  const parsed = Mandate.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid mandate", issues: parsed.error.issues }, 400);
+  const mandate = parsed.data;
+
+  const txId = c.req.header("X-Payment-Tx");
+  const accountId = deskAccountId();
+  if (!txId) {
+    return c.json(
+      {
+        error: "payment required",
+        payTo: accountId ?? env.DESK_EVM_ADDRESS,
+        network: env.HEDERA_NETWORK,
+        amountHbar: env.ASSESSMENT_FEE_HBAR,
+        memo: `closedbell:${mandate.id}`,
+        retryWith: "X-Payment-Tx: <hedera transaction id>",
+      },
+      402,
+    );
+  }
+  if (usedPayments.has(txId) || hasTx(txId)) return c.json({ error: "payment already used" }, 409);
+  const pay = await verifyPayment(txId, env.ASSESSMENT_FEE_HBAR);
+  if (!pay.ok) return c.json({ error: "payment not verified", reason: pay.reason }, 402);
+  usedPayments.add(txId);
+
+  recordOperating({
+    kind: "fee_revenue",
+    hbar: pay.amount!,
+    usd: null,
+    counterparty: pay.payer ?? "unknown",
+    memo: `assessment ${mandate.id} ${mandate.symbol}`,
+    txId,
+  });
+
+  const view = await buildView(mandate.symbol, mandate.notionalUsd, syntheticDepth());
+  return c.json(await runJob(mandate, view, { payer: pay.payer, amount: pay.amount, txId }));
+});
+
+serve({ fetch: app.fetch, port: env.PORT }, (info) => {
+  console.log(`ClosedBell desk on http://localhost:${info.port} (${env.HEDERA_NETWORK})`);
+});
