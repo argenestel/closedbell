@@ -7,6 +7,8 @@
  *   GET  /api/books             operating book (real) and strategy book (simulated)
  *   GET  /api/scenarios         staged demo scenarios
  *   POST /api/scenarios/:id     run a scenario through the full pipeline (labelled replay, free)
+ *   GET  /api/dealer            live two-sided quotes per symbol, inventory, limits
+ *   POST /api/quote             firm, signed, expiring quote for a taker (buy/sell, size in USD)
  *   POST /api/preview           free: what the desk would do now (rule policy, nothing recorded)
  *   POST /api/assess            paid: 402 with payment instructions until X-Payment-Tx verifies
  */
@@ -25,6 +27,8 @@ import { Mandate } from "./desk/types.js";
 import { decideByPolicy } from "./desk/policy.js";
 import { buildView, syntheticDepth } from "./desk/view.js";
 import { listPools } from "./saucerswap/index.js";
+import { deskStatus, liveQuote } from "./dealer/desk.js";
+import { z } from "zod";
 
 const app = new Hono();
 app.use("/api/*", cors());
@@ -63,6 +67,31 @@ app.get("/api/market/:symbol", async (c) => {
 app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50), jobs: recentJobs() }));
 
 app.get("/api/books", (c) => c.json(summary()));
+
+app.get("/api/dealer", async (c) => {
+  try {
+    return c.json(await deskStatus());
+  } catch (err) {
+    return c.json({ error: "dealer unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
+
+const QuoteBody = z.object({
+  symbol: z.enum(SYMBOLS),
+  side: z.enum(["buy", "sell"]),
+  sizeUsd: z.number().positive().max(10_000),
+});
+
+app.post("/api/quote", async (c) => {
+  const parsed = QuoteBody.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid quote request", issues: parsed.error.issues }, 400);
+  try {
+    const q = await liveQuote(parsed.data.symbol, parsed.data.side, parsed.data.sizeUsd);
+    return c.json(q, q.ok ? 200 : 409);
+  } catch (err) {
+    return c.json({ error: "quote unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
 
 /**
  * Free preview of what the desk would do with an order right now: live market view + rule
