@@ -10,3 +10,4 @@ coverage/
 keys/
 *.pem
 data/
+*.tsbuildinfo
