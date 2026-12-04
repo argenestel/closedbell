@@ -29,6 +29,9 @@ import { buildView, syntheticDepth } from "./desk/view.js";
 import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
 import { pnlSummary } from "./dealer/pnl.js";
+import { confirmFill, prepareFill, submitFill } from "./dealer/fill.js";
+import { demoTrade } from "./demo.js";
+import { confirmDeposit, confirmWithdraw, depositInstructions, vaultSummary, withdrawInstructions } from "./vault/index.js";
 import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { balancesOf } from "./chain/balances.js";
 import { drip } from "./faucet.js";
@@ -101,6 +104,89 @@ app.get("/api/pnl", (c) => {
     return c.json(pnlSummary());
   } catch (err) {
     return c.json({ error: "pnl unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
+
+const FillPrepare = z.object({ quoteId: z.string().uuid(), taker: z.string().regex(/^0\.0\.\d+$/) });
+const FillSubmit = z.object({ quoteId: z.string().uuid(), signedTx: z.string().min(16) });
+const FillConfirm = z.object({ quoteId: z.string().uuid(), transactionId: z.string().min(8) });
+
+app.post("/api/fill/prepare", async (c) => {
+  const b = FillPrepare.safeParse(await c.req.json().catch(() => null));
+  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, taker}" }, 400);
+  const r = await prepareFill(b.data.quoteId, b.data.taker);
+  return c.json(r, r.ok ? 200 : 400);
+});
+
+app.post("/api/fill/submit", async (c) => {
+  const b = FillSubmit.safeParse(await c.req.json().catch(() => null));
+  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, signedTx}" }, 400);
+  const r = await submitFill(b.data.quoteId, b.data.signedTx);
+  return c.json(r, r.ok ? 200 : 400);
+});
+
+app.post("/api/fill/confirm", async (c) => {
+  const b = FillConfirm.safeParse(await c.req.json().catch(() => null));
+  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, transactionId}" }, 400);
+  const r = await confirmFill(b.data.quoteId, b.data.transactionId);
+  return c.json(r, r.ok ? 200 : 400);
+});
+
+/** Testnet demo agent: the web app's fallback when no browser wallet is configured. */
+app.post("/api/demo/trade", async (c) => {
+  const b = QuoteBody.safeParse(await c.req.json().catch(() => null));
+  if (!b.success) return c.json({ ok: false, reason: "send {symbol, side, sizeUsd}" }, 400);
+  try {
+    const r = await demoTrade(b.data.symbol, b.data.side, b.data.sizeUsd);
+    return c.json(r, r.ok ? 200 : 400);
+  } catch (err) {
+    return c.json({ ok: false, reason: err instanceof Error ? err.message : String(err) }, 500);
+  }
+});
+
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+app.get("/api/vault", async (c) => {
+  try {
+    return c.json(await vaultSummary());
+  } catch (e) {
+    return c.json({ ok: false, reason: reason(e) }, 502);
+  }
+});
+
+app.get("/api/vault/deposit", (c) => {
+  try {
+    return c.json(depositInstructions(c.req.query("account") ?? ""));
+  } catch (e) {
+    return c.json({ ok: false, reason: reason(e) }, 400);
+  }
+});
+
+app.get("/api/vault/withdraw", (c) => {
+  try {
+    return c.json(withdrawInstructions(c.req.query("account") ?? ""));
+  } catch (e) {
+    return c.json({ ok: false, reason: reason(e) }, 400);
+  }
+});
+
+app.post("/api/vault/deposit/confirm", async (c) => {
+  const { txId } = ((await c.req.json().catch(() => ({}))) ?? {}) as { txId?: unknown };
+  if (typeof txId !== "string") return c.json({ ok: false, reason: "send {txId}" }, 400);
+  try {
+    return c.json({ ok: true, ...(await confirmDeposit(txId)) });
+  } catch (e) {
+    return c.json({ ok: false, reason: reason(e) }, 400);
+  }
+});
+
+app.post("/api/vault/withdraw/confirm", async (c) => {
+  const { txId } = ((await c.req.json().catch(() => ({}))) ?? {}) as { txId?: unknown };
+  if (typeof txId !== "string") return c.json({ ok: false, reason: "send {txId}" }, 400);
+  try {
+    return c.json({ ok: true, ...(await confirmWithdraw(txId)) });
+  } catch (e) {
+    return c.json({ ok: false, reason: reason(e) }, 400);
   }
 });
 

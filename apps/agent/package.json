@@ -11,10 +11,13 @@
     "account:create": "tsx scripts/create-account.ts",
     "account:status": "tsx scripts/account-status.ts",
     "saucerswap:smoke": "tsx scripts/saucerswap-smoke.ts",
-    "test": "node --import tsx --test src/**/*.test.ts",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "setup:topic": "tsx scripts/setup-topic.ts",
     "setup:tokens": "tsx scripts/setup-tokens.ts",
-    "setup:testnet": "tsx scripts/setup-testnet.ts"
+    "setup:testnet": "tsx scripts/setup-testnet.ts",
+    "e2e:fill": "tsx scripts/e2e-fill.ts",
+    "e2e:vault": "tsx scripts/e2e-vault.ts",
+    "risk:smoke": "tsx scripts/risk-smoke.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

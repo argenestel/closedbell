@@ -251,7 +251,7 @@ export const api = {
   depositInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string; minUsd: number }>(`/api/vault/deposit?account=${account}`),
   confirmDeposit: (txId: string) => post<{ ok: boolean; shares?: number; navPerShare?: number; reason?: string; hashscan?: string }>("/api/vault/deposit/confirm", { txId }),
   withdrawInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string }>(`/api/vault/withdraw?account=${account}`),
-  confirmWithdraw: (txId: string) => post<{ ok: boolean; payoutUsd?: number; reason?: string; hashscan?: string }>("/api/vault/withdraw/confirm", { txId }),
+  confirmWithdraw: (txId: string) => post<{ ok: boolean; usd?: number; feeUsd?: number; reason?: string }>("/api/vault/withdraw/confirm", { txId }),
   pnl: () => get<PnlSummary>("/api/pnl"),
   riskEvents: () => get<{ events: RiskEvent[] }>("/api/risk/events").then((r) => r.events ?? []),
   runScenario: async (id: string) => {

@@ -31,7 +31,7 @@ export function Vault({ nav, net, account, onConnect, onChanged }: {
       else toast.error("Deposit not credited", { description: r.reason });
     } else {
       const r = await api.confirmWithdraw(txId);
-      if (r.ok) toast.success("Withdrawal paid", { description: `${r.payoutUsd?.toFixed(2)} cbUSD sent to your account.` });
+      if (r.ok) toast.success("Withdrawal paid", { description: `${r.usd?.toFixed(2)} cbUSD sent to your account${r.feeUsd ? ` (exit fee ${r.feeUsd.toFixed(2)})` : ""}.` });
       else toast.error("Withdrawal not paid", { description: r.reason });
     }
     setBusy(null);
