@@ -1,0 +1,14 @@
+{
+  "name": "closedbell",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ClosedBell — a paid, session-aware stock-token execution desk on Hedera",
+  "scripts": {
+    "dev:agent": "pnpm --filter @closedbell/agent dev",
+    "dev:web": "pnpm --filter @closedbell/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@11.1.2",
+  "engines": { "node": ">=22" }
+}
