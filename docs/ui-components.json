@@ -1,0 +1,180 @@
+{
+  "name": "ClosedBell UI component catalog",
+  "version": "1.0.0",
+  "updated": "2026-12-01",
+  "purpose": "Components and motion patterns for the ClosedBell desk app, chosen to read like a real trading product (Uniswap / SaucerSwap class) rather than generated UI. Each entry says where it is used, how it moves, and why it is not a default.",
+  "motionPrinciples": {
+    "library": "motion (motion/react) 14.x",
+    "rules": [
+      "Motion answers an action: a click, a value change, an open or close. Nothing animates on its own except live data changing.",
+      "Springs, not linear easings, for anything the user moves: stiffness 500-700, damping 32-40, no visible overshoot on layout.",
+      "Numbers roll (odometer) instead of being replaced, so a changing quote is readable.",
+      "One shared indicator slides between options (layoutId) instead of each option fading its own background.",
+      "Durations: 120-180 ms for micro feedback, 220-320 ms for panels. Never above 400 ms.",
+      "Respect prefers-reduced-motion: motion's MotionConfig reducedMotion=\"user\" plus NumberFlow's built-in check."
+    ],
+    "springs": {
+      "snappy": { "type": "spring", "stiffness": 700, "damping": 40, "mass": 0.8 },
+      "panel": { "type": "spring", "stiffness": 420, "damping": 36 },
+      "soft": { "type": "spring", "stiffness": 260, "damping": 30 }
+    }
+  },
+  "components": [
+    {
+      "id": "number-roll",
+      "name": "Rolling number",
+      "source": { "library": "NumberFlow", "package": "@number-flow/react", "version": "0.6.2", "license": "MIT", "url": "https://number-flow.barvian.me" },
+      "status": "adopted",
+      "useIn": ["order card output amount", "ticker prices", "fair value and token price rows", "books stats"],
+      "animation": { "type": "per-digit odometer", "trigger": "value change", "notes": "trend follows direction of change; formats via Intl.NumberFormat" },
+      "whyNotSlop": "Replacing text on every keystroke flickers; rolling digits is what serious trading UIs do and keeps the eye on the change.",
+      "a11y": "Renders the final value as accessible text; honours reduced motion."
+    },
+    {
+      "id": "sliding-segment",
+      "name": "Segmented control with sliding thumb",
+      "source": { "library": "Motion layout animations", "package": "motion", "pattern": "shared layoutId indicator", "url": "https://motion.dev/examples/react-smooth-tabs" },
+      "status": "adopted",
+      "useIn": ["Buy / Sell toggle", "top navigation tabs", "price-limit chips"],
+      "animation": { "type": "layoutId shared element", "transition": "springs.snappy" },
+      "whyNotSlop": "One thumb travels between options, like iOS and Uniswap's toggles, instead of every chip owning a background that pops.",
+      "a11y": "role=tablist / aria-selected or radiogroup; keyboard arrows move focus."
+    },
+    {
+      "id": "flip-arrow",
+      "name": "Direction flip button",
+      "source": { "library": "Motion", "package": "motion", "pattern": "rotate on toggle", "url": "https://motion.dev/docs/react-animation" },
+      "status": "adopted",
+      "useIn": ["between the two order panels"],
+      "animation": { "type": "rotate 180deg", "transition": "springs.snappy", "trigger": "click flips buy/sell" },
+      "whyNotSlop": "The arrow is an actual control (it flips the side), the way swap UIs work, not a decorative divider.",
+      "a11y": "aria-label states the resulting action."
+    },
+    {
+      "id": "verdict-morph",
+      "name": "Decision verdict panel",
+      "source": { "library": "Motion", "package": "motion", "pattern": "AnimatePresence mode=popLayout + layout height", "url": "https://motion.dev/docs/react-animate-presence" },
+      "status": "adopted",
+      "useIn": ["order card: what the desk would do"],
+      "animation": { "type": "height auto + crossfade content", "transition": "springs.panel", "trigger": "preview decision changes" },
+      "whyNotSlop": "The card resizes smoothly when the answer changes instead of jumping; colour shifts with the decision, not decoration.",
+      "a11y": "aria-live=polite so screen readers hear the new decision."
+    },
+    {
+      "id": "text-shimmer",
+      "name": "Thinking shimmer",
+      "source": { "library": "Motion Primitives (pattern)", "package": "none (CSS, ~20 lines)", "license": "MIT", "url": "https://motion-primitives.com/docs/text-shimmer" },
+      "status": "adopted",
+      "useIn": ["preview loading state: 'Checking the market…'", "submit button while verifying payment"],
+      "animation": { "type": "background-clip text sweep", "duration": "1.4s loop", "onlyWhile": "a request is in flight" },
+      "whyNotSlop": "A spinner says nothing; the shimmer sits on the words that tell you what is happening, and stops as soon as it is done.",
+      "a11y": "Disabled under reduced motion; text stays readable."
+    },
+    {
+      "id": "detail-drawer",
+      "name": "Draggable detail drawer",
+      "source": { "library": "Vaul", "package": "vaul", "version": "1.1.2", "license": "MIT", "url": "https://vaul.emilkowal.ski" },
+      "status": "adopted",
+      "useIn": ["order details from Activity and after a demo run"],
+      "animation": { "type": "drag-to-dismiss sheet", "direction": "right on desktop, bottom on mobile", "notes": "velocity-aware release, scales nothing" },
+      "whyNotSlop": "Physical, interruptible sheet you can fling away, like native apps; not a fade-in modal box.",
+      "a11y": "Radix Dialog underneath: focus trap, Escape, Drawer.Title for the label."
+    },
+    {
+      "id": "token-command",
+      "name": "Token picker command menu",
+      "source": { "library": "cmdk", "package": "cmdk", "version": "1.1.1", "license": "MIT", "url": "https://cmdk.paco.me" },
+      "status": "adopted",
+      "useIn": ["select a stock token", "⌘K opens it from anywhere"],
+      "animation": { "type": "active row highlight slides (layoutId)", "transition": "springs.snappy" },
+      "whyNotSlop": "Keyboard-first fuzzy search with arrow navigation, which is how power users pick tokens; the highlight follows the cursor.",
+      "a11y": "Combobox semantics from cmdk; Enter selects, Escape closes."
+    },
+    {
+      "id": "toasts",
+      "name": "Stacked toasts",
+      "source": { "library": "Sonner", "package": "sonner", "version": "2.0.8", "license": "MIT", "url": "https://sonner.emilkowal.ski" },
+      "status": "adopted",
+      "useIn": ["order submitted", "payment rejected with the reason", "demo finished", "memo copied"],
+      "animation": { "type": "stacked, expand on hover, swipe to dismiss" },
+      "whyNotSlop": "Feedback arrives where users expect it and collapses into a stack instead of piling inline banners.",
+      "a11y": "aria-live region; pauses on hover/focus.",
+      "styling": "unstyled mode with our tokens (Sonner's injected styles otherwise win the cascade)."
+    },
+    {
+      "id": "live-dot",
+      "name": "Market live indicator",
+      "source": { "library": "CSS", "package": "none" },
+      "status": "adopted",
+      "useIn": ["top bar market chip", "token list"],
+      "animation": { "type": "single ring pulse every 2s", "onlyWhile": "exchange is open" },
+      "whyNotSlop": "Pulses only when something is actually live; a closed market is a still grey dot.",
+      "a11y": "Paired with text ('Market open'); pulse removed under reduced motion."
+    },
+    {
+      "id": "skeleton",
+      "name": "Content-shaped skeleton",
+      "source": { "library": "CSS", "package": "none" },
+      "status": "adopted",
+      "useIn": ["pools table first load", "activity list first load"],
+      "animation": { "type": "slow sheen", "duration": "1.6s" },
+      "whyNotSlop": "Rows shaped like the real rows, so the layout doesn't jump when data lands.",
+      "a11y": "aria-busy on the container."
+    },
+    {
+      "id": "press-feedback",
+      "name": "Press feedback",
+      "source": { "library": "Motion", "package": "motion", "pattern": "whileTap scale", "url": "https://motion.dev/docs/react-gestures" },
+      "status": "adopted",
+      "useIn": ["primary button", "token chip", "scenario rows"],
+      "animation": { "type": "scale 0.98 on press", "transition": "springs.snappy" },
+      "whyNotSlop": "Tactile press, no hover lift-and-shadow on every card.",
+      "a11y": "Purely visual."
+    },
+    {
+      "id": "morphing-dialog",
+      "name": "Morphing dialog",
+      "source": { "library": "Motion Primitives", "package": "copy-paste", "license": "MIT", "url": "https://motion-primitives.com/docs/morphing-dialog" },
+      "status": "candidate",
+      "useIn": ["scenario row expanding into its result"],
+      "animation": { "type": "shared layout from row to dialog" },
+      "notes": "Nice for the demo, but the drawer already carries details; revisit after the core flow is final."
+    },
+    {
+      "id": "sparkline",
+      "name": "Price sparkline",
+      "source": { "library": "inline SVG", "package": "none" },
+      "status": "candidate",
+      "useIn": ["token list rows", "ticker"],
+      "notes": "Needs an intraday price series from the backend first."
+    }
+  ],
+  "avoid": [
+    { "pattern": "Purple-to-blue gradients, gradient text, gradient logos", "why": "The most-cited generated-UI tell." },
+    { "pattern": "Radial glow backgrounds and glassmorphism blur panels", "why": "Decoration without information; dated AI crutch." },
+    { "pattern": "Dark navy dashboard with a single purple or cyan accent", "why": "Default palette of generated dashboards." },
+    { "pattern": "Grids of identical cards with icon + title + text", "why": "Repetition with no hierarchy." },
+    { "pattern": "Coloured left-border accent on rounded cards", "why": "Signature of generated layouts." },
+    { "pattern": "Fade-and-slide-up on every section, hover lift on every card", "why": "Scattered motion reads as template." },
+    { "pattern": "Inter as display face", "why": "Neutral default; no identity." },
+    { "pattern": "Spinners for known operations", "why": "Say what is happening instead (shimmer on the status words)." }
+  ],
+  "themeDirection": {
+    "palette": "Warm graphite neutrals (not navy), off-white text, one amber 'bell' accent used for the primary action and the active state only. Status colours are reserved for decisions: green fill, slate hold, iris evidence, red refuse.",
+    "type": "Funnel Display for amounts and headings, Funnel Sans for interface text, tabular figures in numbers.",
+    "shape": "24px order card, 16px panels, 12px rows, full pills only for status and toggles.",
+    "depth": "Flat surfaces separated by tone, one soft shadow on floating layers (drawer, menus, toasts) only."
+  },
+  "sources": [
+    "https://motion.dev/docs/react-layout-animations",
+    "https://motion.dev/examples/react-smooth-tabs",
+    "https://number-flow.barvian.me",
+    "https://github.com/barvian/number-flow",
+    "https://emilkowal.ski/ui/building-a-toast-component",
+    "https://cmdk.paco.me",
+    "https://github.com/ibelick/motion-primitives",
+    "https://animate-ui.com",
+    "https://github.com/Laith0003/ux-skill/wiki/Anti-AI-slop-ban-list",
+    "https://www.mintlify.com/pbakaus/impeccable/concepts/anti-patterns"
+  ]
+}
