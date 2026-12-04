@@ -1,92 +1,88 @@
 /*
- * ClosedBell theme — design tokens. Everything in styles.css reads from these.
- * Dark is the default; [data-theme="light"] on <html> switches.
+ * ClosedBell theme tokens. See docs/ui-components.json → themeDirection.
+ * Warm graphite neutrals, one amber "bell" accent for the primary action and active state,
+ * status colours reserved for decisions. No gradients, no glow, no glass.
  */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e1320;
-  --bg-glow: radial-gradient(1200px 600px at 50% -10%, rgba(123, 97, 255, 0.16), transparent 60%);
-  --surface: #151b2b;
-  --surface-2: #1c2438;
-  --surface-3: #242e46;
-  --border: #263049;
-  --border-strong: #34405e;
-  --text: #f2f4f8;
-  --text-2: #a3adc2;
-  --text-3: #6b7690;
+  --bg: #121110;
+  --surface: #1a1917;
+  --surface-2: #22211e;
+  --surface-3: #2c2a27;
+  --line: #2f2d29;
+  --line-strong: #403d38;
+  --text: #f3f0ea;
+  --text-2: #aaa49a;
+  --text-3: #77726a;
 
-  --accent: #7b61ff;
-  --accent-hover: #8d77ff;
-  --accent-soft: rgba(123, 97, 255, 0.16);
-  --accent-text: #b9abff;
-  --on-accent: #ffffff;
+  --accent: #f0b84d;
+  --accent-hover: #f6c76a;
+  --accent-ink: #1a1408;
+  --accent-soft: rgba(240, 184, 77, 0.13);
+  --accent-text: #f3c56c;
 
-  --pos: #3ddc97;
-  --pos-soft: rgba(61, 220, 151, 0.14);
-  --neg: #ff6b6b;
-  --neg-soft: rgba(255, 107, 107, 0.14);
-  --warn: #f5b84b;
-  --warn-soft: rgba(245, 184, 75, 0.14);
-  --info: #5aa9ff;
-  --info-soft: rgba(90, 169, 255, 0.14);
-  --idle: #8a93a6;
-  --idle-soft: rgba(138, 147, 166, 0.16);
+  --fill: #4ccf8a;    --fill-bg: rgba(76, 207, 138, 0.12);
+  --hold: #a9b8cc;    --hold-bg: rgba(169, 184, 204, 0.12);
+  --iris: #b6a3ff;    --iris-bg: rgba(182, 163, 255, 0.13);
+  --stop: #ff7a6b;    --stop-bg: rgba(255, 122, 107, 0.12);
+  --idle: #8d877d;    --idle-bg: rgba(141, 135, 125, 0.14);
+  --up: #4ccf8a;
+  --down: #ff7a6b;
 
-  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.28);
-  --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.45);
-  --scrim: rgba(5, 8, 15, 0.6);
+  --float: 0 18px 50px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --scrim: rgba(8, 7, 6, 0.62);
+  --skeleton: #24221f;
+  --skeleton-sheen: #2e2c28;
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f5f6fb;
-  --bg-glow: radial-gradient(1200px 600px at 50% -10%, rgba(123, 97, 255, 0.10), transparent 60%);
+  --bg: #f7f5f1;
   --surface: #ffffff;
-  --surface-2: #f1f3f9;
-  --surface-3: #e7eaf3;
-  --border: #e3e7f0;
-  --border-strong: #cfd5e3;
-  --text: #0e1320;
-  --text-2: #4b5568;
-  --text-3: #8a93a6;
+  --surface-2: #f2efe9;
+  --surface-3: #e9e5dd;
+  --line: #e7e2d9;
+  --line-strong: #d6cfc3;
+  --text: #1b1915;
+  --text-2: #5f5a51;
+  --text-3: #938c80;
 
-  --accent: #6a4ff5;
-  --accent-hover: #5a3ff0;
-  --accent-soft: rgba(106, 79, 245, 0.10);
-  --accent-text: #5a3ff0;
-  --on-accent: #ffffff;
+  --accent: #f0b84d;
+  --accent-hover: #e9ab33;
+  --accent-ink: #1a1408;
+  --accent-soft: rgba(212, 150, 30, 0.12);
+  --accent-text: #a26b06;
 
-  --pos: #12a26a;
-  --pos-soft: rgba(18, 162, 106, 0.10);
-  --neg: #e5484d;
-  --neg-soft: rgba(229, 72, 77, 0.10);
-  --warn: #c27c0e;
-  --warn-soft: rgba(194, 124, 14, 0.10);
-  --info: #2f7ae5;
-  --info-soft: rgba(47, 122, 229, 0.10);
-  --idle: #6b7690;
-  --idle-soft: rgba(107, 118, 144, 0.12);
+  --fill: #138a52;    --fill-bg: rgba(19, 138, 82, 0.1);
+  --hold: #4f6480;    --hold-bg: rgba(79, 100, 128, 0.1);
+  --iris: #6047d6;    --iris-bg: rgba(96, 71, 214, 0.09);
+  --stop: #c9372c;    --stop-bg: rgba(201, 55, 44, 0.09);
+  --idle: #7d776c;    --idle-bg: rgba(125, 119, 108, 0.12);
+  --up: #138a52;
+  --down: #c9372c;
 
-  --shadow-card: 0 8px 28px rgba(14, 19, 32, 0.08);
-  --shadow-pop: 0 16px 48px rgba(14, 19, 32, 0.18);
-  --scrim: rgba(14, 19, 32, 0.35);
+  --float: 0 18px 50px rgba(40, 30, 10, 0.14), 0 0 0 1px rgba(27, 25, 21, 0.06);
+  --scrim: rgba(27, 25, 21, 0.32);
+  --skeleton: #eeeae3;
+  --skeleton-sheen: #f6f3ee;
 }
 
 :root {
-  --font: "Inter Tight", "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Funnel Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Funnel Display", "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 
-  --r-xl: 24px; /* primary cards */
-  --r-lg: 20px; /* inner panels */
-  --r-md: 14px; /* inputs, list rows */
-  --r-sm: 10px; /* small buttons */
+  --r-card: 24px;
+  --r-panel: 16px;
+  --r-row: 12px;
+  --r-btn: 14px;
   --r-pill: 999px;
 
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 15px;
-  --fs-lg: 18px;
-  --fs-xl: 24px;
-  --fs-xxl: 36px;
+  --fs-lg: 17px;
+  --fs-xl: 26px;
+  --fs-amount: 40px;
 }

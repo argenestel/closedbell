@@ -43,12 +43,12 @@ export const localTime = (iso: string) =>
 
 export const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-export type Tone = "green" | "amber" | "blue" | "red" | "grey";
+export type Tone = "fill" | "hold" | "iris" | "stop" | "idle";
 
 export const ACTION: Record<string, { label: string; tone: Tone }> = {
-  execute: { label: "Fill", tone: "green" },
-  partial: { label: "Partial fill", tone: "green" },
-  defer: { label: "Wait", tone: "amber" },
-  refuse: { label: "Refuse", tone: "red" },
-  buy_evidence: { label: "Buy evidence", tone: "blue" },
+  execute: { label: "Fill", tone: "fill" },
+  partial: { label: "Partial fill", tone: "fill" },
+  defer: { label: "Wait", tone: "hold" },
+  refuse: { label: "Refuse", tone: "stop" },
+  buy_evidence: { label: "Check facts", tone: "iris" },
 };
