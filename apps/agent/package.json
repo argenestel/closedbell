@@ -12,6 +12,7 @@
     "account:status": "tsx scripts/account-status.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@hashgraph/sdk": "^2.81.0",
     "@hono/node-server": "^2.1.11",
     "dotenv": "^18.0.10",
