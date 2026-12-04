@@ -41,7 +41,7 @@ function FillsTable({ pnl, network }: { pnl: PnlSummary | null; network: string 
               </span>
               <span className="activity-side">
                 <Pill tone={edge >= 0 ? "fill" : "stop"}>{edge >= 0 ? "+" : ""}${edge.toFixed(2)} spread</Pill>
-                <span className="activity-time">{localTime(f.consensusAt)}</span>
+                <span className="activity-time">{localTime(f.at ?? f.consensusAt ?? new Date().toISOString())}</span>
               </span>
             </a>
           </motion.li>

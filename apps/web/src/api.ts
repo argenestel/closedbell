@@ -187,7 +187,7 @@ export interface PnlSummary {
   costsUsd: number;
   netPnlUsd: number;
   dailyPnlUsd: number;
-  fills: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; consensusAt: string; spreadUsd?: number }[];
+  fills: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; at?: string; consensusAt?: string; spreadUsd?: number }[];
   snapshots: { at: string; bookValueUsd: number }[];
 }
 
