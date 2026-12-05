@@ -65,6 +65,7 @@ app.get("/api/desk", async (c) => {
  * for a few seconds and refresh it in the background, so a page full of visitors costs one upstream fetch.
  * Quotes and fills never go through this; they price fresh.
  */
+const lastGoodReport = new Map<string, unknown>();
 const views = new Map<string, { at: number; value: unknown; inflight?: Promise<unknown> }>();
 function cachedView<T>(key: string, freshMs: number, load: () => Promise<T>): Promise<T> {
   const hit = views.get(key);
@@ -93,7 +94,14 @@ function cachedView<T>(key: string, freshMs: number, load: () => Promise<T>): Pr
 app.get("/api/market", async (c) => {
   const out = await cachedView("market", 10_000, async () => {
     const reports = await Promise.allSettled(SYMBOLS.map((s) => sessionReport(s)));
-    return reports.map((r, i) => (r.status === "fulfilled" ? r.value : { symbol: SYMBOLS[i], error: String(r.reason) }));
+    return reports.map((r, i) => {
+      if (r.status === "fulfilled") {
+        lastGoodReport.set(SYMBOLS[i], r.value);
+        return r.value;
+      }
+      // One upstream hiccup shouldn't blank a stock: serve its last good report (it carries its own timestamp).
+      return lastGoodReport.get(SYMBOLS[i]) ?? { symbol: SYMBOLS[i], error: String(r.reason) };
+    });
   });
   return c.json(out);
 });

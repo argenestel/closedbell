@@ -137,10 +137,22 @@ export function Payments({ network }: { network: string }) {
   const x = useLive(api.x402, 30_000);
   if (!x.data) return <section className="section"><div className="section-head"><h2>Paid over x402</h2></div><SkeletonRows rows={2} /></section>;
   const { sales, spending } = x.data;
-  const rows = [
-    ...sales.map((s) => ({ at: s.at, txId: s.txId, kind: "sale" as const, who: s.payer, what: `${s.resource.split("/").pop()} signal`, hbar: hbarOf(s.tinybars) })),
-    ...spending.recent.filter((r) => r.ok).map((r) => ({ at: r.at, txId: r.txId, kind: "spend" as const, who: "an x402 price oracle", what: `${new URL(r.url).pathname.split("/").pop()} price`, hbar: hbarOf(r.tinybars) })),
+  const all = [
+    ...sales.map((s) => ({ at: s.at, txId: s.txId, kind: "sale" as const, who: s.payer, what: `${s.resource.split("/").pop()} signal`, hbar: Number(hbarOf(s.tinybars)) })),
+    ...spending.recent.filter((r) => r.ok).map((r) => ({ at: r.at, txId: r.txId, kind: "spend" as const, who: "an x402 price oracle", what: `${new URL(r.url).pathname.split("/").pop()} price`, hbar: Number(hbarOf(r.tinybars)) })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  // The desk buys the same price feed every few minutes: fold back-to-back purchases into one row with a count.
+  type Row = (typeof all)[number] & { count: number; since: string };
+  const rows: Row[] = [];
+  for (const r of all) {
+    const prev = rows[rows.length - 1];
+    if (prev && r.kind === "spend" && prev.kind === "spend" && prev.what === r.what) {
+      prev.count += 1;
+      prev.hbar += r.hbar;
+      prev.since = r.at;
+    } else rows.push({ ...r, count: 1, since: r.at });
+  }
+  const fmt = (n: number) => Number(n.toFixed(4)).toString();
   return (
     <section className="section">
       <div className="section-head">
@@ -153,9 +165,11 @@ export function Payments({ network }: { network: string }) {
           {rows.slice(0, 10).map((r) => (
             <li key={`${r.kind}${r.txId ?? r.at}`}>
               <span className="muted small num">{localDateTime(r.at)}</span>
-              <b className={r.kind === "sale" ? "up" : undefined}>{r.kind === "sale" ? "+" : "−"}{r.hbar} HBAR</b>
+              <b className={r.kind === "sale" ? "up" : undefined}>{r.kind === "sale" ? "+" : "−"}{fmt(r.hbar)} HBAR</b>
               <span>
-                {r.kind === "sale" ? <>Sold a {r.what} to <span className="num">{r.who}</span></> : <>Bought the {r.what} from {r.who}</>}
+                {r.kind === "sale"
+                  ? <>Sold a {r.what} to <span className="num">{r.who}</span></>
+                  : <>Bought the {r.what} from {r.who}{r.count > 1 && <span className="muted"> {r.count} times since {localDateTime(r.since)}</span>}</>}
                 {r.txId && <> <a className="small" href={`https://hashscan.io/${network}/transaction/${r.txId.replace("@", "-").replace(/\.(?=\d+$)/, "-")}`} target="_blank" rel="noreferrer">HashScan</a></>}
               </span>
             </li>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api, type NetworkInfo, type VaultNav } from "./api";
 import { Num, press, Segmented, Shimmer, USD } from "./motion";
-import { SkeletonRows } from "./ui";
+import { Empty, SkeletonRows } from "./ui";
 import { sendToken, WC_PROJECT_ID } from "./wallet";
 
 type Instructions = { payTo: string; tokenId: string; memo: string; minUsd?: number };
@@ -16,8 +16,9 @@ function Copy({ value }: { value: string }) {
   );
 }
 
-export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
+export function Vault({ nav, navError, net, account, onConnect, onChanged, onBooks }: {
   nav: VaultNav | null;
+  navError?: string | null;
   net: NetworkInfo | null;
   onBooks: () => void;
   account: string | null;
@@ -114,7 +115,7 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
                   ))}
                 </tbody>
               </table></div>
-            ) : <SkeletonRows rows={5} />}
+            ) : navError ? <Empty>The vault's holdings can't be read right now. This page retries every 15 seconds.</Empty> : <SkeletonRows rows={5} />}
           </section>
         </div>
 

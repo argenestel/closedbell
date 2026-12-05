@@ -1,8 +1,8 @@
 import { MotionConfig, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
-import { api, type PnlSummary, type RiskEvent } from "./api";
+import { api, type PnlSummary, type RiskEvent, type SessionReport } from "./api";
 import { TimeChart } from "./charts";
 import { Economics, Payments } from "./Economics";
 import { NAMES, Trade, type Fill } from "./Trade";
@@ -151,7 +151,12 @@ function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
   const risk = useLive(api.riskEvents, 15_000);
   const analyst = useLive(api.analyst, 60_000);
 
-  const reports = (market.data ?? []).filter((r) => !r.error);
+  // Keep each stock's last good report, so a failed refresh for one stock doesn't blank it.
+  const lastGood = useRef(new Map<string, SessionReport>());
+  const reports = useMemo(() => {
+    for (const r of market.data ?? []) if (!r.error) lastGood.current.set(r.symbol, r);
+    return (market.data ?? []).map((r) => (r.error ? lastGood.current.get(r.symbol) : r)).filter((r): r is SessionReport => !!r && !r.error);
+  }, [market.data]);
   const network = net.data?.network ?? "testnet";
   const anyOpen = reports.some((r) => r.cashOpen);
   const nextChange = reports.find((r) => r.nextCashChange)?.nextCashChange;
@@ -227,6 +232,9 @@ function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
           </nav>
         )}
 
+        {[market, dealer, net].some((x) => x.error && !x.data) && (
+          <p className="desk-down" role="status">The desk isn't answering right now. Prices and quotes come back as soon as it does; this page retries on its own.</p>
+        )}
         <main className="content">
           <div key={page}>
             {page === "trade" && (
@@ -245,7 +253,7 @@ function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
               />
             )}
 
-            {page === "vault" && <Vault nav={nav.data} net={net.data} account={wallet.account} onConnect={wallet.connect} onChanged={refreshAll} onBooks={() => go("books")} />}
+            {page === "vault" && <Vault nav={nav.data} navError={nav.error} net={net.data} account={wallet.account} onConnect={wallet.connect} onChanged={refreshAll} onBooks={() => go("books")} />}
 
             {page === "activity" && (
               <section className="page">
@@ -393,7 +401,7 @@ function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
                         </tbody>
                       </table>
                     </div>
-                  ) : <SkeletonRows rows={5} />}
+                  ) : dealer.error ? <Empty>Inventory can't be read right now. This page retries every 15 seconds.</Empty> : <SkeletonRows rows={5} />}
                 </section>
                 
               </section>
