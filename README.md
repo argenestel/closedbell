@@ -6,7 +6,7 @@ Stock tokens trade 24/7; stock prices only update ~6.5 hours a weekday. Passive 
 
 ## Live on Hedera testnet
 
-App and API: https://ubuntu.tail1be00b.ts.net (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
+App and API: https://closedbell-ten.vercel.app (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it) (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
 | | id |
 |---|---|
 | Vault (dealer book, cbLP treasury) | `0.0.11684059` |
@@ -76,6 +76,8 @@ x402: `X402_FACILITATOR_URL`, `X402_SIGNAL_TINYBARS`, `X402_HBAR_ORACLE_URL` (`o
 
 ## Deploy
 `DEPLOY_HOST=user@host DEPLOY_KEY=~/.ssh/key ./deploy/deploy.sh` builds the web app, syncs to `/opt/closedbell`, and runs it under systemd (`deploy/closedbell.service`); the agent serves the web app and API on one port, with Caddy (`deploy/Caddyfile`) for HTTPS. The first run also installs Node 22 and Caddy from their official releases and sets the SELinux label Node needs under systemd. Run exactly one desk process per vault.
+
+Web app on Vercel, agent elsewhere: `DESK_URL=https://<agent host> ./deploy/deploy-vercel.sh` publishes the static web app and rewrites `/api`, `/.well-known` and `/llms.txt` to the agent, so both share one origin. Set `PUBLIC_URL` in the agent's `.env` to the Vercel address so the agent card and x402 listings point there. The agent itself can't run on Vercel: it holds a 30-second risk loop, hourly HCS publishing and file-based books.
 
 No sudo on the host (a Raspberry Pi, a home server)? `DEPLOY_HOST=ubuntu@<pi> DEPLOY_KEY=~/.ssh/key ./deploy/deploy-rootless.sh` installs Node and Tailscale in the user's home, runs the desk as a systemd user service that starts at boot, and publishes it over HTTPS with Tailscale Funnel. The first run prints a Tailscale login link; run it again after logging in to turn on Funnel.
 

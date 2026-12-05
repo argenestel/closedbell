@@ -11,3 +11,5 @@ keys/
 *.pem
 data/
 *.tsbuildinfo
+.vercel-deploy/
+.vercel/
