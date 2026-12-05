@@ -21,7 +21,7 @@ function quote(side: TakerSide = "buy"): FirmQuote {
     notionalUsd: 25.0000001, tokens: 0.250000019,
     expiresAt: new Date(Date.now() + 30_000).toISOString(),
     components: { baseBps: 100, stalenessBps: 0, eventBps: 0, sizeBps: 0, skewBps: 0, halfSpreadBps: 100 },
-    reasons: [], referenceAgeSec: 0,
+    reasons: [], referenceAgeSec: 0, outlook: { moveSdPct: 0, openHalfSpreadBps: 100 },
   };
 }
 

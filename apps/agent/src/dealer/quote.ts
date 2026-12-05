@@ -127,6 +127,12 @@ export type Quote =
       components: QuoteComponents;
       referenceAgeSec: number;
       reasons: string[];
+      /**
+       * What a taker needs to judge the trade: how far the price typically moves before the next real print
+       * (1 s.d., the same drift model the spread is built from) and the half-spread the desk charges once
+       * the exchange is open and the price is fresh again (edge plus size, no staleness or event width).
+       */
+      outlook: { moveSdPct: number; openHalfSpreadBps: number };
     }
   | { ok: false; symbol: string; mode: "paused" | "refused"; reasons: string[] };
 
@@ -245,5 +251,6 @@ export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cf
     },
     referenceAgeSec: Math.round((m.now.getTime() - m.referenceTime.getTime()) / 1000),
     reasons,
+    outlook: { moveSdPct: round(drift * 100, 3), openHalfSpreadBps: round(cfg.baseBps + sizeBps, 1) },
   };
 }

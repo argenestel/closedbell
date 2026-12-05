@@ -354,6 +354,11 @@ export class PnlLedger {
     };
   }
 
+  /** Every recorded fill against one taker account, oldest first. */
+  fillsFor(account: string): FillRecord[] {
+    return this.read().fills.filter(f => f.taker === account);
+  }
+
   checkpoint(symbol: string): RiskCheckpoint {
     return { ...(this.read().risk[symbol] ?? {}) };
   }
@@ -410,6 +415,7 @@ export const ledger = new PnlLedger(DEFAULT_PATH);
 
 export const dailyRiskLimits = (bookValueUsd: number) => ledger.dailyRiskLimits(bookValueUsd);
 export const pnlSummary = () => ledger.summary();
+export const fillsFor = (account: string) => ledger.fillsFor(account);
 export const snapshotPnl = (bookValueUsd: number) => ledger.snapshot(bookValueUsd);
 export const recordPnlCost = (id: string, kind: CostKind, usd: number) => ledger.recordCost(id, kind, usd);
 export const recordPnlRevenue = (r: Omit<RevenueRecord, "at">) => ledger.recordRevenue(r);

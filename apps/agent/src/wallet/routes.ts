@@ -18,6 +18,7 @@ import { balancesOf, invalidateBalances } from "../chain/balances.js";
 import { env, executionBlocked, networkConfig } from "../config.js";
 import { liveQuote } from "../dealer/desk.js";
 import { pullFill } from "../dealer/fill.js";
+import { fillsFor } from "../dealer/pnl.js";
 import { issuerClient, MIRROR } from "../hedera/client.js";
 import { SYMBOLS } from "../market/reference.js";
 import { pullDeposit, pullWithdraw } from "../vault/pull.js";
@@ -40,6 +41,25 @@ async function vaultEvmAddress(vault: string): Promise<string> {
   // Approvals must name the vault by its EVM alias; the account-number form is rejected as a spender.
   vaultEvm = ((await res.json()) as { evm_address: string }).evm_address;
   return vaultEvm;
+}
+
+/** Average-cost book of one account's trades with the desk: what its remaining tokens cost, and what selling realised. */
+function positionsOf(account: string) {
+  const book: Record<string, { tokens: number; costUsd: number; realizedUsd: number; trades: number }> = {};
+  for (const f of fillsFor(account)) {
+    const p = (book[f.symbol] ??= { tokens: 0, costUsd: 0, realizedUsd: 0, trades: 0 });
+    p.trades++;
+    if (f.side === "buy") { p.tokens += f.tokens; p.costUsd += f.notionalUsd; continue; }
+    const avg = p.tokens > 0 ? p.costUsd / p.tokens : f.price;
+    const sold = Math.min(f.tokens, p.tokens);
+    p.realizedUsd += f.notionalUsd - avg * f.tokens;
+    p.costUsd -= avg * sold;
+    p.tokens -= sold;
+  }
+  const r = (x: number, d = 6) => Math.round(x * 10 ** d) / 10 ** d;
+  return Object.entries(book).map(([symbol, p]) => ({
+    symbol, tokens: r(p.tokens, 8), costUsd: r(p.costUsd), avgPrice: p.tokens > 1e-9 ? r(p.costUsd / p.tokens, 4) : null, realizedUsd: r(p.realizedUsd), trades: p.trades,
+  }));
 }
 
 function readFunded(): Record<string, number> {
@@ -113,6 +133,8 @@ export function walletRoutes(app: Hono) {
       address: who.address,
       account,
       balances: account ? await balancesOf(account, { fresh: c.req.query("fresh") === "1" }) : null,
+      positions: account ? positionsOf(account) : [],
+      trades: account ? fillsFor(account).slice(-20).reverse() : [],
       canFund: env.HEDERA_NETWORK === "testnet" && Date.now() - funded > FUND_WINDOW_MS,
     });
   });
