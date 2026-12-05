@@ -18,6 +18,7 @@ import { deskAccountId, env, executionBlocked, networkConfig } from "./config.js
 import { deskBalanceHbar, HASHSCAN } from "./hedera/client.js";
 import { readTape } from "./hedera/hcs.js";
 import { sessionReport } from "./market/clocks.js";
+import { hederaStocks } from "./market/hedera-stocks.js";
 import { priceHistory, referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
 import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
@@ -105,6 +106,18 @@ app.get("/api/market", async (c) => {
     });
   });
   return c.json(out);
+});
+
+// The real Robinhood stock tokens on Hedera mainnet and the one pool that trades any of them.
+app.get("/api/hedera-stocks", async (c) => {
+  try {
+    return c.json(await cachedView("hedera-stocks", 10 * 60_000, () => {
+      const prices = Object.fromEntries([...lastGoodReport.entries()].map(([sym, r]) => [sym, (r as { reference: { price: number } }).reference.price]));
+      return hederaStocks(prices, lastHbarPrice()?.usd ?? null);
+    }));
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 502);
+  }
 });
 
 app.get("/api/market/:symbol", async (c) => {

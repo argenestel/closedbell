@@ -24,6 +24,8 @@ export function Landing() {
   const net = useLive(api.network, 300_000);
   const x402 = useLive(api.x402, 300_000);
   const earn = useLive(api.earnings, 300_000);
+  const real = useLive(api.hederaStocks, 600_000).data;
+  const realValue = real ? real.tokens.reduce((s, t) => s + (t.valueUsd ?? 0), 0) : null;
   const [history, setHistory] = useState<PricePoint[]>([]);
 
   useEffect(() => {
@@ -74,7 +76,7 @@ export function Landing() {
           <div>
             <h1 className="max-w-[12ch] text-[48px] leading-[1.02] font-extrabold tracking-[-0.03em] sm:text-[68px]">Trade stocks after the bell.</h1>
             <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
-              Firm prices on eight tokenized US stocks, nights and weekends. See your break-even before you buy. Every trade settles on Hedera in one transaction.
+              Firm prices on tokenized US stocks through nights, weekends and holidays, when the stock itself can't trade. See your break-even before you buy. Every trade settles on Hedera in one transaction.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading</a>
@@ -94,6 +96,21 @@ export function Landing() {
             </div>
             <span className="mt-5 flex h-12 items-center justify-center rounded-full bg-move text-[15px] font-bold text-white dark:text-black">Buy m{sym ?? ""}</span>
           </a>
+        </section>
+
+        <section className="border-t py-16">
+          <h2 className="max-w-[24ch] text-[32px] font-bold tracking-tight">Stock tokens are already on Hedera. Almost nobody can trade them.</h2>
+          <p className="mt-3 max-w-[60ch] text-lg leading-relaxed text-muted-foreground">
+            Robinhood stock tokens exist on Hedera mainnet, but a pool that holds a stock can't follow the stock while it isn't trading. Every time it reopens somewhere else, the first trader takes the difference from whoever provided the liquidity. So nobody provides it.
+          </p>
+          <dl className="mt-10 grid gap-8 sm:grid-cols-3">
+            <div><dt className="text-muted-foreground">Robinhood stock tokens on Hedera mainnet</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{realValue ? `$${Math.round(realValue / 1000)}k` : "—"}</dd></div>
+            <div><dt className="text-muted-foreground">Liquidity in the only pool that trades one</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{real?.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
+            <div><dt className="text-muted-foreground">That pool's NVDA price vs the real one</dt><dd className={cn("mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}>{real?.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
+          </dl>
+          <p className="mt-6 text-sm text-muted-foreground">
+            Read live from Hedera mainnet: {real ? real.tokens.map((t) => `${t.supply} ${t.symbol}`).join(", ") : "NVDA, AAPL, TSLA and SPY tokens"}, and the {real?.pool.venue ?? "SaucerSwap"} {real?.pool.pair ?? "HBAR/NVDA"} pool{real && <> (<ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>)</>}. ClosedBell prices the closed hours, so whoever provides liquidity earns the spread instead of losing it.
+          </p>
         </section>
 
         <section className="border-t py-16">
@@ -120,7 +137,7 @@ export function Landing() {
           </div>
           <ol className="mt-10 grid gap-10 md:grid-cols-3">
             {[
-              ["The exchange closes", "The desk keeps quoting from the last real price, with a spread that widens the longer the market has been shut."],
+              ["The stock stops trading", "Overnight, over the weekend and on holidays, the desk keeps quoting from the last real price, with a spread that widens the longer the stock has been shut."],
               ["You see the outcome first", "Before you buy, drag the opening price and see what you'd make or lose, with your break-even and the odds of reaching it."],
               ["One Hedera transaction", "Approve exactly the amount in your wallet. Your side and the desk's side settle together, or not at all."],
             ].map(([t, d], i) => (

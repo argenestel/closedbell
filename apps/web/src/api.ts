@@ -178,6 +178,12 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface HederaStocks {
+  at: string;
+  tokens: { symbol: string; id: string; name: string; supply: number; holders: number; valueUsd: number | null }[];
+  pool: { id: string; pair: string; venue: string; hbar: number; nvda: number; liquidityUsd: number | null; priceUsd: number | null; offFairPct: number | null };
+}
+
 export interface PricePoint { t: number; p: number }
 
 export const api = {
@@ -196,4 +202,5 @@ export const api = {
   ledger: () => get<{ topic: string | null; entries: LedgerEntry[] }>("/api/ledger"),
   identity: () => get<Identity>("/api/identity"),
   x402: () => get<X402Status>("/api/x402"),
+  hederaStocks: () => get<HederaStocks>("/api/hedera-stocks"),
 };

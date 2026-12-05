@@ -29,26 +29,41 @@ function Part({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-/** The trading week as one bar: open sessions filled, closed hours tinted, a marker at now. */
+/**
+ * The trading week as one bar: regular sessions, pre-market (4:00 to 9:30 New York) and after-hours
+ * (16:00 to 20:00) on the same days, and the hours nothing trades, with a marker at now.
+ */
 function WeekBar({ report, now }: { report: SessionReport; now: number }) {
   const s = Date.parse(report.week.weekStart), e = Date.parse(report.week.weekEnd), span = e - s;
+  const H = 3_600_000;
   const at = (t: number) => `${((t - s) / span) * 100}%`;
-  const openMs = report.week.windows.reduce((sum, w) => sum + (Date.parse(w.end) - Date.parse(w.start)), 0);
-  const openH = openMs / 3_600_000, totalH = span / 3_600_000;
-  const days = Array.from({ length: 7 }, (_, i) => new Date(s + i * 86_400_000 + 12 * 3_600_000).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/New_York" }));
+  const wd = (a: number, b: number) => `${((b - a) / span) * 100}%`;
+  const sessions = report.week.windows.map((w) => ({ open: Date.parse(w.start), close: Date.parse(w.end) }));
+  const regularH = sessions.reduce((n, w) => n + (w.close - w.open), 0) / H;
+  const extendedH = sessions.length * 9.5;
+  const totalH = span / H;
+  const closedH = totalH - regularH - extendedH;
+  const lastClose = sessions.length ? sessions[sessions.length - 1]!.close + 4 * H : null;
+  const weekendH = lastClose ? (e - lastClose) / H + 4 : null; // through 4:00 Monday
+  const days = Array.from({ length: 7 }, (_, i) => new Date(s + i * 86_400_000 + 12 * H).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/New_York" }));
   return (
     <div className="mt-6 text-foreground">
       <div className="relative h-12 overflow-hidden rounded-xl bg-night/15">
-        {report.week.windows.map((w) => (
-          <motion.div key={w.start} initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.5 }} className="absolute inset-y-0 origin-bottom bg-move" style={{ left: at(Date.parse(w.start)), width: `${((Date.parse(w.end) - Date.parse(w.start)) / span) * 100}%` }} />
+        {sessions.map((w) => (
+          <motion.div key={w.open} initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.5 }} className="absolute inset-0 origin-bottom">
+            <div className="absolute inset-y-0 bg-move/35" style={{ left: at(w.open - 5.5 * H), width: wd(w.open - 5.5 * H, w.close + 4 * H) }} />
+            <div className="absolute inset-y-0 bg-move" style={{ left: at(w.open), width: wd(w.open, w.close) }} />
+          </motion.div>
         ))}
         {now > s && now < e && <div className="absolute inset-y-0 w-0.5 bg-foreground" style={{ left: at(now) }} />}
       </div>
       <div className="mt-2 grid grid-cols-7 text-center text-xs text-muted-foreground">{days.map((d) => <span key={d}>{d}</span>)}</div>
-      <div className="mt-5 flex flex-wrap gap-x-10 gap-y-2 text-[15px]">
-        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move align-middle" /><b>{openH.toFixed(1)} hours</b> the exchange is open</span>
-        <span><span className="mr-2 inline-block size-3 rounded-sm bg-night/40 align-middle" /><b>{(totalH - openH).toFixed(1)} hours</b> it's closed ({Math.round((1 - openH / totalH) * 100)}%)</span>
+      <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-[15px]">
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move align-middle" /><b>{regularH.toFixed(1)} h</b> regular session</span>
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move/35 align-middle" /><b>{extendedH.toFixed(1)} h</b> pre-market and after-hours</span>
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-night/40 align-middle" /><b>{closedH.toFixed(1)} h</b> nothing trades</span>
       </div>
+      {weekendH != null && <p className="mt-3 text-[15px]">The longest stretch: Friday 8 PM to Monday 4 AM, <b>{Math.round(weekendH)} hours</b> with no price at all.</p>}
     </div>
   );
 }
@@ -105,6 +120,7 @@ function Status({ ok, label, value }: { ok: boolean | null; label: string; value
 
 const FAQ = [
   ["What is a stock token?", "A token on Hedera that tracks one share-equivalent of a US stock. On testnet these are test tokens (mAAPL, mNVDA and so on), priced from the real market."],
+  ["What about pre-market, after-hours and overnight trading?", "They cover more of the weekday, and some brokers and venues are extending weekday hours further. Weekends and holidays stay closed, and none of that trading happens on Hedera, which is where these tokens live."],
   ["Why is the price different from the last close?", "When the exchange is closed, nobody knows where the stock will open. The desk keeps quoting around the last real price and widens its buy and sell prices to cover how far the stock typically moves in that time."],
   ["Can I lose money?", "Yes. If you buy after hours and the stock opens lower, or not high enough to cover the spread, you lose. The order card shows your break-even and the odds before you confirm."],
   ["Who holds my money?", "You do, until you trade. Your wallet approves exactly the order amount; the desk then moves both sides in one Hedera transaction, or nothing moves."],
@@ -118,6 +134,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   const ledger = useLive(api.ledger, 60_000).data;
   const x402 = useLive(api.x402, 60_000).data;
   const analyst = useLive(api.analyst, 120_000).data;
+  const real = useLive(api.hederaStocks, 600_000).data;
   // A live example: the biggest mover the desk can fill, quoted for $100.
   const sym = useMemo(() => {
     const fill = reports.filter((r) => (dealer?.symbols.find((s) => s.symbol === r.symbol)?.maxBuyUsd ?? 1000) >= 100);
@@ -137,14 +154,29 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   return (
     <article style={moveStyle(true)} className="mx-auto max-w-3xl">
       <h1 className="text-[40px] leading-tight font-extrabold tracking-tight sm:text-[52px]">How ClosedBell works</h1>
-      <p className="mt-3 text-lg text-muted-foreground">Seven short parts. Every number on this page is live.</p>
+      <p className="mt-3 text-lg text-muted-foreground">Eight short parts. Every number on this page is live, including the ones read from Hedera mainnet.</p>
 
-      <Part n={1} title="The stock market is closed most of the week">
-        <p>US exchanges trade 9:30 AM to 4 PM New York time, Monday to Friday. Stock tokens on Hedera can move any time, but the real price stops when the exchange does. <b>ClosedBell is a dealer that keeps offering a firm price in those hours.</b></p>
+      <Part n={1} title="Stocks stop trading every night and all weekend">
+        <p>US stocks trade 9:30 AM to 4 PM New York time, with thinner pre-market and after-hours sessions around it, Monday to Friday. Some brokers are stretching weekday hours further. But <b>from Friday evening to Monday morning, and on holidays, nothing trades anywhere</b>, and none of it trades on Hedera.</p>
         {report && <WeekBar report={report} now={now} />}
       </Part>
 
-      <Part n={2} title="How the desk prices a stock when it's closed">
+      <Part n={2} title="Why stock tokens on Hedera have almost no liquidity">
+        {real ? (
+          <>
+            <p>Robinhood stock tokens already exist on Hedera mainnet: <b>{real.tokens.map((t) => `${t.supply} ${t.symbol}`).join(", ")}</b>, worth about <b>${Math.round(real.tokens.reduce((n, t) => n + (t.valueUsd ?? 0), 0) / 1000)}k</b>. The only pool that trades any of them, {real.pool.venue} {real.pool.pair}, holds <b>{real.pool.liquidityUsd != null ? money(real.pool.liquidityUsd) : "almost nothing"}</b>{real.pool.offFairPct != null && <>, and prices NVDA <b>{Math.abs(real.pool.offFairPct).toFixed(1)}% {real.pool.offFairPct < 0 ? "below" : "above"}</b> the real stock</>}.</p>
+            <dl className="mt-6 grid gap-6 sm:grid-cols-3 text-foreground">
+              <div><dt className="text-sm text-muted-foreground">Stock tokens on Hedera</dt><dd className="mt-1 text-3xl font-extrabold tabular-nums">${Math.round(real.tokens.reduce((n, t) => n + (t.valueUsd ?? 0), 0) / 1000)}k</dd></div>
+              <div><dt className="text-sm text-muted-foreground">In the only pool</dt><dd className="mt-1 text-3xl font-extrabold tabular-nums">{real.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
+              <div><dt className="text-sm text-muted-foreground">Pool price vs real NVDA</dt><dd className="mt-1 text-3xl font-extrabold text-down tabular-nums">{real.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
+            </dl>
+          </>
+        ) : <p>Robinhood stock tokens already exist on Hedera mainnet, but the only pool that trades any of them holds almost nothing.</p>}
+        <p className="mt-6">The reason: a pool can't follow a stock that isn't trading. Every time the stock reopens at a new price, the first trader takes the difference from whoever provided the liquidity, so nobody provides it. ClosedBell prices those closed hours, so the side providing liquidity earns the spread instead of losing it.</p>
+        {real && <p className="mt-3 text-sm">Read live from Hedera mainnet, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>pool {real.pool.id}</ExtLink>.</p>}
+      </Part>
+
+      <Part n={3} title="How the desk prices a stock when it's closed">
         <p>It starts from the <b>last real price</b> and quotes a price to buy and a price to sell around it. The longer the market has been shut, the further those two prices spread apart, because the stock could open somewhere else.</p>
         {q?.ok && <SpreadPicture q={q} />}
         {q?.ok && c && (
@@ -157,7 +189,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
         )}
       </Part>
 
-      <Part n={3} title="You see the outcome before you buy">
+      <Part n={4} title="You see the outcome before you buy">
         {outcome ? (
           <>
             <p>Buy $100 of m{sym} right now and you break even if it opens above <b>${outcome.breakEven.toFixed(2)}</b>, {outcome.moveNeeded >= 0 ? "up" : "down"} {Math.abs(outcome.moveNeeded * 100).toFixed(1)}%. {outcome.chance != null && <>Judging by its typical move, that happens about <b>{Math.round(outcome.chance * 100)}% of the time</b>.</>} If it opens unchanged, you'd get back <b>{money(100 + outcome.pnlAt(outcome.F))}</b>.</p>
@@ -172,17 +204,17 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
         ) : <p>The order card shows your break-even and the odds of reaching it for your exact order, before you confirm.</p>}
       </Part>
 
-      <Part n={4} title="One transaction, and you approve the exact amount">
+      <Part n={5} title="One transaction, and you approve the exact amount">
         <p>Connect any browser wallet. When you buy, your wallet asks you to <b>approve exactly the order amount</b>, nothing more. The desk then moves your cbUSD and its stock token in <b>one Hedera transaction</b>: both sides happen, or neither does. Every trade has a HashScan link.</p>
         {q?.ok && <SettlePicture q={q} symbol={sym} />}
       </Part>
 
-      <Part n={5} title="Who's on the other side: the vault">
+      <Part n={6} title="Who's on the other side: the vault">
         <p>Every trade is against the ClosedBell vault. It keeps the spread, and anyone can deposit cbUSD for a share of it. {earn && <>So far it earns <b>{earn.fees.apr != null ? `${(earn.fees.apr * 100).toFixed(1)}% a year` : "—"}</b> from fees.</>} {pnl && <>It also holds stock between trades, which moved it <Pnl value={pnl.inventoryPnlUsd} className="font-semibold" /> since launch.</>}</p>
         <a className="mt-5 inline-flex h-11 items-center rounded-full border px-6 font-bold text-foreground no-underline hover:bg-accent" {...linkProps("/vault")}>See the vault</a>
       </Part>
 
-      <Part n={6} title="The agent that runs the desk">
+      <Part n={7} title="The agent that runs the desk">
         <p>The desk is an autonomous agent. Every 30 seconds it values its holdings, widens or pauses its prices, and enforces a daily loss limit. While the exchange is open it restocks through the issuer. Every decision goes to Hedera Consensus Service, and it publishes its earnings and costs every hour. It also sells a risk signal to other agents and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
@@ -195,7 +227,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
         {net?.hcsTopic && <p className="mt-4 text-[15px]">Decision log: <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>topic {net.hcsTopic}</ExtLink></p>}
       </Part>
 
-      <Part n={7} title="The risks, plainly">
+      <Part n={8} title="The risks, plainly">
         <ul className="list-disc space-y-2 pl-5">
           <li>After-hours prices are wide on purpose. Buying and selling back soon usually costs you the spread.</li>
           <li>A stock can open far from its last price, in either direction. Your break-even and odds are estimates, not promises.</li>
