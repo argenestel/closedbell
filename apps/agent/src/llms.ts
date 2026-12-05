@@ -26,6 +26,13 @@ Test dollars: POST /api/faucet {"account":"0.0.x"} (1,000 cbUSD per day).
 - GET /api/pnl         P&L split into spread earned, inventory, costs; recent fills
 - GET /api/risk/events risk-loop decisions (also on the HCS topic)
 
+## Paid signal (x402)
+GET /api/x402/signal/{symbol} answers 402 with x402 v2 payment requirements: scheme "exact",
+network "hedera:testnet", asset "0.0.0" (HBAR), 5,000,000 tinybars (0.05 HBAR), settled by the
+Blocky402 facilitator (it pays the network fee). Pay with any x402 client (@x402/fetch +
+@x402/hedera) and get the desk's live bid/ask, fair value, price staleness and AI event risk.
+Listed in the facilitator's discovery directory. Earnings and spend: GET /api/x402.
+
 ## MCP
 An MCP server (stdio) wraps these tools: run \`pnpm --filter @closedbell/agent mcp\` with CLOSEDBELL_URL set.
 

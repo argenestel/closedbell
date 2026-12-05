@@ -142,3 +142,20 @@ test("mirror fee refresh counts only vault-paid transactions and advances the cu
   assert.equal(l.summary().costsUsd, 0.0001); // re-reading the same page is idempotent
   assert.match(calls.at(-1)!, /timestamp=gt:1796137302\.000000001/);
 });
+
+test("x402 service revenue adds to net P&L once per settlement and never moves the book", () => {
+  const { l } = ledger();
+  {
+    l.snapshot(1000);
+    const r = { id: "0.0.7162784@1796351144.283389147", kind: "x402" as const, usd: 0.0025, amount: "5000000", asset: "0.0.0", payer: "0.0.42", resource: "/api/x402/signal/AAPL" };
+    assert.ok(l.recordRevenue(r));
+    assert.equal(l.recordRevenue({ ...r, id: "0.0.7162784-1796351144-283389147" }), null, "same tx in the other id form is a duplicate");
+    l.recordCost("x402:0.0.7162784@1796351103.272563842", "data", 0.0005);
+    const s = l.summary();
+    assert.equal(s.serviceRevenueUsd, 0.0025);
+    assert.equal(s.costsByKind.data, 0.0005);
+    assert.equal(s.netPnlUsd, 0.002);
+    assert.equal(s.revenue.length, 1);
+    assert.equal(l.snapshot(1000).inventoryPnlUsd, 0, "off-book revenue is not inventory");
+  }
+});

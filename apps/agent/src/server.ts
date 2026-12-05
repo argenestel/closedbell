@@ -31,6 +31,10 @@ import { LLMS_TXT } from "./llms.js";
 import { balancesOf } from "./chain/balances.js";
 import { drip } from "./faucet.js";
 import { z } from "zod";
+import { signalPaywall, recentSales } from "./x402/sell.js";
+import { recentSpends, spentToday } from "./x402/spend.js";
+import { hbarUsd, lastHbarPrice } from "./x402/hbar.js";
+import { x402Settings, X402_NETWORK } from "./x402/config.js";
 
 const app = new Hono();
 app.use("/api/*", cors());
@@ -252,6 +256,45 @@ app.post("/api/analyst/run", async (c) => {
   return c.json({ run, summary: analystSummary() }, run.ok ? 200 : 502);
 });
 
+// ---- x402: the desk's paid signal, and what it has earned and spent over x402 ----
+const paywall = signalPaywall();
+if (paywall) app.use("/api/x402/signal/*", paywall);
+
+app.get("/api/x402/signal/:symbol", async (c) => {
+  const s = c.req.param("symbol").toUpperCase() as Symbol;
+  if (!SYMBOLS.includes(s)) return c.json({ error: "unknown symbol" }, 404);
+  const [desk, session] = await Promise.all([deskStatus(), sessionReport(s)]);
+  const row = desk.symbols.find((r) => r.symbol === s);
+  const view = analystSummary().views.find((v) => v.symbol === s);
+  return c.json({
+    symbol: s,
+    at: new Date().toISOString(),
+    session: { cashOpen: session.cashOpen, nextChange: session.nextCashChange },
+    reference: { price: session.reference.price, ageSec: session.reference.ageSec, source: session.reference.source },
+    desk: row ? { bid: row.bid, ask: row.ask, fairValue: row.fairValue, halfSpreadBps: row.halfSpreadBps, mode: row.riskMode, inventoryTokens: row.inventoryTokens } : null,
+    analyst: view?.live ? { risk: view.risk, extraBps: view.extraBps, pause: view.pause, reason: view.reason } : null,
+  });
+});
+
+app.get("/api/x402", async (c) => {
+  const { signalTinybars, facilitatorUrl, hbarOracleUrl, maxDailyTinybars, maxPerPaymentTinybars } = x402Settings();
+  return c.json({
+    enabled: Boolean(paywall),
+    network: X402_NETWORK,
+    facilitator: facilitatorUrl || null,
+    signal: { path: "/api/x402/signal/{symbol}", priceTinybars: signalTinybars.toString(), asset: "HBAR" },
+    hbarUsd: lastHbarPrice() ?? (await hbarUsd().catch(() => null)),
+    sales: recentSales(),
+    spending: {
+      oracle: hbarOracleUrl === "off" ? null : hbarOracleUrl,
+      spentTodayTinybars: spentToday().toString(),
+      maxDailyTinybars: maxDailyTinybars.toString(),
+      maxPerPaymentTinybars: maxPerPaymentTinybars.toString(),
+      recent: recentSpends(),
+    },
+  });
+});
+
 /** Agent discovery: a plain-text description of the desk for LLM agents. */
 app.get("/llms.txt", (c) => c.text(LLMS_TXT));
 
@@ -268,6 +311,10 @@ serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   if (networkConfig()?.network === "testnet" && process.env.RISK_LOOP !== "0") {
     startRiskLoop({ intervalMs: 30_000 });
     console.log("risk loop started (30s)");
+    // Buy the market HBAR-USD price over x402 (cached; refreshed every X402_ORACLE_REFRESH_MIN).
+    const refresh = () => void hbarUsd().then((p) => p && console.log(`HBAR-USD ${p.usd} (${p.source})`)).catch(() => {});
+    refresh();
+    setInterval(refresh, x402Settings().oracleRefreshMin * 60_000).unref();
   }
   if (env.LLM_API_KEY && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();

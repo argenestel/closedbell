@@ -8,6 +8,7 @@
  *   book costs — costs paid out of the book in cbUSD (issuer window fees)
  *   inventory  — Δbook − spread − flows + book costs: the residual from marking inventory to market
  * Off-book costs (Hedera fees paid in HBAR, data/inference spend) only reduce net P&L.
+ * Service revenue (x402 payments for desk signals, paid in HBAR outside the book) only adds to it.
  *
  * Every mutation is a synchronous read-modify-write of the file, so concurrent processes see
  * each other's records; the risk tick is additionally serialized by an exclusive lock file.
@@ -35,6 +36,10 @@ export interface FillRecord {
   at: string;
 }
 
+export type RevenueKind = "x402";
+/** Off-book income: what other agents paid for the desk's services, valued in USD when received. */
+export interface RevenueRecord { id: string; kind: RevenueKind; usd: number; amount: string; asset: string; payer: string; resource: string; at: string }
+
 export interface FlowRecord { txId: string; kind: "deposit" | "withdraw"; usd: number; at: string }
 export interface CostRecord { id: string; kind: CostKind; usd: number; at: string; source: "mirror" | "recorded" }
 
@@ -53,13 +58,14 @@ export interface RiskCheckpoint { stateKey?: string; pendingTx?: string }
 interface LedgerState {
   version: 1;
   since: string;
-  totals: { spreadUsd: number; inventoryPnlUsd: number; costsUsd: number; flowsUsd: number };
+  totals: { spreadUsd: number; inventoryPnlUsd: number; costsUsd: number; flowsUsd: number; serviceUsd?: number };
   pending: { spreadUsd: number; flowsUsd: number; bookCostsUsd: number };
   lastBookValueUsd: number | null;
   day: { date: string; startNetUsd: number };
   fills: FillRecord[];
   flows: FlowRecord[];
   costs: CostRecord[];
+  revenue?: RevenueRecord[];
   snapshots: PnlSnapshot[];
   costCursor: string; // mirror consensus timestamp already accounted for
   risk: Record<string, RiskCheckpoint>;
@@ -74,6 +80,10 @@ export interface PnlSummary {
   netPnlUsd: number;
   dailyPnlUsd: number;
   flowsUsd: number;
+  serviceRevenueUsd: number;
+  costsByKind: Record<CostKind, number>;
+  revenue: RevenueRecord[];
+  costs: CostRecord[];
   fills: FillRecord[];
   snapshots: PnlSnapshot[];
 }
@@ -82,6 +92,7 @@ export const DAILY_LOSS_SHARE = 0.02;
 const KEEP_FILLS = 200;
 const KEEP_FLOWS = 200;
 const KEEP_COSTS = 500;
+const KEEP_REVENUE = 500;
 const KEEP_SNAPSHOTS = 200;
 const LOCK_STALE_MS = 5 * 60_000;
 
@@ -150,7 +161,7 @@ export class PnlLedger {
   }
 
   private static storedNet(s: LedgerState) {
-    return s.totals.spreadUsd + s.totals.inventoryPnlUsd - s.totals.costsUsd;
+    return s.totals.spreadUsd + s.totals.inventoryPnlUsd + (s.totals.serviceUsd ?? 0) - s.totals.costsUsd;
   }
 
   /** Inventory P&L accrued since the last snapshot, if the book were marked at `bookValueUsd` now. */
@@ -200,6 +211,21 @@ export class PnlLedger {
     });
   }
 
+  /** Records service revenue once per settlement transaction. */
+  recordRevenue(r: Omit<RevenueRecord, "at"> & { at?: string }): RevenueRecord | null {
+    const usd = finite(r.usd, "revenue");
+    if (usd < 0) throw new Error("invalid revenue");
+    const id = canonicalTxId(r.id) ?? r.id;
+    return this.mutate(s => {
+      s.revenue ??= [];
+      if (s.revenue.some(x => x.id === id && x.kind === r.kind)) return null;
+      const rec: RevenueRecord = { ...r, id, usd: r6(usd), at: r.at ?? this.clock().toISOString() };
+      s.totals.serviceUsd = (s.totals.serviceUsd ?? 0) + usd;
+      pushCapped(s.revenue, rec, KEEP_REVENUE);
+      return rec;
+    });
+  }
+
   /** Records a cost once per (kind, id). A mirror-node figure replaces an earlier estimate. */
   recordCost(id: string, kind: CostKind, usd: number, source: CostRecord["source"] = "recorded") {
     if (!(usd >= 0) || !Number.isFinite(usd)) throw new Error("invalid cost");
@@ -221,7 +247,7 @@ export class PnlLedger {
   /** Reads Hedera fees paid by `account` from the mirror node since the last cursor. */
   async refreshCosts(account: string, fetcher: Fetcher = fetch as unknown as Fetcher): Promise<{ added: number; reason?: string }> {
     try {
-      const base = MIRROR.testnet;
+      const base = MIRROR[env.HEDERA_NETWORK];
       const rateRes = await fetcher(`${base}/api/v1/network/exchangerate`);
       if (!rateRes.ok) return { added: 0, reason: `exchange rate unavailable (mirror ${rateRes.status})` };
       const rate = (await rateRes.json()) as { current_rate: { cent_equivalent: number; hbar_equivalent: number } };
@@ -302,6 +328,10 @@ export class PnlLedger {
       netPnlUsd: r6(net),
       dailyPnlUsd: r6(daily),
       flowsUsd: r6(s.totals.flowsUsd),
+      serviceRevenueUsd: r6(s.totals.serviceUsd ?? 0),
+      costsByKind: s.costs.reduce((m, c) => ({ ...m, [c.kind]: r6(m[c.kind] + c.usd) }), { hedera: 0, "issuer-fee": 0, data: 0, inference: 0 } as Record<CostKind, number>),
+      revenue: (s.revenue ?? []).slice(-50).reverse(),
+      costs: s.costs.filter(c => c.kind !== "hedera").slice(-50).reverse(),
       fills: s.fills.slice(-50).reverse(),
       snapshots: s.snapshots.slice(-KEEP_SNAPSHOTS),
     };
@@ -364,6 +394,7 @@ export const dailyRiskLimits = (bookValueUsd: number) => ledger.dailyRiskLimits(
 export const pnlSummary = () => ledger.summary();
 export const snapshotPnl = (bookValueUsd: number) => ledger.snapshot(bookValueUsd);
 export const recordPnlCost = (id: string, kind: CostKind, usd: number) => ledger.recordCost(id, kind, usd);
+export const recordPnlRevenue = (r: Omit<RevenueRecord, "at">) => ledger.recordRevenue(r);
 export const refreshPnlCosts = (account: string) => ledger.refreshCosts(account);
 export const riskCheckpoint = (symbol: string) => ledger.checkpoint(symbol);
 export const updateRiskCheckpoint = (symbol: string, patch: Partial<Record<keyof RiskCheckpoint, string | undefined>>) =>
