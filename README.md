@@ -6,7 +6,7 @@ Stock tokens trade 24/7; stock prices only update ~6.5 hours a weekday. Passive 
 
 ## Live on Hedera testnet
 
-App and API: https://closedbell-ten.vercel.app (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it) (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
+App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it) (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
 | | id |
 |---|---|
 | Vault (dealer book, cbLP treasury) | `0.0.11684059` |
