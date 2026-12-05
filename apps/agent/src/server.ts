@@ -60,9 +60,42 @@ app.get("/api/desk", async (c) => {
   });
 });
 
+/**
+ * Read-only views every visitor polls (8 stocks of prices, the dealer board, vault NAV): serve the last answer
+ * for a few seconds and refresh it in the background, so a page full of visitors costs one upstream fetch.
+ * Quotes and fills never go through this; they price fresh.
+ */
+const views = new Map<string, { at: number; value: unknown; inflight?: Promise<unknown> }>();
+function cachedView<T>(key: string, freshMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = views.get(key);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  const refresh = () => {
+    const entry = views.get(key);
+    if (entry?.inflight) return entry.inflight as Promise<T>;
+    const p = load().then((value) => {
+      views.set(key, { at: Date.now(), value });
+      return value;
+    }).finally(() => {
+      const e = views.get(key);
+      if (e?.inflight === p) delete e.inflight;
+    });
+    views.set(key, { at: entry?.at ?? 0, value: entry?.value, inflight: p });
+    return p;
+  };
+  if (hit && age < freshMs) return Promise.resolve(hit.value as T);
+  if (hit && hit.value !== undefined && age < freshMs * 6) {
+    void refresh().catch(() => {});
+    return Promise.resolve(hit.value as T);
+  }
+  return refresh();
+}
+
 app.get("/api/market", async (c) => {
-  const reports = await Promise.allSettled(SYMBOLS.map((s) => sessionReport(s)));
-  return c.json(reports.map((r, i) => (r.status === "fulfilled" ? r.value : { symbol: SYMBOLS[i], error: String(r.reason) })));
+  const out = await cachedView("market", 10_000, async () => {
+    const reports = await Promise.allSettled(SYMBOLS.map((s) => sessionReport(s)));
+    return reports.map((r, i) => (r.status === "fulfilled" ? r.value : { symbol: SYMBOLS[i], error: String(r.reason) }));
+  });
+  return c.json(out);
 });
 
 app.get("/api/market/:symbol", async (c) => {
@@ -160,7 +193,7 @@ const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 app.get("/api/vault", async (c) => {
   try {
-    return c.json(await vaultSummary());
+    return c.json(await cachedView("vault", 10_000, vaultSummary));
   } catch (e) {
     return c.json({ ok: false, reason: reason(e) }, 502);
   }
@@ -206,7 +239,7 @@ app.get("/api/risk/events", (c) => c.json({ events: riskEvents(), last: lastRisk
 
 app.get("/api/dealer", async (c) => {
   try {
-    return c.json({ ...(await deskStatus()), risk: lastRiskTick()?.symbols ?? null });
+    return c.json({ ...(await cachedView("dealer", 5_000, deskStatus)), risk: lastRiskTick()?.symbols ?? null });
   } catch (err) {
     return c.json({ error: "dealer unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
   }
