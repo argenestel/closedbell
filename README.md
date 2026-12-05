@@ -97,12 +97,13 @@ Web app on Vercel, agent elsewhere: `DESK_URL=https://<agent host> ./deploy/depl
 No sudo on the host (a Raspberry Pi, a home server)? `DEPLOY_HOST=ubuntu@<pi> DEPLOY_KEY=~/.ssh/key ./deploy/deploy-rootless.sh` installs Node and Tailscale in the user's home, runs the desk as a systemd user service that starts at boot, and publishes it over HTTPS with Tailscale Funnel. The first run prints a Tailscale login link; run it again after logging in to turn on Funnel.
 
 ### Docker
-`compose.yaml` runs the desk in one locked-down container (read-only filesystem, no Linux capabilities, non-root, memory cap) on a private Docker network: it publishes no ports on the host or the LAN. A tunnel container reaches it as `http://desk:8787` and publishes it. Secrets stay out of the image: the two `.env` files are mounted read-only and the books live on the `closedbell_desk-data` volume.
+`compose.yaml` runs the desk in one locked-down container (read-only filesystem, no Linux capabilities, non-root, memory cap) on a private Docker network: it publishes no ports on the host or the LAN. Tailscale Funnel reaches it as `http://desk:8787` and serves it at a fixed `https://closedbell.<tailnet>.ts.net`, which the Vercel site forwards `/api` to. Secrets stay out of the image: the two `.env` files are mounted read-only and the books live on the `closedbell_desk-data` volume.
 ```
-docker compose up -d            # desk + Cloudflare quick tunnel (no account needed)
-deploy/docker/publish.sh        # point the Vercel site at the tunnel's current URL (redeploys only if it changed)
+TS_AUTHKEY=tskey-auth-... docker compose up -d   # first run; the login is kept in the tailscale-state volume
+docker compose up -d                             # after that
+./deploy/deploy-vercel.sh                        # the site forwards to https://closedbell.tail1be00b.ts.net by default
 ```
-A quick tunnel's URL changes when its container restarts, so run `publish.sh` after a restart (or on a timer). For a fixed URL, `TS_AUTHKEY=tskey-... docker compose --profile tailscale up -d` adds Tailscale Funnel at `https://closedbell.<tailnet>.ts.net`; then `DESK_URL=... ./deploy/deploy-vercel.sh`. Run one desk per vault: stop any other host first and copy its `apps/agent/data` into the volume.
+No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a random trycloudflare.com URL instead; `deploy/docker/publish.sh` points the site at it. Run one desk per vault: stop any other host first and copy its `apps/agent/data` into the volume.
 
 ## Checks
 ```bash

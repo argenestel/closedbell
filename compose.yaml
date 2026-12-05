@@ -1,9 +1,10 @@
 name: closedbell
 # The desk in one locked-down container on a private Docker network (no ports on this machine or the LAN),
-# published by a tunnel container that reaches it as http://desk:8787.
-#   docker compose up -d                      desk + Cloudflare quick tunnel (no account; random trycloudflare.com URL)
-#   docker compose --profile tailscale up -d  also Tailscale Funnel (set TS_AUTHKEY) for a fixed *.ts.net URL
-#   deploy/docker/publish.sh                  points the Vercel site at the current tunnel URL (redeploys only if it changed)
+# published by Tailscale Funnel, which reaches it as http://desk:8787 at a fixed https://closedbell.<tailnet>.ts.net.
+#   TS_AUTHKEY=tskey-auth-... docker compose up -d   first run (the login is kept in the tailscale-state volume)
+#   docker compose up -d                             every run after
+#   docker compose --profile cloudflare up -d tunnel  fallback with no Tailscale: a random trycloudflare.com URL;
+#                                                     then deploy/docker/publish.sh points the Vercel site at it
 # Run ONE desk per vault: stop any other host (the Pi, a server) before starting this one.
 services:
   desk:
@@ -25,6 +26,7 @@ services:
     restart: unless-stopped
 
   tunnel:
+    profiles: [cloudflare]
     image: cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate --url http://desk:8787
     depends_on: [desk]
@@ -35,7 +37,6 @@ services:
     restart: unless-stopped
 
   tailscale:
-    profiles: [tailscale]
     image: tailscale/tailscale:stable
     hostname: ${TS_HOSTNAME:-closedbell}
     environment:

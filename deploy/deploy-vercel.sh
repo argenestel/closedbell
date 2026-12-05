@@ -2,11 +2,11 @@
 # Publish the web app on Vercel. The desk agent keeps running on its own host (it has a 30-second risk
 # loop, hourly HCS publishing and file-based books, which serverless functions can't hold); Vercel
 # forwards /api, /.well-known and /llms.txt to it, so the site and the API share one origin.
-#   DESK_URL=https://ubuntu.tail1be00b.ts.net ./deploy/deploy-vercel.sh
+#   DESK_URL=https://closedbell.tail1be00b.ts.net ./deploy/deploy-vercel.sh
 # Optional: VERCEL_PROJECT (default closedbell), VERCEL_SCOPE (team slug).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-DESK_URL=${DESK_URL:-https://ubuntu.tail1be00b.ts.net}
+DESK_URL=${DESK_URL:-https://closedbell.tail1be00b.ts.net}
 DESK_URL=${DESK_URL%/}
 PROJECT=${VERCEL_PROJECT:-closedbell}
 OUT="$ROOT/.vercel-deploy"
