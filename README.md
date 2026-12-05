@@ -6,7 +6,7 @@ Stock tokens trade 24/7; stock prices only update ~6.5 hours a weekday. Passive 
 
 ## Live on Hedera testnet
 
-App and API: https://129-225-107-145.sslip.io (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
+App and API: https://ubuntu.tail1be00b.ts.net (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
 | | id |
 |---|---|
 | Vault (dealer book, cbLP treasury) | `0.0.11684059` |
@@ -70,7 +70,7 @@ pnpm --filter @closedbell/agent setup:identity  # ledger + profile topics, publi
 pnpm --filter @closedbell/agent start          # API + risk loop on :8787
 pnpm dev:web                                    # app on :5173
 ```
-Analyst: set `LLM_API_KEY` (and optionally `LLM_BASE_URL`, `LLM_MODEL`) in `apps/agent/.env`. Without it the desk runs on the quote model alone.
+Analyst: any OpenAI-compatible endpoint. Set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` in `apps/agent/.env`, and optionally a fallback used only when the primary call fails (`LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_API_KEY`, `LLM_FALLBACK_MODEL`). Each call's tokens are booked as inference cost at `LLM_USD_PER_MTOK_IN` / `LLM_USD_PER_MTOK_OUT` (DeepSeek V4.1 Flash list price by default, also when a prepaid plan covers it). Without a key the desk runs on the quote model alone.
 Optional: `VITE_WALLETCONNECT_PROJECT_ID` in `apps/web/.env` enables HashPack. Without it, a testnet deployment trades from its test taker account (shown in the top bar); on mainnet a wallet is required.
 x402: `X402_FACILITATOR_URL`, `X402_SIGNAL_TINYBARS`, `X402_HBAR_ORACLE_URL` (`off` to disable), `X402_MAX_PER_PAYMENT_TINYBARS`, `X402_MAX_DAILY_TINYBARS`. Defaults are the testnet values above.
 

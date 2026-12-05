@@ -29,6 +29,16 @@ const Env = z.object({
   LLM_BASE_URL: z.string().default("https://openrouter.ai/api/v1"),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().default("deepseek/deepseek-v4.1-flash"),
+  // What one million tokens cost on the primary provider, so inference shows up in the books. Defaults are
+  // DeepSeek V4.1 Flash list prices; a prepaid plan is still booked at list price so costs aren't hidden.
+  LLM_USD_PER_MTOK_IN: z.coerce.number().default(0.15),
+  LLM_USD_PER_MTOK_OUT: z.coerce.number().default(0.6),
+  // Optional second provider, used only when the primary call fails (e.g. a free model).
+  LLM_FALLBACK_BASE_URL: z.string().optional(),
+  LLM_FALLBACK_API_KEY: z.string().optional(),
+  LLM_FALLBACK_MODEL: z.string().optional(),
+  LLM_FALLBACK_USD_PER_MTOK_IN: z.coerce.number().default(0),
+  LLM_FALLBACK_USD_PER_MTOK_OUT: z.coerce.number().default(0),
   ANALYST_INTERVAL_MIN: z.coerce.number().default(30),
   WEB_DIST: z.string().optional(),
   ADMIN_TOKEN: z.string().optional(),

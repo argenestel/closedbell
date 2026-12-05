@@ -54,7 +54,7 @@ app.get("/api/desk", async (c) => {
     balanceHbar: await deskBalanceHbar(),
     hcsTopicId: env.HCS_TOPIC_ID ?? null,
     hashscan: accountId ? HASHSCAN(`account/${accountId}`) : null,
-    analyst: env.LLM_API_KEY ? env.LLM_MODEL : "off",
+    analyst: env.LLM_API_KEY ? env.LLM_MODEL : env.LLM_FALLBACK_API_KEY ? env.LLM_FALLBACK_MODEL ?? "off" : "off",
     referenceSource: referenceStatus().pythConfigured && referenceStatus().pythEquityEntitled ? "pyth" : "yahoo-unofficial",
     pyth: referenceStatus(),
   });
@@ -359,7 +359,7 @@ serve({ fetch: app.fetch, port: env.PORT }, (info) => {
     const account = deskAccountId();
     if (account && networkConfig()?.ledgerTopic) startLedgerLoop(account);
   }
-  if (env.LLM_API_KEY && process.env.ANALYST_LOOP !== "0") {
+  if ((env.LLM_API_KEY || env.LLM_FALLBACK_API_KEY) && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();
     console.log(`AI analyst started (${env.LLM_MODEL}, every ${env.ANALYST_INTERVAL_MIN} min)`);
   }

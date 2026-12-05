@@ -74,6 +74,9 @@ if ! $T status >/dev/null 2>&1; then
   timeout 20 $T up --timeout=15s 2>&1 | grep -o "https://login.tailscale.com/[^ ]*" | head -1 || true
   exit 0
 fi
-$T funnel --bg 8787 2>&1 | tail -3
+# Port 443 only; other services on this machine may own other Funnel ports. Retry if one is
+# changing the serve config at the same moment (etag mismatch).
+for i in 1 2 3; do $T funnel --bg --https=443 http://127.0.0.1:8787 >/dev/null 2>&1 && break; sleep 3; done
+$T funnel status | grep -q "127.0.0.1:8787" || { echo "Funnel not set; run: tailscale funnel --bg --https=443 http://127.0.0.1:8787"; exit 1; }
 echo "public: https://$($T status --json | grep -o '"DNSName": *"[^"]*' | head -1 | grep -o '[^"]*$' | sed 's/\.$//')"
 START

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyGuardrails, MAX_EXTRA_BPS, parseRss } from "./analyst.js";
+import { applyGuardrails, llmCostUsd, MAX_EXTRA_BPS, parseRss } from "./analyst.js";
 
 const now = new Date("2026-12-02T20:00:00Z");
 
@@ -56,4 +56,10 @@ test("parses Google News RSS newest first", () => {
   assert.equal(h[0].source, "Reuters");
   assert.equal(h[0].ageHours, 2);
   assert.equal(h[1].title, "Old & news - CNBC");
+});
+
+test("inference is booked at the provider's per-million-token price", () => {
+  assert.equal(llmCostUsd({ prompt_tokens: 2_000_000, completion_tokens: 500_000 }, { inPerM: 0.15, outPerM: 0.6 }), 0.6);
+  assert.equal(llmCostUsd(undefined, { inPerM: 0.15, outPerM: 0.6 }), 0);
+  assert.equal(llmCostUsd({ prompt_tokens: 1000, completion_tokens: 1000 }, { inPerM: 0, outPerM: 0 }), 0);
 });

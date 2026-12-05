@@ -184,30 +184,63 @@ Be conservative: most symbols on most days are "none". Old or generic headlines 
 reason: one short sentence a trader can verify, citing the specific headline or date. No speculation beyond the inputs.
 Respond with JSON only: {"symbols":[{"symbol":"NVDA","risk":"none","extraBps":0,"pause":false,"reason":"..."}]} covering every symbol given.`;
 
-async function callModel(user: string): Promise<{ json: unknown; usage?: { prompt_tokens?: number; completion_tokens?: number } }> {
-  if (!env.LLM_API_KEY) throw new Error("LLM_API_KEY is not set");
-  const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${env.LLM_API_KEY}` };
-  if (env.LLM_BASE_URL.includes("opencode.ai")) headers["x-opencode-session"] = `closedbell-analyst-${randomUUID()}`;
-  if (env.LLM_BASE_URL.includes("openrouter.ai")) headers["x-title"] = "ClosedBell";
-  const res = await fetch(`${env.LLM_BASE_URL.replace(/\/$/, "")}/chat/completions`, {
+type Usage = { prompt_tokens?: number; completion_tokens?: number };
+type Provider = { baseUrl: string; apiKey: string; model: string; inPerM: number; outPerM: number };
+
+/** Primary provider first, then the fallback if one is configured. */
+function providers(): Provider[] {
+  const list: Provider[] = [];
+  if (env.LLM_API_KEY) list.push({ baseUrl: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, model: env.LLM_MODEL, inPerM: env.LLM_USD_PER_MTOK_IN, outPerM: env.LLM_USD_PER_MTOK_OUT });
+  if (env.LLM_FALLBACK_API_KEY && env.LLM_FALLBACK_BASE_URL && env.LLM_FALLBACK_MODEL) {
+    list.push({ baseUrl: env.LLM_FALLBACK_BASE_URL, apiKey: env.LLM_FALLBACK_API_KEY, model: env.LLM_FALLBACK_MODEL, inPerM: env.LLM_FALLBACK_USD_PER_MTOK_IN, outPerM: env.LLM_FALLBACK_USD_PER_MTOK_OUT });
+  }
+  return list;
+}
+
+export const llmCostUsd = (usage: Usage | undefined, p: Pick<Provider, "inPerM" | "outPerM">) =>
+  ((usage?.prompt_tokens ?? 0) * p.inPerM + (usage?.completion_tokens ?? 0) * p.outPerM) / 1e6;
+
+async function callProvider(p: Provider, user: string): Promise<{ json: unknown; usage?: Usage }> {
+  const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` };
+  if (p.baseUrl.includes("opencode.ai")) headers["x-opencode-session"] = `closedbell-analyst-${randomUUID()}`;
+  if (p.baseUrl.includes("openrouter.ai")) headers["x-title"] = "ClosedBell";
+  const res = await fetch(`${p.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers,
     signal: AbortSignal.timeout(90_000),
     body: JSON.stringify({
-      model: env.LLM_MODEL,
+      model: p.model,
       temperature: 0.1,
       max_tokens: 2000,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }],
     }),
   });
-  const body = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number }; error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; usage?: Usage; error?: { message?: string } };
   if (!res.ok || body.error) throw new Error(`LLM ${res.status}: ${body.error?.message ?? "request failed"}`.slice(0, 200));
   const text = body.choices?.[0]?.message?.content ?? "";
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("LLM returned no JSON");
   return { json: JSON.parse(text.slice(start, end + 1)), usage: body.usage };
+}
+
+/** Calls the primary provider, falling back to the second; books the call's token cost as inference. */
+async function callModel(user: string): Promise<{ json: unknown; model: string }> {
+  const list = providers();
+  if (!list.length) throw new Error("LLM_API_KEY is not set");
+  let lastErr: unknown;
+  for (const p of list) {
+    try {
+      const { json, usage } = await callProvider(p, user);
+      const usd = llmCostUsd(usage, p);
+      if (usd > 0) recordPnlCost(`llm:${randomUUID()}`, "inference", usd);
+      return { json, model: p.model };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
 
 /* ---------------- run ---------------- */
@@ -255,8 +288,9 @@ async function analyse(now: Date): Promise<AnalystRun> {
   try {
     const { user, inputs } = await buildPrompt(now);
     run.inputs = inputs;
-    const { json } = await callModel(user);
-    const views = applyGuardrails(json, model, now);
+    const { json, model: used } = await callModel(user);
+    run.model = used;
+    const views = applyGuardrails(json, used, now);
     const hcs: string[] = [];
     for (const v of views) {
       const prev = state.views[v.symbol];
@@ -299,9 +333,9 @@ export function analystPause(symbol: Symbol, now = new Date()): string | null {
 
 export function analystSummary(now = new Date()) {
   return {
-    configured: Boolean(env.LLM_API_KEY),
-    model: env.LLM_MODEL,
-    provider: new URL(env.LLM_BASE_URL).hostname,
+    configured: providers().length > 0,
+    model: providers()[0]?.model ?? env.LLM_MODEL,
+    provider: new URL(providers()[0]?.baseUrl ?? env.LLM_BASE_URL).hostname,
     intervalMin: env.ANALYST_INTERVAL_MIN,
     views: SYMBOLS.map((s) => {
       const v = state.views[s];
@@ -314,7 +348,7 @@ export function analystSummary(now = new Date()) {
 
 let stopLoop: (() => void) | undefined;
 export function startAnalystLoop(): () => void {
-  if (stopLoop || !env.LLM_API_KEY) return stopLoop ?? (() => {});
+  if (stopLoop || !providers().length) return stopLoop ?? (() => {});
   let stopped = false;
   let timer: NodeJS.Timeout;
   const run = async () => {
