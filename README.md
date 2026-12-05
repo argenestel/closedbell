@@ -5,6 +5,8 @@ An AI dealer that keeps tokenized-stock markets on Hedera open and honest around
 Stock tokens trade 24/7; stock prices only update ~6.5 hours a weekday. Passive liquidity in a stock token loses money every time the market closes (the price goes stale and whoever learns the next open trades against it), which is why native Hedera liquidity for Robinhood stock tokens is close to zero (see `docs/strategy.md`). ClosedBell quotes firm two-sided prices, widens with staleness, pauses before the open, rebalances after, and settles every trade atomically on Hedera — so liquidity providers earn the spread instead of donating it.
 
 ## Live on Hedera testnet
+
+App and API: https://129-225-107-145.sslip.io (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
 | | id |
 |---|---|
 | Vault (dealer book, cbLP treasury) | `0.0.11684059` |
@@ -73,7 +75,7 @@ Optional: `VITE_WALLETCONNECT_PROJECT_ID` in `apps/web/.env` enables HashPack. W
 x402: `X402_FACILITATOR_URL`, `X402_SIGNAL_TINYBARS`, `X402_HBAR_ORACLE_URL` (`off` to disable), `X402_MAX_PER_PAYMENT_TINYBARS`, `X402_MAX_DAILY_TINYBARS`. Defaults are the testnet values above.
 
 ## Deploy
-`DEPLOY_HOST=user@host DEPLOY_KEY=~/.ssh/key ./deploy/deploy.sh` builds the web app, syncs to `/opt/closedbell`, and runs it under systemd (`deploy/closedbell.service`); the agent serves the web app and API on one port, with Caddy (`deploy/Caddyfile`) for HTTPS. Run exactly one desk process per vault.
+`DEPLOY_HOST=user@host DEPLOY_KEY=~/.ssh/key ./deploy/deploy.sh` builds the web app, syncs to `/opt/closedbell`, and runs it under systemd (`deploy/closedbell.service`); the agent serves the web app and API on one port, with Caddy (`deploy/Caddyfile`) for HTTPS. The first run also installs Node 22 and Caddy from their official releases and sets the SELinux label Node needs under systemd. Run exactly one desk process per vault.
 
 ## Checks
 ```bash

@@ -7,7 +7,7 @@ Wants=network-online.target
 User=opc
 WorkingDirectory=/opt/closedbell/apps/agent
 Environment=NODE_ENV=production
-Environment=NODE_OPTIONS=--max-old-space-size=384
+Environment=NODE_OPTIONS=--max-old-space-size=700
 Environment=WEB_DIST=/opt/closedbell/apps/web/dist
 ExecStart=/usr/bin/node --import tsx src/server.ts
 Restart=always
