@@ -71,6 +71,8 @@ export interface NetworkInfo {
   network: string;
   vault: string;
   hcsTopic?: string;
+  ledgerTopic?: string;
+  identityTopic?: string;
   tokens: { usd: { id: string; symbol: string }; lp: { id: string; symbol: string }; stocks: Record<string, { id: string; symbol: string; decimals: number }> };
 }
 
@@ -99,8 +101,31 @@ export interface PnlSummary {
   costsUsd: number;
   netPnlUsd: number;
   dailyPnlUsd: number;
+  serviceRevenueUsd: number;
+  serviceSales: number;
+  costsByKind: { hedera: number; "issuer-fee": number; data: number; inference: number };
+  revenue: { id: string; kind: string; usd: number; amount: string; payer: string; resource: string; at: string }[];
   fills: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; at?: string; consensusAt?: string; spreadUsd?: number }[];
   snapshots: { at: string; bookValueUsd: number }[];
+}
+
+export interface LedgerEntry {
+  sequence: number;
+  at: string;
+  message: {
+    kind?: string; from: string | null; to: string;
+    revenue: { spreadUsd: number; x402Usd: number; x402Sales: number };
+    costs: { hederaUsd: number; dataUsd: number; inferenceUsd: number; issuerFeeUsd: number };
+    periodNetUsd: number;
+    total: { revenueUsd: number; costsUsd: number; netPnlUsd: number };
+  };
+}
+export interface Identity { uaid: string; nativeId: string; account: string; topics: { decisions: string | null; ledger: string | null; profile: string | null } }
+export interface X402Status {
+  enabled: boolean;
+  signal: { path: string; priceTinybars: string };
+  hbarUsd: { usd: number; source: "x402-oracle" | "network-rate"; at: string; txId?: string | null } | null;
+  spending: { oracle: string | null; spentTodayTinybars: string; maxDailyTinybars: string; maxPerPaymentTinybars: string };
 }
 
 export interface RiskEvent { at: string; kind: "state" | "rebalance" | "error"; symbol?: string; mode?: string; reason?: string; side?: string; tokens?: number; cashUsd?: number; txId?: string; hcsTxId?: string }
@@ -152,4 +177,7 @@ export const api = {
   pnl: () => get<PnlSummary>("/api/pnl"),
   riskEvents: () => get<{ events: RiskEvent[] }>("/api/risk/events").then((r) => r.events ?? []),
   analyst: () => get<AnalystSummary>("/api/analyst"),
+  ledger: () => get<{ topic: string | null; entries: LedgerEntry[] }>("/api/ledger"),
+  identity: () => get<Identity>("/api/identity"),
+  x402: () => get<X402Status>("/api/x402"),
 };

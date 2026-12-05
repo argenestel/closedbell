@@ -97,8 +97,25 @@ async function fromYahoo(symbol: Symbol): Promise<Reference> {
 }
 
 /** Set when Pyth says the plan isn't entitled to equity feeds, so we stop retrying every call. */
-let pythEquityEntitled = true;
+let pythEquityEntitled = false;
 export const referenceStatus = () => ({ pythConfigured: Boolean(env.PYTH_API_KEY), pythEquityEntitled });
+
+/**
+ * Pyth is used only if every symbol is entitled. Probed once, before any price is served, so a
+ * process never marks some stocks on Pyth and others on Yahoo (their after-hours prices differ,
+ * which made the book jump at startup).
+ */
+let pythProbe: Promise<boolean> | null = null;
+function usePyth(): Promise<boolean> {
+  if (!env.PYTH_API_KEY) return Promise.resolve(false);
+  pythProbe ??= Promise.all(SYMBOLS.map((s) => fromPyth(s).then(() => true, () => false)))
+    .then((ok) => ok.every(Boolean))
+    .then((all) => {
+      pythEquityEntitled = all;
+      return all;
+    });
+  return pythProbe;
+}
 
 export async function getReference(symbol: Symbol): Promise<Reference> {
   const hit = refCache.get(symbol);
@@ -106,7 +123,7 @@ export async function getReference(symbol: Symbol): Promise<Reference> {
     return { ...hit.ref, ageSec: Math.max(0, Math.floor(Date.now() / 1000) - hit.ref.publishTime) };
   }
   let ref: Reference;
-  if (env.PYTH_API_KEY && pythEquityEntitled) {
+  if ((await usePyth()) && pythEquityEntitled) {
     try {
       ref = await fromPyth(symbol);
     } catch (err) {

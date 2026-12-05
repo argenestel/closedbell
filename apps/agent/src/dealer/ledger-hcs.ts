@@ -81,11 +81,17 @@ export async function publishLedger(account: string, now = new Date()) {
   return { published: true, sequence: res.sequence, txId: res.txId, entry };
 }
 
-let timer: NodeJS.Timeout | undefined;
+let started = false;
 export function startLedgerLoop(account: string, everyMin = Number(process.env.LEDGER_INTERVAL_MIN ?? 60)) {
-  if (timer) return;
+  if (started) return;
+  started = true;
   const run = () => void publishLedger(account).then((r) => r.published && console.log(`ledger entry #${r.sequence} on HCS`)).catch((e) => console.error(`[ledger] ${e instanceof Error ? e.message : e}`));
-  timer = setInterval(run, everyMin * 60_000);
-  timer.unref();
-  setTimeout(run, 60_000).unref(); // first entry a minute after start, once fees have been read
+  // A restart doesn't publish early: the next entry is due one interval after the last one
+  // (at least a minute after start, once fees have been read), then every interval.
+  const last = readCursor();
+  const due = last ? Date.parse(last.at) + everyMin * 60_000 - Date.now() : 0;
+  setTimeout(() => {
+    run();
+    setInterval(run, everyMin * 60_000).unref();
+  }, Math.max(60_000, due)).unref();
 }

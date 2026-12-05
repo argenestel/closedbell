@@ -87,7 +87,7 @@ app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50) }));
 app.get("/api/network", (c) => {
   const cfg = networkConfig();
   if (!cfg) return c.json({ error: "network not set up" }, 503);
-  return c.json({ network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, tokens: cfg.tokens });
+  return c.json({ network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, ledgerTopic: cfg.ledgerTopic, identityTopic: cfg.identityTopic, tokens: cfg.tokens });
 });
 
 app.get("/api/account/:id", async (c) => {

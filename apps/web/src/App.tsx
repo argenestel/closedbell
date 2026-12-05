@@ -4,6 +4,7 @@ import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import { api, type PnlSummary, type RiskEvent } from "./api";
 import { TimeChart } from "./charts";
+import { Economics } from "./Economics";
 import { NAMES, Trade, type Fill } from "./Trade";
 import { Vault } from "./Vault";
 import { WalletButton, useWallet } from "./WalletButton";
@@ -313,6 +314,8 @@ export function App() {
                     label="Book value over recent risk ticks"
                   />
                 </section>
+
+                <Economics pnl={p ?? null} net={net.data ?? null} />
 
                 <section className="section">
                   <div className="section-head"><h2>Inventory by stock</h2><span className="section-meta">{oneMode && <span className="muted small">{MODE_NOTE[oneMode]}</span>}<button className="link" onClick={() => go("activity")}>All trades</button></span></div>
