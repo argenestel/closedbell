@@ -2,7 +2,7 @@ import { Command } from "cmdk";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, type DealerQuote, type DealerStatus, type FillResult, type PnlSummary, type PricePoint, type SessionReport } from "./api";
+import { api, type AccountView, type DealerQuote, type DealerStatus, type FillResult, type PnlSummary, type PricePoint, type SessionReport } from "./api";
 import { TimeChart } from "./charts";
 import { age, etTime, localDateTime } from "./format";
 import { Num, press, Segmented, Shimmer, SPRING, USD } from "./motion";
@@ -101,6 +101,14 @@ const COMPONENTS: { key: "baseBps" | "stalenessBps" | "eventBps" | "sizeBps"; la
 ];
 
 const PRESETS = [50, 100, 500, 1000];
+
+/** Chart ranges in trading sessions (the history covers the last five). */
+const RANGES = [
+  { value: "1d", label: "1D", sessions: 1 },
+  { value: "3d", label: "3D", sessions: 3 },
+  { value: "1w", label: "1W", sessions: 5 },
+] as const;
+type Range = (typeof RANGES)[number]["value"];
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const TokenChip = ({ symbol, onClick }: { symbol: string; onClick: () => void }) => (
@@ -121,6 +129,12 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
 }) {
   const points = useHistory(symbol);
   const [scrub, setScrub] = useState<PricePoint | null>(null);
+  const [range, setRange] = useState<Range>(() => (RANGES.some((r) => r.value === localStorage.getItem("cb-range")) ? localStorage.getItem("cb-range") as Range : "3d"));
+  const pickRange = (r: Range) => {
+    setRange(r);
+    localStorage.setItem("cb-range", r);
+  };
+  const sessions = RANGES.find((r) => r.value === range)!.sessions;
   const row = dealer?.symbols.find((s) => s.symbol === symbol);
   const price = quote?.ok && quote.fairValue ? quote.fairValue : report?.reference.price ?? null;
   const prev = report?.reference.previousClose ?? null;
@@ -150,8 +164,12 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
         </div>
       </header>
 
+      <div className="chart-tools">
+        <Segmented size="sm" label="Chart range" value={range} onChange={pickRange} options={RANGES.map((r) => ({ value: r.value, label: r.label }))} />
+      </div>
       <TimeChart
         points={points}
+        maxSessions={sessions}
         height={240}
         gapMs={2 * 3_600_000}
         now={Date.now()}
@@ -161,7 +179,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
         format={(n) => `$${n.toFixed(2)}`}
         timeLabel={(t) => etTime(new Date(t).toISOString())}
         tickLabel={(t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" })}
-        label={`m${symbol} price over the last sessions, with closed periods shaded and the desk's current bid and ask`}
+        label={`m${symbol} price over the last ${sessions === 1 ? "session" : `${sessions} sessions`}, with closed periods shaded and the desk's current bid and ask`}
       />
 
       <dl className="facts">
@@ -210,6 +228,9 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
 }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("100");
+  /** Orders are entered in dollars or in stock tokens; the desk always quotes in dollars. */
+  const [unit, setUnit] = useState<"usd" | "tokens">("usd");
+  const [balance, setBalance] = useState<AccountView | null>(null);
   const [picking, setPicking] = useState(false);
   const [flips, setFlips] = useState(0);
   const [quote, setQuote] = useState<DealerQuote | null>(null);
@@ -233,9 +254,36 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
     setTimeout(() => document.getElementById("order-size")?.focus({ preventScroll: true }), 400);
   };
 
-  const size = Number(amount);
-  const valid = Number.isFinite(size) && size >= 1 && size <= 2_000;
   const report = reports.find((r) => r.symbol === symbol);
+  const deskRow = dealer?.symbols.find((s) => s.symbol === symbol);
+  // Token entry converts at the desk's standing $100 price for this side (stable between quotes, so it never re-quotes in a loop).
+  const unitPrice = (side === "buy" ? deskRow?.ask : deskRow?.bid) ?? deskRow?.fairValue ?? null;
+  const entered = Number(amount);
+  const size = unit === "usd" ? entered : unitPrice ? Math.round(entered * unitPrice * 100) / 100 : NaN;
+  const valid = Number.isFinite(size) && size >= 1 && size <= 2_000;
+  const maxTokens = unitPrice ? 2_000 / unitPrice : null;
+  const tokensOut = side === "buy" && unit === "usd";
+  const switchUnit = (u: "usd" | "tokens") => {
+    if (u === unit || !unitPrice) return;
+    if (entered > 0) setAmount(u === "tokens" ? String(+(entered / unitPrice).toFixed(6)) : String(+(entered * unitPrice).toFixed(2)));
+    setUnit(u);
+  };
+
+  // What the trading account holds, so the ticket can say what's available and fill "Max".
+  const holder = account ?? testAccount;
+  useEffect(() => {
+    if (!holder) return setBalance(null);
+    let live = true;
+    api.account(holder).then((b) => live && setBalance(b)).catch(() => {});
+    return () => { live = false; };
+  }, [holder, fills.length]);
+  const heldTokens = balance?.stocks[symbol] ?? 0;
+  const setMax = () => {
+    if (!balance || !unitPrice) return;
+    const usd = Math.min(2_000, side === "buy" ? balance.usd : heldTokens * unitPrice);
+    if (usd <= 0) return;
+    setAmount(unit === "usd" ? String(Math.floor(usd * 100) / 100) : String(Math.floor((usd / unitPrice) * 1e6) / 1e6));
+  };
   const input = useMemo(() => ({ symbol, side, size }), [symbol, side, size]);
   const debounced = useDebounced(input, 300);
 
@@ -333,7 +381,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   const skew = q?.ok && q.components ? q.components.skewBps : 0;
 
   let cta: { label: string; onClick?: () => void; disabled: boolean };
-  if (!valid) cta = { label: "Enter $1 to $2,000", disabled: true };
+  if (!valid) cta = { label: unit === "usd" || !maxTokens ? "Enter $1 to $2,000" : `Enter up to ${maxTokens.toFixed(4)} m${symbol}`, disabled: true };
   else if (!q?.ok) cta = { label: q?.mode === "paused" ? "Desk paused" : "No quote", disabled: true };
   else if (busy === "signing") cta = { label: "Approve in your wallet", disabled: true };
   else if (busy === "settling") cta = { label: "Settling on Hedera", disabled: true };
@@ -354,18 +402,31 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
         </header>
 
         <div className="leg">
-          <label className="leg-label" htmlFor="order-size">{side === "buy" ? "You pay" : "You sell, in dollars"}</label>
+          <div className="leg-top">
+            <label className="leg-label" htmlFor="order-size">{side === "sell" ? "You sell" : unit === "tokens" ? "You buy" : "You pay"}</label>
+            <div className="unit-toggle" role="group" aria-label="Enter the order in">
+              <button aria-pressed={unit === "usd"} onClick={() => switchUnit("usd")}>Dollars</button>
+              <button aria-pressed={unit === "tokens"} onClick={() => switchUnit("tokens")} disabled={!unitPrice}>Tokens</button>
+            </div>
+          </div>
           <div className="leg-row">
-            <span className="amount-prefix" aria-hidden="true">$</span>
-            <input id="order-size" className="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} aria-label="Order size in US dollars" />
-            {side === "buy" ? <UsdChip /> : <TokenChip symbol={symbol} onClick={() => setPicking(true)} />}
+            {unit === "usd" && <span className="amount-prefix" aria-hidden="true">$</span>}
+            <input id="order-size" className="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} aria-label={unit === "usd" ? "Order size in US dollars" : `Order size in m${symbol} tokens`} />
+            {side === "buy" && unit === "usd" ? <UsdChip /> : <TokenChip symbol={symbol} onClick={() => setPicking(true)} />}
           </div>
           <div className="presets" role="group" aria-label="Order size presets">
             {PRESETS.map((p) => (
-              <button key={p} className={Number(amount) === p ? "is-on" : undefined} onClick={() => setAmount(String(p))}>${p.toLocaleString("en-US")}</button>
+              <button key={p} className={unit === "usd" && entered === p ? "is-on" : undefined} onClick={() => { setUnit("usd"); setAmount(String(p)); }}>${p.toLocaleString("en-US")}</button>
             ))}
-            {side === "sell" && <span className="muted small num">about {q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m{symbol}</span>}
+            {unit === "usd" && side === "sell" && <span className="muted small num">about {q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m{symbol}</span>}
           </div>
+          {balance && (
+            <p className="balance small">
+              <span className="muted">Available</span>
+              <span className="num">{side === "buy" ? `${balance.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD` : `${heldTokens.toFixed(6)} m${symbol}`}</span>
+              <button className="link" onClick={setMax} disabled={side === "buy" ? balance.usd <= 0 : heldTokens <= 0}>Max</button>
+            </p>
+          )}
         </div>
 
         <div className="flip-wrap">
@@ -375,16 +436,16 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
         </div>
 
         <div className="leg">
-          <p className="leg-label">You receive</p>
+          <p className="leg-label">{side === "buy" && unit === "tokens" ? "You pay" : "You receive"}</p>
           <div className="leg-row">
             <span className={`amount out${loading ? " is-stale" : ""}`}>
-              {side === "buy"
+              {tokensOut
                 ? <Num value={q?.ok ? q.tokens ?? 0 : 0} format={{ minimumFractionDigits: 6, maximumFractionDigits: 6 }} />
                 : <Num value={q?.ok ? q.notionalUsd ?? 0 : 0} format={USD} />}
             </span>
-            {side === "buy" ? <TokenChip symbol={symbol} onClick={() => setPicking(true)} /> : <UsdChip />}
+            {tokensOut ? <TokenChip symbol={symbol} onClick={() => setPicking(true)} /> : <UsdChip />}
           </div>
-          <p className="leg-foot"><span>{side === "buy" ? "Stock token, settled to your account" : "Test dollars, settled to your account"}</span><button className="kbd-hint" onClick={() => setPicking(true)} aria-label="Search stock tokens"><kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd></button></p>
+          <p className="leg-foot"><span>{tokensOut ? "Stock token, settled to your account" : side === "buy" ? `For about ${q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m${symbol}, settled to your account` : "Dollars, settled to your account"}</span><button className="kbd-hint" onClick={() => setPicking(true)} aria-label="Search stock tokens"><kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd></button></p>
         </div>
 
         <div>
@@ -410,6 +471,12 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
           <>
             <dl className="details">
               <div><dt>Fair value</dt><dd><Num value={q.fairValue ?? 0} format={USD} /></dd></div>
+              {deskRow && dealer && (
+                <div>
+                  <dt>Desk can {side === "buy" ? "sell" : "buy"}</dt>
+                  <dd className="num">{side === "buy" ? `${deskRow.inventoryTokens.toFixed(4)} m${symbol}` : `$${dealer.cashUsd.toLocaleString("en-US", { maximumFractionDigits: 0 })} cash`}</dd>
+                </div>
+              )}
               <div>
                 <dt>Bid / ask</dt>
                 <dd className="num">

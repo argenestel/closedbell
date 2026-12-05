@@ -128,7 +128,11 @@ export interface X402Status {
   enabled: boolean;
   signal: { path: string; priceTinybars: string };
   hbarUsd: { usd: number; source: "x402-oracle" | "network-rate"; at: string; txId?: string | null } | null;
-  spending: { oracle: string | null; spentTodayTinybars: string; maxDailyTinybars: string; maxPerPaymentTinybars: string };
+  sales: { at: string; payer: string; tinybars: string; txId: string; resource: string }[];
+  spending: {
+    oracle: string | null; spentTodayTinybars: string; maxDailyTinybars: string; maxPerPaymentTinybars: string;
+    recent: { at: string; url: string; tinybars: string; txId: string | null; ok: boolean; reason?: string }[];
+  };
 }
 
 export interface RiskEvent { at: string; kind: "state" | "rebalance" | "error"; symbol?: string; mode?: string; reason?: string; side?: string; tokens?: number; cashUsd?: number; txId?: string; hcsTxId?: string }

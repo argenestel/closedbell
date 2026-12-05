@@ -4,12 +4,12 @@ import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import { api, type PnlSummary, type RiskEvent } from "./api";
 import { TimeChart } from "./charts";
-import { Economics } from "./Economics";
+import { Economics, Payments } from "./Economics";
 import { NAMES, Trade, type Fill } from "./Trade";
 import { Vault } from "./Vault";
 import { WalletButton, useWallet } from "./WalletButton";
 import { age, compactUsd, duration, localDateTime, price } from "./format";
-import { Num, SPRING, USD } from "./motion";
+import { Num, Segmented, SPRING, USD } from "./motion";
 import { Empty, Logo, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
 import { useLive, useNow } from "./useLive";
 
@@ -41,12 +41,14 @@ const MODE_NOTE: Record<string, string> = {
 };
 const fillEdge = (f: Fill) => f.spreadUsd ?? Math.abs(f.price - f.fairValue) * f.tokens;
 
-function FillsList({ pnl, onOpen, limit }: { pnl: PnlSummary | null; onOpen: (f: Fill) => void; limit?: number }) {
+function FillsList({ pnl, fills, onOpen, limit }: { pnl: PnlSummary | null; fills?: Fill[]; onOpen: (f: Fill) => void; limit?: number }) {
   if (!pnl) return <SkeletonRows rows={3} />;
   if (pnl.fills.length === 0) return <Empty>No trades yet. Place one on Trade: it settles on Hedera and shows up here.</Empty>;
+  const shown = fills ?? pnl.fills;
+  if (shown.length === 0) return <Empty>No trades match these filters.</Empty>;
   return (
     <ul className="activity">
-      {pnl.fills.slice(0, limit).map((f, i) => {
+      {shown.slice(0, limit).map((f, i) => {
         const edge = fillEdge(f);
         return (
           <motion.li key={f.txId} layout="position" initial={i === 0 ? { opacity: 0, y: -6 } : false} animate={{ opacity: 1, y: 0 }} transition={SPRING.panel}>
@@ -109,6 +111,9 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
 export function App() {
   const { theme, toggle } = useTheme();
   const now = useNow(30_000);
+  const [tradeStock, setTradeStock] = useState("all");
+  const [tradeSide, setTradeSide] = useState<"all" | "buy" | "sell">("all");
+  const [riskKind, setRiskKind] = useState<"all" | "state" | "rebalance" | "error">("all");
   const wallet = useWallet();
   const [page, setPage] = useState<Page>("trade");
   const [symbol, setSymbol] = useState("AAPL");
@@ -152,6 +157,8 @@ export function App() {
     else if (prev && e.kind === "error" && prev.kind === "error" && prev.reason === e.reason && prev.symbol === e.symbol) { prev.count++; prev.earliest = e.at; }
     else riskRows.push({ ...e, symbols: [e.symbol ?? "Desk"], count: 1, earliest: e.at });
   }
+  const tradeFills = (p?.fills ?? []).filter((f) => (tradeStock === "all" || f.symbol === tradeStock) && (tradeSide === "all" || f.side === tradeSide));
+  const riskShown = riskRows.filter((e) => riskKind === "all" || e.kind === riskKind);
   const modes = new Set(dealer.data?.symbols.map((s) => s.riskMode));
   const oneMode = modes.size === 1 ? [...modes][0] : null;
 
@@ -229,8 +236,21 @@ export function App() {
 
                 <section className="section">
                   <div className="section-head"><h2>Trades</h2><span className="muted small">Select one for the settlement details</span></div>
-                  <FillsList pnl={p} onOpen={setOpenFill} />
+                  <div className="filters" role="group" aria-label="Filter trades">
+                    <label className="select">
+                      <span className="sr-only">Stock</span>
+                      <select value={tradeStock} onChange={(e) => setTradeStock(e.target.value)}>
+                        <option value="all">All stocks</option>
+                        {Object.keys(NAMES).map((s) => <option key={s} value={s}>m{s}</option>)}
+                      </select>
+                    </label>
+                    <Segmented size="sm" label="Desk side" value={tradeSide} onChange={setTradeSide} options={[{ value: "all", label: "All" }, { value: "buy", label: "Desk sold" }, { value: "sell", label: "Desk bought" }]} />
+                    <span className="muted small num filters-count">{tradeFills.length} of {p?.fills.length ?? 0}</span>
+                  </div>
+                  <FillsList pnl={p} fills={tradeFills} onOpen={setOpenFill} />
                 </section>
+
+                <Payments network={network} />
 
                 <section className="section" style={a && !a.configured ? { order: 1 } : undefined}>
                   <div className="section-head">
@@ -262,9 +282,16 @@ export function App() {
 
                 <section className="section">
                   <div className="section-head"><h2>Risk agent</h2><span className="muted small">Checks the book every 30 seconds; changes are logged to HCS</span></div>
-                  {riskRows.length > 0 ? (
+                  {riskRows.length > 0 && (
+                    <div className="filters" role="group" aria-label="Filter risk events">
+                      <Segmented size="sm" label="Event kind" value={riskKind} onChange={setRiskKind} options={[{ value: "all", label: "All" }, { value: "state", label: "Mode changes" }, { value: "rebalance", label: "Rebalances" }, { value: "error", label: "Errors" }]} />
+                    </div>
+                  )}
+                  {riskRows.length > 0 && riskShown.length === 0 ? (
+                    <Empty>No {riskKind === "state" ? "mode changes" : riskKind === "rebalance" ? "rebalances" : "errors"} in the recent log.</Empty>
+                  ) : riskRows.length > 0 ? (
                     <ul className="risk-list">
-                      {riskRows.slice(0, 12).map((e, i) => (
+                      {riskShown.slice(0, 12).map((e, i) => (
                         <li key={i}>
                           <span className="muted small num">{localDateTime(e.at)}</span>
                           <b>{e.symbols.length > 3 ? `${e.symbols.length} stocks` : e.symbols.join(", ")}</b>

@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { api, type NetworkInfo, type PnlSummary } from "./api";
 import { localDateTime } from "./format";
-import { SkeletonRows } from "./ui";
+import { Empty, SkeletonRows } from "./ui";
 import { useLive } from "./useLive";
 
 /** Small sums matter here (a signal sells for a fraction of a cent), so show enough digits to see them. */
@@ -129,5 +129,40 @@ export function Economics({ pnl, net }: { pnl: PnlSummary | null; net: NetworkIn
         </section>
       )}
     </>
+  );
+}
+
+/** x402 on Activity: who paid the desk for signals, and what the desk paid for its own data. */
+export function Payments({ network }: { network: string }) {
+  const x = useLive(api.x402, 30_000);
+  if (!x.data) return null;
+  const { sales, spending } = x.data;
+  const rows = [
+    ...sales.map((s) => ({ at: s.at, txId: s.txId, kind: "sale" as const, who: s.payer, what: s.resource.replace(/^https?:\/\/[^/]+/, ""), hbar: hbarOf(s.tinybars) })),
+    ...spending.recent.filter((r) => r.ok).map((r) => ({ at: r.at, txId: r.txId, kind: "spend" as const, who: new URL(r.url).hostname, what: new URL(r.url).pathname, hbar: hbarOf(r.tinybars) })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return (
+    <section className="section">
+      <div className="section-head">
+        <h2>Paid over x402</h2>
+        <span className="muted small">Signal sales to other agents and the desk's own data purchases, settled in HBAR</span>
+      </div>
+      {rows.length === 0 ? (
+        <Empty>No x402 payments since the desk started. Agents pay per call at {x.data.signal.path}.</Empty>
+      ) : (
+        <ul className="risk-list">
+          {rows.slice(0, 10).map((r) => (
+            <li key={`${r.kind}${r.txId ?? r.at}`}>
+              <span className="muted small num">{localDateTime(r.at)}</span>
+              <b className={r.kind === "sale" ? "up" : undefined}>{r.kind === "sale" ? "+" : "−"}{r.hbar} HBAR</b>
+              <span>
+                {r.kind === "sale" ? <>Sold <code>{r.what}</code> to {r.who}</> : <>Bought <code>{r.what}</code> from {r.who}</>}
+                {r.txId && <> <a className="small" href={`https://hashscan.io/${network}/transaction/${r.txId.replace("@", "-").replace(/\.(?=\d+$)/, "-")}`} target="_blank" rel="noreferrer">HashScan</a></>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

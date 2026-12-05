@@ -14,9 +14,8 @@ import { SYMBOLS } from "../market/reference.js";
 import { HBAR_ASSET, TINYBARS, X402_NETWORK, x402Settings } from "./config.js";
 import { hbarUsd } from "./hbar.js";
 
-export interface Sale { at: string; payer: string; tinybars: string; txId: string; resource: string }
-const sales: Sale[] = [];
-export const recentSales = () => sales.slice(-20).reverse();
+import { addSale, type Sale } from "./log.js";
+export { recentSales } from "./log.js";
 
 export const SIGNAL_EXAMPLE = {
   symbol: "AAPL",
@@ -41,7 +40,7 @@ export function signalPaywall(): MiddlewareHandler | null {
       const tinybars = result.amount ?? requirements.amount;
       const resource = paymentPayload.resource?.url ?? "/api/x402/signal";
       const sale: Sale = { at: new Date().toISOString(), payer: result.payer ?? "unknown", tinybars, txId: result.transaction, resource };
-      sales.push(sale);
+      addSale(sale);
       const price = await hbarUsd().catch(() => null);
       recordPnlRevenue({
         id: result.transaction, kind: "x402", usd: price ? (Number(tinybars) / TINYBARS) * price.usd : 0,

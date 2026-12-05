@@ -16,12 +16,8 @@ const parse = (raw: string) => {
   return k.startsWith("30") && k.length > 70 ? PrivateKey.fromStringDer(k) : PrivateKey.fromStringECDSA(k);
 };
 
-export interface Spend { at: string; url: string; tinybars: string; txId: string | null; ok: boolean; reason?: string }
-const spends: Spend[] = [];
-const today = () => new Date().toISOString().slice(0, 10);
-export const spentToday = () =>
-  spends.filter((s) => s.ok && s.at.startsWith(today())).reduce((a, s) => a + BigInt(s.tinybars), 0n);
-export const recentSpends = () => spends.slice(-20).reverse();
+import { addSpend, spentToday } from "./log.js";
+export { recentSpends, spentToday } from "./log.js";
 
 let paying: typeof fetch | null = null;
 function payingFetch(): typeof fetch | null {
@@ -54,17 +50,17 @@ export async function buy(url: string, usdPerHbar: number): Promise<{ ok: true; 
     const header = res.headers.get("payment-response") ?? res.headers.get("x-payment-response");
     const settle = header ? decodePaymentResponseHeader(header) : null;
     if (!res.ok) {
-      spends.push({ at, url, tinybars: "0", txId: null, ok: false, reason: `seller answered ${res.status}` });
+      addSpend({ at, url, tinybars: "0", txId: null, ok: false, reason: `seller answered ${res.status}` });
       return { ok: false, reason: `seller answered ${res.status}` };
     }
     const tinybars = settle?.amount ?? (await requiredAmount(url)) ?? "0";
     const txId = settle?.transaction ?? null;
-    spends.push({ at, url, tinybars, txId, ok: true });
+    addSpend({ at, url, tinybars, txId, ok: true });
     if (txId && Number(tinybars) > 0) recordPnlCost(`x402:${txId}`, "data", (Number(tinybars) / TINYBARS) * usdPerHbar);
     return { ok: true, body: await res.json(), txId };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    spends.push({ at, url, tinybars: "0", txId: null, ok: false, reason });
+    addSpend({ at, url, tinybars: "0", txId: null, ok: false, reason });
     return { ok: false, reason };
   }
 }
