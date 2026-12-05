@@ -68,5 +68,5 @@ export async function drip(account: string): Promise<{ ok: true; usd: number; tx
   save(log);
   invalidateBalances(account);
   const txId = tx.transactionId.toString();
-  return { ok: true, usd: DRIP_USD, txId, hashscan: `https://hashscan.io/testnet/transaction/${txId}` };
+  return { ok: true, usd: DRIP_USD, txId, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${txId}` };
 }

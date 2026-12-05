@@ -13,7 +13,7 @@ export function useWallet() {
   }, []);
   async function connect() {
     if (!WC_PROJECT_ID) {
-      toast("Wallet connection isn't configured", { description: "Set VITE_WALLETCONNECT_PROJECT_ID to enable HashPack. Trades still work through the demo agent." });
+      toast("Wallet connection isn't configured", { description: "Set VITE_WALLETCONNECT_PROJECT_ID to connect HashPack." });
       return;
     }
     setConnecting(true);
@@ -32,7 +32,7 @@ export function useWallet() {
   return { account, connecting, connect, disconnect };
 }
 
-export function WalletButton({ wallet, refreshKey }: { wallet: ReturnType<typeof useWallet>; refreshKey: number }) {
+export function WalletButton({ wallet, refreshKey, testAccount }: { wallet: ReturnType<typeof useWallet>; refreshKey: number; testAccount: string | null }) {
   const [open, setOpen] = useState(false);
   const [bal, setBal] = useState<AccountView | null>(null);
   const [dripping, setDripping] = useState(false);
@@ -50,12 +50,12 @@ export function WalletButton({ wallet, refreshKey }: { wallet: ReturnType<typeof
   }, [wallet.account, refreshKey]);
 
   if (!wallet.account && !WC_PROJECT_ID) {
-    // No wallet connection on this deployment: say what trades use instead of showing a dead button.
-    return (
-      <span className="demo-chip" title="Trades on this deployment settle from a testnet agent account. Add a WalletConnect project id to trade from HashPack.">
-        Demo agent
+    // No wallet connection on this deployment: say which account trades settle from instead of showing a dead button.
+    return testAccount ? (
+      <span className="account-chip" title="This testnet deployment has no wallet connection; trades settle from this test account.">
+        <span className="num">{testAccount}</span>
       </span>
-    );
+    ) : null;
   }
 
   if (!wallet.account) {

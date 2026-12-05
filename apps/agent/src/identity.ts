@@ -74,7 +74,7 @@ export function deskProfile(baseUrl?: string) {
       ? { api: `${baseUrl}/api`, llms: `${baseUrl}/llms.txt`, signal: `${baseUrl}/api/x402/signal/{symbol}`, card: `${baseUrl}/.well-known/agent.json` }
       : undefined,
     services: [
-      { name: "quote-and-fill", description: "Firm quotes and atomic fills in mock stock tokens against the LP vault", payment: "trade spread" },
+      { name: "quote-and-fill", description: "Firm quotes and atomic fills in stock tokens against the LP vault", payment: "trade spread" },
       { name: "desk-signal", description: "Live bid/ask, fair value, staleness and AI event risk", payment: "x402, 0.05 HBAR per call" },
     ],
   };

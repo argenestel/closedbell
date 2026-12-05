@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { TokenMintTransaction, TransferTransaction, type Client, type TokenBurnTransaction } from "@hashgraph/sdk";
-import { deskAccountId } from "../config.js";
+import { deskAccountId, executionBlocked } from "../config.js";
 import { invalidateBalances } from "../chain/balances.js";
 import { canonicalTxId, deskClient } from "../hedera/client.js";
 import { publish } from "../hedera/hcs.js";
@@ -122,6 +122,8 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 export async function confirmDeposit(txId: string): Promise<Settlement> {
   return exclusive(async () => {
     const cfg = vaultConfig();
+    const blocked = executionBlocked(cfg);
+    if (blocked) throw new Error(blocked);
     const client = signingClient();
     const canonical = canonicalTxId(txId);
     if (!canonical) throw new Error("malformed transaction id");

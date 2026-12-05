@@ -1,11 +1,16 @@
 import { AccountId, Hbar, PrivateKey, Transaction, TransferTransaction } from "@hashgraph/sdk";
 
-// Public addresses of the ClosedBell testnet deployment. Pin these locally before signing.
-const VAULT = "0.0.11684059";
-const USD = "0.0.11684063";
-const STOCKS: Readonly<Record<string, string>> = {
-  AAPL: "0.0.11684064", NVDA: "0.0.11684065", TSLA: "0.0.11684066", SPY: "0.0.11684067",
-  QQQ: "0.0.11684068", MSFT: "0.0.11684069", GOOGL: "0.0.11684070", AMZN: "0.0.11684071",
+/** Addresses the client checks every fill against. Pin them locally; never take them from the server. */
+export interface Deployment { vault: string; usd: string; stocks: Readonly<Record<string, string>> }
+
+/** The public ClosedBell testnet deployment. For mainnet, pass your own pinned Deployment. */
+export const TESTNET: Deployment = {
+  vault: "0.0.11684059",
+  usd: "0.0.11684063",
+  stocks: {
+    AAPL: "0.0.11684064", NVDA: "0.0.11684065", TSLA: "0.0.11684066", SPY: "0.0.11684067",
+    QQQ: "0.0.11684068", MSFT: "0.0.11684069", GOOGL: "0.0.11684070", AMZN: "0.0.11684071",
+  },
 };
 
 export type Side = "buy" | "sell";
@@ -39,6 +44,8 @@ export interface ClientOptions {
   baseUrl: string;
   accountId: string;
   privateKey: string | PrivateKey;
+  /** Pinned deployment addresses; defaults to the public testnet deployment. */
+  deployment?: Deployment;
 }
 
 function units(amount: number, decimals: number, roundUp: boolean): bigint {
@@ -51,7 +58,8 @@ function units(amount: number, decimals: number, roundUp: boolean): bigint {
   return (BigInt(digits) + (roundUp ? divisor - 1n : 0n)) / divisor;
 }
 
-function verifiedTransfer(bytes: string, q: FirmQuote, taker: string): TransferTransaction {
+function verifiedTransfer(bytes: string, q: FirmQuote, taker: string, d: Deployment): TransferTransaction {
+  const { vault: VAULT, usd: USD, stocks: STOCKS } = d;
   const tx = Transaction.fromBytes(Buffer.from(bytes, "base64"));
   const id = tx.transactionId;
   const nodes = tx.nodeAccountIds;
@@ -64,7 +72,7 @@ function verifiedTransfer(bytes: string, q: FirmQuote, taker: string): TransferT
       !nodes.every(n => ["0.0.3", "0.0.4", "0.0.5"].includes(n.toString())) ||
       !fee || fee.toTinybars().greaterThan(new Hbar(1).toTinybars()) ||
       duration < 1 || duration > 180 || !(expires > Date.now())) {
-    throw new Error("invalid testnet fill");
+    throw new Error("invalid fill");
   }
   const end = id.validStart.toDate().getTime() + duration * 1000;
   if (end > expires || end <= Date.now()) throw new Error("invalid fill validity window");
@@ -94,8 +102,10 @@ export class ClosedBellClient {
   readonly #baseUrl: string;
   readonly #account: string;
   readonly #key: PrivateKey;
+  readonly #deployment: Deployment;
 
-  constructor({ baseUrl, accountId, privateKey }: ClientOptions) {
+  constructor({ baseUrl, accountId, privateKey, deployment = TESTNET }: ClientOptions) {
+    this.#deployment = deployment;
     this.#baseUrl = baseUrl.replace(/\/+$/, "");
     this.#account = AccountId.fromString(accountId).toString();
     try {
@@ -143,7 +153,7 @@ export class ClosedBellClient {
     if (!prepared.ok) return prepared;
     let signedTx: string;
     try {
-      const tx = verifiedTransfer(prepared.txBase64, quote, this.#account);
+      const tx = verifiedTransfer(prepared.txBase64, quote, this.#account, this.#deployment);
       await tx.sign(this.#key);
       signedTx = Buffer.from(tx.toBytes()).toString("base64");
     } catch {

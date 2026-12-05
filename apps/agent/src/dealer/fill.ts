@@ -19,7 +19,7 @@ import {
   TransferTransaction,
 } from "@hashgraph/sdk";
 import { balancesOf, invalidateBalances, type AccountBalances } from "../chain/balances.js";
-import { deskAccountId, deskKey, networkConfig, type NetworkConfig } from "../config.js";
+import { deskAccountId, deskKey, env, executionBlocked, networkConfig, type NetworkConfig } from "../config.js";
 import { canonicalTxId, deskClient, MIRROR, parseKey } from "../hedera/client.js";
 import { publish, type Published } from "../hedera/hcs.js";
 import { bus, type FillEvent } from "./events.js";
@@ -28,7 +28,7 @@ import type { Quote, TakerSide } from "./quote.js";
 type FirmQuote = Extract<Quote, { ok: true }>;
 export type Refusal = { ok: false; reason: string };
 
-/** Testnet consensus nodes the frozen bytes are valid for (the taker SDK pins the same set). */
+/** Consensus nodes the frozen bytes are valid for (0.0.3-0.0.5 exist on testnet and mainnet; the taker SDK pins the same set). */
 export const FILL_NODES = ["0.0.3", "0.0.4", "0.0.5"] as const;
 const MAX_FEE = new Hbar(1);
 const MIN_VALID_SEC = 15; // Hedera rejects validDuration below 15 s
@@ -213,8 +213,8 @@ async function signAsVault(tx: TransferTransaction) {
 async function executeOnTestnet(tx: Transaction): Promise<string> {
   const cfg = networkConfig();
   const client = deskClient();
-  if (cfg?.network !== "testnet" || !client || client.operatorAccountId?.toString() !== cfg.vault) {
-    throw new SettlementError("vault client is not configured for testnet", true);
+  if (!cfg || executionBlocked(cfg) || !client || client.operatorAccountId?.toString() !== cfg.vault) {
+    throw new SettlementError(`vault client is not configured for ${env.HEDERA_NETWORK}`, true);
   }
   const txId = tx.transactionId!;
   let receiptStatus: Status;
@@ -241,7 +241,7 @@ async function executeOnTestnet(tx: Transaction): Promise<string> {
 }
 
 async function mirrorTransactions(canonical: string): Promise<MirrorTransaction[]> {
-  const res = await fetch(`${MIRROR.testnet}/api/v1/transactions/${canonical}`);
+  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/transactions/${canonical}`);
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`mirror node ${res.status}`);
   return ((await res.json()) as { transactions?: MirrorTransaction[] }).transactions ?? [];
@@ -263,11 +263,11 @@ export function createFillService(overrides: Partial<FillDeps> = {}) {
   const deps: FillDeps = { ...defaults, ...overrides };
   const reservations = new Map<string, Reservation>();
 
-  function testnetConfig(): NetworkConfig | Refusal {
+  function executionConfig(): NetworkConfig | Refusal {
     const cfg = deps.config();
     if (!cfg) return refuse("network config missing");
-    if (cfg.network !== "testnet") return refuse("fills run on Hedera testnet only");
-    return cfg;
+    const blocked = executionBlocked(cfg);
+    return blocked ? refuse(blocked) : cfg;
   }
 
   function prune(now: number) {
@@ -301,7 +301,7 @@ export function createFillService(overrides: Partial<FillDeps> = {}) {
 
   async function prepareFill(quoteId: string, takerAccountId: string): Promise<PrepareResult> {
     prune(Date.now());
-    const cfg = testnetConfig();
+    const cfg = executionConfig();
     if ("ok" in cfg) return cfg;
     let taker: string;
     try {

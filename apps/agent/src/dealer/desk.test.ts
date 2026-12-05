@@ -10,7 +10,7 @@ function marked(tokens = 6, overrides: Partial<MarketState> = {}): MarkedBook {
     cashOpen: true, nextOpen: null, unitAnomaly: false, ...overrides,
   };
   return {
-    book: { source: "testnet", tokens: { AAPL: tokens }, cashUsd: 1000 - tokens * 100, dailyPnlUsd: 0, dailyLossLimitUsd: 20 },
+    book: { source: "onchain", tokens: { AAPL: tokens }, cashUsd: 1000 - tokens * 100, dailyPnlUsd: 0, dailyLossLimitUsd: 20 },
     bookValueUsd: 1000, prices: { AAPL: 100 }, markets: { AAPL: market },
   };
 }

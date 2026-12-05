@@ -13,8 +13,10 @@ Stock tokens trade 24/7; stock prices only update ~6.5 hours a weekday. Passive 
 | Stock tokens mAAPL · mNVDA · mTSLA · mSPY · mQQQ · mMSFT · mGOOGL · mAMZN | `0.0.11684064` – `0.0.11684071` |
 | cbLP (vault share) | `0.0.11684072` |
 | HCS decision tape | `0.0.11684073` |
+| HCS revenue and cost ledger (hourly) | `0.0.11722149` |
+| HCS agent profile (HCS-14 UAID) | `0.0.11722150` |
 
-All ids: `apps/agent/config/testnet.json`. Stock tokens are mocks priced from real markets; no backing, no redemption.
+All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
 ## How it works
 1. **Quote** — `POST /api/quote` returns a signed, expiring price. Half-spread = desk edge + possible drift since the last real print (volatility × √time) + pre-open width + size impact; mid skews with inventory. Paused 5 min before the open, on split-like moves, at the 2% daily loss stop.
@@ -22,26 +24,32 @@ All ids: `apps/agent/config/testnet.json`. Stock tokens are mocks priced from re
 3. **AI analyst** — every 30 min an LLM (DeepSeek V4.1 Flash by default; any OpenAI-compatible endpoint) reads upcoming earnings (Nasdaq) and fresh headlines (Google News) and rates event risk per stock. Code-enforced guardrails: it can only widen (capped per risk level) or pause (high risk only), views expire on their own, and every change is published to HCS with the model's reason. `GET /api/analyst`.
 4. **Risk loop** — every 30s: marks the book to market, publishes state changes to HCS, enforces limits, and rebalances through the issuer mint/redeem window only while the exchange is open.
 5. **Vault** — deposit cbUSD for cbLP shares at NAV; withdraw at NAV minus a 10 bps exit fee (cash, or pro-rata in kind).
-6. **Books** — P&L split into spread earned, inventory gains/losses, and costs (Hedera fees from the mirror node). Deposits never count as profit.
+6. **Books** — P&L split into spread earned, x402 service revenue, inventory gains/losses, and costs (Hedera fees from the mirror node, x402 data, inference, issuer fees). Deposits never count as profit.
+7. **Paid signal (x402)** — `GET /api/x402/signal/:symbol` answers `402 Payment Required`; other agents pay 0.05 HBAR per call over x402 (Blocky402 facilitator, which pays the network fee) and get the desk's live bid/ask, fair value, price staleness and AI event risk. Listed in the facilitator's discovery directory.
+8. **Pays for its own data** — the desk buys the HBAR-USD price it uses to value HBAR income and fees from another agent's x402 oracle, capped at 0.02 HBAR per payment and 1 HBAR per day, and falls back to the network exchange rate if the purchase fails or the price is more than 50% off.
+9. **Identity and ledger on HCS** — an HCS-14 UAID (`uaid:aid:…`, SHA-384 of the canonical agent data) in a profile on its own topic, served at `/api/identity` and `/.well-known/agent.json`. Every hour the desk publishes what it earned and spent in that period, with running totals, to the ledger topic.
+
+## Economic model
+| | Source | Recorded as |
+|---|---|---|
+| Earns | Spread on every fill: the distance between the fill price and fair value at fill time, paid by takers | spread, per fill |
+| Earns | x402 signal sales to other agents, 0.05 HBAR each, valued at the HBAR-USD price the desk bought | service revenue, per settlement |
+| Spends | Hedera fees for settlement, HCS messages and rebalances, read from the mirror node | cost (off-book, paid in HBAR) |
+| Spends | HBAR-USD from an x402 oracle, 0.01 HBAR per purchase, at most every 30 min | data cost, per payment |
+| Spends | LLM inference for the event-risk analyst | inference cost |
+| Spends | Issuer mint/redeem fee when rebalancing (10 bps) | book cost |
+
+Inventory is marked to market separately: it is risk the vault carries, not income. Deposits and withdrawals move the book but never count as profit. All income comes from accounts other than the desk; self-payments are rejected. Books page and `GET /api/pnl` show the split; the hourly HCS entries are the public copy.
 
 ## For agents
 - `GET /llms.txt` — how to trade with the desk, in plain text.
+- `GET /.well-known/agent.json` — agent card; `did` is the desk's HCS-14 UAID.
+- Paid signal: `pnpm --filter @closedbell/agent x402:buy AAPL` pays for one signal over x402 as any outside agent would (set `BUYER_ACCOUNT_ID` / `BUYER_PRIVATE_KEY`).
 - MCP server (stdio): `CLOSEDBELL_URL=https://<host> pnpm --filter @closedbell/agent mcp` — tools `closedbell_markets`, `closedbell_quote`, `closedbell_trade`, `closedbell_vault`, `closedbell_analyst`, `closedbell_faucet`.
 - Agent skill: `docs/agent-skill/SKILL.md`. SDK: `apps/agent/src/sdk/client.ts`.
 
-## Looks
-
-The web app ships five complete looks, each with a dark and a light theme. Switch from the footer or with `?look=`:
-
-| Look | `?look=` | Idea |
-|---|---|---|
-| After hours | `night` | Default. Blue-slate evening, cool paper by day; the desk's quote in cerulean, amber only for "widened". |
-| Ticker tape | `tape` | Paper and ink, IBM Plex with mono numerals, dense ruled rows, selected stock printed in reverse on the tape. |
-| Banknote | `note` | Engraved green-grey, Libre Franklin, ticket on the left as a slip, double rules. |
-| Board | `mono` | Black and white only, Archivo; colour reserved for price moves and desk decisions. |
-| Harbor | `harbor` | Roomy and rounded for first-time traders, Onest, teal, raised ticket and pill controls. |
-
-Palettes live in `apps/web/design/palettes.json`; `pnpm --filter @closedbell/web theme` regenerates `src/theme.css` and refuses to write it if any text or status colour misses WCAG AA. Per-look layout is in `src/looks.css`.
+## Design
+After hours is the look: blue-slate in the evening, cool paper by day, the desk's quote in cerulean and amber only for "widened". Four alternate looks remain behind `?look=tape|note|mono|harbor` for side-by-side review. Palettes live in `apps/web/design/palettes.json`; `pnpm --filter @closedbell/web theme` regenerates `src/theme.css` and refuses to write it if any text or status colour misses WCAG AA wherever it is drawn.
 
 ## Calibration
 Closed-market spreads are fitted to 2 years of real close→open gaps: the gap beats the quoted half-spread at most 9.8% of the time for any symbol (was up to 46.6%). `pnpm --filter @closedbell/agent backtest:gaps`, details in `docs/calibration.md`.
@@ -56,11 +64,13 @@ Closed-market spreads are fitted to 2 years of real close→open gaps: the gap b
 pnpm install
 # repo-root .env: PRIVATE_KEY (funded testnet ECDSA key), PYTH_API_KEY (optional)
 pnpm --filter @closedbell/agent setup:testnet   # idempotent: accounts, tokens, seed, HCS
+pnpm --filter @closedbell/agent setup:identity  # ledger + profile topics, publishes the HCS-14 profile
 pnpm --filter @closedbell/agent start          # API + risk loop on :8787
 pnpm dev:web                                    # app on :5173
 ```
 Analyst: set `LLM_API_KEY` (and optionally `LLM_BASE_URL`, `LLM_MODEL`) in `apps/agent/.env`. Without it the desk runs on the quote model alone.
-Optional: `VITE_WALLETCONNECT_PROJECT_ID` in `apps/web/.env` enables HashPack; without it the app trades through a labelled testnet demo agent.
+Optional: `VITE_WALLETCONNECT_PROJECT_ID` in `apps/web/.env` enables HashPack. Without it, a testnet deployment trades from its test taker account (shown in the top bar); on mainnet a wallet is required.
+x402: `X402_FACILITATOR_URL`, `X402_SIGNAL_TINYBARS`, `X402_HBAR_ORACLE_URL` (`off` to disable), `X402_MAX_PER_PAYMENT_TINYBARS`, `X402_MAX_DAILY_TINYBARS`. Defaults are the testnet values above.
 
 ## Deploy
 `DEPLOY_HOST=user@host DEPLOY_KEY=~/.ssh/key ./deploy/deploy.sh` builds the web app, syncs to `/opt/closedbell`, and runs it under systemd (`deploy/closedbell.service`); the agent serves the web app and API on one port, with Caddy (`deploy/Caddyfile`) for HTTPS. Run exactly one desk process per vault.
@@ -68,13 +78,15 @@ Optional: `VITE_WALLETCONNECT_PROJECT_ID` in `apps/web/.env` enables HashPack; w
 ## Checks
 ```bash
 cd apps/agent
-pnpm test            # 81 unit tests
+pnpm test            # 92 unit tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
 pnpm e2e:vault       # live testnet: deposit then withdraw
 pnpm risk:smoke      # one risk tick against the live vault
 ```
 
+## Moving to mainnet
+Every path that signs or moves value (fills, vault payouts, issuer swaps, the risk loop) goes through one gate, `executionBlocked()` in `apps/agent/src/config.ts`: the network config must match `HEDERA_NETWORK`, and mainnet needs `ALLOW_MAINNET_EXECUTION=true` exactly. Until then a mainnet process serves quotes and books read-only. The full checklist is in `docs/mainnet.md`.
+
 ## Notes
-- Stock prices use Pyth when the key is entitled to US equities; otherwise an unofficial Yahoo feed (labelled).
-- Mainnet execution is refused unless `ALLOW_MAINNET_EXECUTION=true`.
+- Stock prices use Pyth when the key is entitled to US equities for every symbol (probed once at start, so a process never mixes sources); otherwise an unofficial Yahoo feed (labelled).
 - Run vault settlements from a single process (they're serialised in-process).

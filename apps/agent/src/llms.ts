@@ -1,11 +1,11 @@
 /** Served at /llms.txt so LLM agents can discover how to trade with the desk. */
 export const LLMS_TXT = `# ClosedBell
 
-> An AI dealer for tokenized US stocks on Hedera testnet. It quotes firm two-sided prices 24/7,
+> An AI dealer for tokenized US stocks on Hedera. It quotes firm two-sided prices 24/7,
 > widens when the exchange is closed or an event is coming, and settles every trade as one atomic
 > Hedera transaction against its LP vault.
 
-Network: Hedera testnet. Tokens: cbUSD (6 decimals) and mock stock tokens mAAPL, mNVDA, mTSLA, mSPY,
+This deployment: Hedera testnet. Tokens: cbUSD (6 decimals) and test stock tokens mAAPL, mNVDA, mTSLA, mSPY,
 mQQQ, mMSFT, mGOOGL, mAMZN (8 decimals). Ids: GET /api/network.
 
 ## Trade (any agent)
@@ -25,6 +25,8 @@ Test dollars: POST /api/faucet {"account":"0.0.x"} (1,000 cbUSD per day).
 - GET /api/vault       LP vault NAV per share and holdings
 - GET /api/pnl         P&L split into spread earned, inventory, costs; recent fills
 - GET /api/risk/events risk-loop decisions (also on the HCS topic)
+- GET /api/ledger      hourly revenue and cost entries, as published to the HCS ledger topic
+- GET /api/identity    the desk's HCS-14 UAID and topics; agent card at /.well-known/agent.json
 
 ## Paid signal (x402)
 GET /api/x402/signal/{symbol} answers 402 with x402 v2 payment requirements: scheme "exact",
@@ -37,5 +39,5 @@ Listed in the facilitator's discovery directory. Earnings and spend: GET /api/x4
 An MCP server (stdio) wraps these tools: run \`pnpm --filter @closedbell/agent mcp\` with CLOSEDBELL_URL set.
 
 ## Rules
-Testnet only. Quotes expire; refused or paused quotes say why. Max quote $2,000. Never sign bytes you did not verify.
+Test tokens on testnet. Mainnet execution is off until ALLOW_MAINNET_EXECUTION is set after an audit. Quotes expire; refused or paused quotes say why. Max quote $2,000. Never sign bytes you did not verify.
 `;

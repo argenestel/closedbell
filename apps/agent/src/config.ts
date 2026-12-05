@@ -84,3 +84,16 @@ export function networkConfig(): NetworkConfig | null {
 }
 
 export const NETWORK_CONFIG_PATH = networkConfigPath;
+
+/**
+ * The one gate for everything that signs or moves value (fills, vault payouts, issuer swaps, the
+ * risk loop). The config must be for the network the process runs on, and mainnet needs an
+ * explicit ALLOW_MAINNET_EXECUTION=true, set only after the contracts and keys have been audited.
+ * Returns a reason when execution isn't allowed, or null when it is.
+ */
+export function executionBlocked(cfg: NetworkConfig | null = networkConfig(), network: string = env.HEDERA_NETWORK): string | null {
+  if (!cfg) return "network config missing";
+  if (cfg.network !== network) return `config is for ${cfg.network} but HEDERA_NETWORK is ${network}`;
+  if (cfg.network === "mainnet" && process.env.ALLOW_MAINNET_EXECUTION !== "true") return "mainnet execution is off (set ALLOW_MAINNET_EXECUTION=true after the audit)";
+  return null;
+}

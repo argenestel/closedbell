@@ -10,7 +10,7 @@ import type { MarketState } from "./quote.js";
 import { rebalanceOrder } from "./risk.js";
 
 // Book of $10,000: $5,000 cash, eight symbols at $100 with a $625 target each.
-function book(aaplTokens: number, opts: { cashOpen?: boolean; cashUsd?: number; source?: "testnet" | "simulated"; unitAnomaly?: boolean } = {}): MarkedBook {
+function book(aaplTokens: number, opts: { cashOpen?: boolean; cashUsd?: number; source?: "onchain" | "simulated"; unitAnomaly?: boolean } = {}): MarkedBook {
   const now = new Date("2026-12-01T16:00:00Z");
   const tokens = Object.fromEntries(SYMBOLS.map(s => [s, 6.25])) as Record<string, number>;
   tokens.AAPL = aaplTokens;
@@ -21,7 +21,7 @@ function book(aaplTokens: number, opts: { cashOpen?: boolean; cashUsd?: number; 
   } satisfies MarketState]));
   const bookValueUsd = cashUsd + Object.values(tokens).reduce((a, b) => a + b * 100, 0);
   return {
-    book: { source: opts.source ?? "testnet", cashUsd, tokens, dailyPnlUsd: 0, dailyLossLimitUsd: bookValueUsd * 0.02 },
+    book: { source: opts.source ?? "onchain", cashUsd, tokens, dailyPnlUsd: 0, dailyLossLimitUsd: bookValueUsd * 0.02 },
     bookValueUsd,
     prices: Object.fromEntries(SYMBOLS.map(s => [s, 100])),
     markets,

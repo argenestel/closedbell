@@ -1,5 +1,5 @@
 /**
- * ClosedBell HTTP API (testnet dealer).
+ * ClosedBell HTTP API: quotes, fills, the LP vault, books, x402 signal, identity.
  *   GET  /api/dealer               live two-sided quotes per symbol, inventory, limits
  *   POST /api/quote                firm, signed, expiring quote (symbol, side, sizeUsd)
  *   POST /api/fill/prepare|submit  atomic settlement against the vault
@@ -14,7 +14,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { deskAccountId, env, networkConfig } from "./config.js";
+import { deskAccountId, env, executionBlocked, networkConfig } from "./config.js";
 import { deskBalanceHbar, HASHSCAN } from "./hedera/client.js";
 import { readTape } from "./hedera/hcs.js";
 import { sessionReport } from "./market/clocks.js";
@@ -23,7 +23,7 @@ import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
 import { pnlSummary } from "./dealer/pnl.js";
 import { confirmFill, prepareFill, submitFill } from "./dealer/fill.js";
-import { demoTrade } from "./demo.js";
+import { testAccountTrade } from "./test-account.js";
 import { confirmDeposit, confirmWithdraw, depositInstructions, vaultSummary, withdrawInstructions } from "./vault/index.js";
 import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { analystSummary, runAnalyst, startAnalystLoop } from "./dealer/analyst.js";
@@ -87,7 +87,12 @@ app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50) }));
 app.get("/api/network", (c) => {
   const cfg = networkConfig();
   if (!cfg) return c.json({ error: "network not set up" }, 503);
-  return c.json({ network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, ledgerTopic: cfg.ledgerTopic, identityTopic: cfg.identityTopic, tokens: cfg.tokens });
+  const testAccount = cfg.network === "testnet" && process.env.TAKER_ALPHA_PRIVATE_KEY ? process.env.TAKER_ALPHA_ACCOUNT_ID ?? null : null;
+  return c.json({
+    network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, ledgerTopic: cfg.ledgerTopic, identityTopic: cfg.identityTopic, tokens: cfg.tokens,
+    execution: executionBlocked(cfg) ? "off" : "on",
+    testAccount,
+  });
 });
 
 app.get("/api/account/:id", async (c) => {
@@ -139,12 +144,12 @@ app.post("/api/fill/confirm", async (c) => {
   return c.json(r, r.ok ? 200 : 400);
 });
 
-/** Testnet demo agent: the web app's fallback when no browser wallet is configured. */
-app.post("/api/demo/trade", async (c) => {
+/** Testnet only: the web app's fallback when no browser wallet is configured. */
+app.post("/api/test-account/trade", async (c) => {
   const b = QuoteBody.safeParse(await c.req.json().catch(() => null));
   if (!b.success) return c.json({ ok: false, reason: "send {symbol, side, sizeUsd}" }, 400);
   try {
-    const r = await demoTrade(b.data.symbol, b.data.side, b.data.sizeUsd);
+    const r = await testAccountTrade(b.data.symbol, b.data.side, b.data.sizeUsd);
     return c.json(r, r.ok ? 200 : 400);
   } catch (err) {
     return c.json({ ok: false, reason: err instanceof Error ? err.message : String(err) }, 500);
@@ -342,7 +347,9 @@ if (existsSync(webDist)) {
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`ClosedBell desk on http://localhost:${info.port} (${env.HEDERA_NETWORK})`);
-  if (networkConfig()?.network === "testnet" && process.env.RISK_LOOP !== "0") {
+  const blocked = executionBlocked();
+  if (blocked) console.log(`risk loop off: ${blocked}`);
+  if (!blocked && process.env.RISK_LOOP !== "0") {
     startRiskLoop({ intervalMs: 30_000 });
     console.log("risk loop started (30s)");
     // Buy the market HBAR-USD price over x402 (cached; refreshed every X402_ORACLE_REFRESH_MIN).

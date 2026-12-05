@@ -1,0 +1,16 @@
+{
+  "network": "mainnet",
+  "issuer": "0.0.<issuer account>",
+  "vault": "0.0.<vault account>",
+  "hcsTopic": "0.0.<decision topic>",
+  "ledgerTopic": "0.0.<ledger topic, created by setup:identity>",
+  "identityTopic": "0.0.<profile topic, created by setup:identity>",
+  "tokens": {
+    "usd": { "id": "0.0.<stablecoin, e.g. USDC>", "symbol": "USDC", "decimals": 6 },
+    "lp": { "id": "0.0.<vault share token>", "symbol": "cbLP", "decimals": 6 },
+    "stocks": {
+      "AAPL": { "id": "0.0.<issuer-backed AAPL token>", "symbol": "AAPL", "decimals": 8 }
+    }
+  },
+  "createdAt": "<ISO time>"
+}

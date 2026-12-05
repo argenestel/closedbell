@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deskAccountId, env, networkConfig } from "../config.js";
+import { deskAccountId, env, executionBlocked, networkConfig } from "../config.js";
 import { publish } from "../hedera/hcs.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { markedBook, symbolRiskState, type MarkedBook, type SymbolRiskState } from "./desk.js";
@@ -64,7 +64,7 @@ async function announce(event: StateChange | Rebalance) {
 /** Drift is relative to the target stock allocation, independent of the other symbols' prices. */
 export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd) {
   const m = ctx.markets[symbol];
-  if (ctx.book.source !== "testnet" || !m.cashOpen || m.unitAnomaly) return null;
+  if (ctx.book.source !== "onchain" || !m.cashOpen || m.unitAnomaly) return null;
   const targetUsd = ctx.bookValueUsd / (2 * SYMBOLS.length);
   const fair = ctx.prices[symbol];
   const expectedTokens = ctx.book.tokens[symbol] ?? 0;
@@ -92,9 +92,10 @@ export interface RiskTickOptions {
 
 async function tick({ now }: RiskTickOptions = {}) {
   const cfg = networkConfig();
-  if (env.HEDERA_NETWORK !== "testnet" || cfg?.network !== "testnet") throw new Error("Risk loop requires a configured testnet vault");
+  const blocked = executionBlocked(cfg);
+  if (blocked || !cfg) throw new Error(`Risk loop can't run: ${blocked}`);
   if (deskAccountId() !== cfg.vault || env.HCS_TOPIC_ID !== cfg.hcsTopic || !cfg.hcsTopic) {
-    throw new Error("Risk publication requires the configured testnet vault and topic");
+    throw new Error("Risk publication requires the configured vault and topic");
   }
   const owner = `${process.pid}:${randomUUID()}`;
   if (!tryAcquireRiskTick(owner)) throw new Error("Another process is running a risk tick");

@@ -7,6 +7,7 @@
  */
 import { TokenBurnTransaction, TransferTransaction } from "@hashgraph/sdk";
 import { canonicalTxId } from "../hedera/client.js";
+import { executionBlocked } from "../config.js";
 import { readJournal, rejectDuplicate, vaultConfig, vaultNav, withdrawalPlan, EXIT_FEE_BPS, type Settlement } from "./nav.js";
 import { exclusive, finishSettlement, instructions, signingClient, startSettlement, submit, verifyTransfer, type FlowInstructions } from "./deposit.js";
 
@@ -27,6 +28,8 @@ export function batchLegs<T>(legs: T[], size = TOKENS_PER_TRANSFER): T[][] {
 export async function confirmWithdraw(txId: string): Promise<Settlement> {
   return exclusive(async () => {
     const cfg = vaultConfig();
+    const blocked = executionBlocked(cfg);
+    if (blocked) throw new Error(blocked);
     const client = signingClient();
     const canonical = canonicalTxId(txId);
     if (!canonical) throw new Error("malformed transaction id");

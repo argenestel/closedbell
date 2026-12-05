@@ -8,6 +8,7 @@
 import type { DAppConnector } from "@hashgraph/hedera-wallet-connect";
 
 export const WC_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined;
+const MAINNET = import.meta.env.VITE_HEDERA_NETWORK === "mainnet";
 
 let connector: DAppConnector | null = null;
 
@@ -23,11 +24,11 @@ async function getConnector(): Promise<DAppConnector> {
       url: window.location.origin,
       icons: [`${window.location.origin}/favicon.svg`],
     },
-    LedgerId.TESTNET,
+    MAINNET ? LedgerId.MAINNET : LedgerId.TESTNET,
     WC_PROJECT_ID,
     Object.values(wc.HederaJsonRpcMethod),
     [wc.HederaSessionEvent.ChainChanged, wc.HederaSessionEvent.AccountsChanged],
-    [wc.HederaChainId.Testnet],
+    [MAINNET ? wc.HederaChainId.Mainnet : wc.HederaChainId.Testnet],
   );
   await c.init({ logger: "error" });
   connector = c;

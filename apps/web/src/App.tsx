@@ -10,7 +10,7 @@ import { Vault } from "./Vault";
 import { WalletButton, useWallet } from "./WalletButton";
 import { age, compactUsd, duration, localDateTime, price } from "./format";
 import { Num, SPRING, USD } from "./motion";
-import { Empty, Logo, LookSwitcher, Pill, SkeletonRows, ThemeToggle, TokenIcon, useLook, useTheme } from "./ui";
+import { Empty, Logo, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
 import { useLive, useNow } from "./useLive";
 
 type Page = "trade" | "vault" | "activity" | "books" | "pools";
@@ -108,7 +108,6 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
 
 export function App() {
   const { theme, toggle } = useTheme();
-  const { look, setLook } = useLook();
   const now = useNow(30_000);
   const wallet = useWallet();
   const [page, setPage] = useState<Page>("trade");
@@ -182,7 +181,7 @@ export function App() {
                 : nextChange ? `Closed, opens in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "Exchange closed"}
             </span>
             <ThemeToggle theme={theme} onToggle={toggle} />
-            <WalletButton wallet={wallet} refreshKey={tick} />
+            <WalletButton wallet={wallet} refreshKey={tick} testAccount={net.data?.testAccount ?? null} />
           </div>
         </header>
 
@@ -213,6 +212,7 @@ export function App() {
                 fills={p?.fills ?? []}
                 network={network}
                 account={wallet.account}
+                testAccount={net.data?.testAccount ?? null}
                 onConnect={wallet.connect}
                 onFilled={refreshAll}
                 onOpenFill={setOpenFill}
@@ -375,8 +375,7 @@ export function App() {
         <FillDrawer fill={openFill} network={network} onClose={() => setOpenFill(null)} />
         <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error", actionButton: "toast-action" } }} />
         <footer className="foot">
-          <span>Hedera {network}. Stock tokens are testnet mocks priced from real markets.</span>
-          <LookSwitcher look={look} onChange={setLook} />
+          <span>{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet. Test stock tokens, priced from live markets."}</span>
           <nav aria-label="Links">
             {net.data && <a href={`https://hashscan.io/${network}/account/${net.data.vault}`} target="_blank" rel="noreferrer">Vault {net.data.vault}</a>}
             {net.data?.hcsTopic && <a href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} target="_blank" rel="noreferrer">Decision log (HCS)</a>}

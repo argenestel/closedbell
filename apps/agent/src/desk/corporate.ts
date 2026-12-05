@@ -23,7 +23,7 @@ export function corporateState(symbol: string, now = new Date()) {
   return { sharesPerToken: e.sharesPerToken, pending };
 }
 
-/** Stage an action (used by demo replays). */
+/** Stage an action (used by replays and tests). */
 export function announce(symbol: string, action: CorporateAction) {
   const e = registry.get(symbol);
   if (!e) throw new Error(`unknown symbol ${symbol}`);

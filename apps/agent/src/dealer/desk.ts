@@ -11,7 +11,7 @@ import { dailyRiskLimits } from "./pnl.js";
 import { DEFAULT_CONFIG, quote, type MarketState, type Quote, type TakerSide } from "./quote.js";
 
 export interface Book {
-  source: "simulated" | "testnet";
+  source: "simulated" | "onchain";
   cashUsd: number;
   tokens: Record<string, number>;
   dailyPnlUsd: number;
@@ -69,9 +69,8 @@ function simulatedHoldings(prices: Record<string, number>) {
 
 /** Value all holdings from one balance read and one session report per underlying. */
 export async function markedBook({ fresh = false, now = new Date() }: { fresh?: boolean; now?: Date } = {}): Promise<MarkedBook> {
-  if (env.HEDERA_NETWORK !== "testnet") throw new Error("Dealer requires Hedera testnet");
   const cfg = networkConfig();
-  if (cfg && cfg.network !== "testnet") throw new Error("Dealer config must select testnet");
+  if (cfg && cfg.network !== env.HEDERA_NETWORK) throw new Error(`Dealer config is for ${cfg.network} but HEDERA_NETWORK is ${env.HEDERA_NETWORK}`);
   const [balances, states] = await Promise.all([
     cfg ? balancesOf(cfg.vault, { fresh }) : null,
     Promise.all(SYMBOLS.map(symbol => marketState(symbol, now))),
@@ -93,7 +92,7 @@ export async function markedBook({ fresh = false, now = new Date() }: { fresh?: 
   }
   if (!Number.isFinite(bookValueUsd) || !(holdings.cashUsd >= 0)) throw new Error("Invalid vault value");
   const limits = balances ? dailyRiskLimits(bookValueUsd) : { dailyPnlUsd: 0, dailyLossLimitUsd: bookValueUsd * 0.02 };
-  const book: Book = { source: balances ? "testnet" : "simulated", ...holdings, ...limits };
+  const book: Book = { source: balances ? "onchain" : "simulated", ...holdings, ...limits };
   return { book, bookValueUsd, markets, prices };
 }
 

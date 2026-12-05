@@ -37,7 +37,7 @@ function useHistory(symbol: string) {
 }
 
 /** catalog: token-command */
-function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; reports: SessionReport[]; onPick: (s: string) => void }) {
+function TokenCommand({ open, onOpenChange, reports, onPick, network }: { open: boolean; onOpenChange: (o: boolean) => void; reports: SessionReport[]; onPick: (s: string) => void; network: string }) {
   const [active, setActive] = useState("");
   return (
     <Command.Dialog open={open} onOpenChange={onOpenChange} label="Select a stock token" value={active} onValueChange={setActive} className="cmdk">
@@ -48,7 +48,7 @@ function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; 
       </div>
       <Command.List>
         <Command.Empty>No stock token matches that.</Command.Empty>
-        <Command.Group heading="Stock tokens on Hedera testnet">
+        <Command.Group heading={`Stock tokens on Hedera ${network}`}>
           {reports.map((r) => {
             const prev = r.reference.previousClose;
             const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
@@ -194,7 +194,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   );
 }
 
-export function Trade({ symbol, onSymbol, reports, dealer, fills, network, account, onConnect, onFilled, onOpenFill }: {
+export function Trade({ symbol, onSymbol, reports, dealer, fills, network, account, testAccount, onConnect, onFilled, onOpenFill }: {
   symbol: string;
   onSymbol: (s: string) => void;
   reports: SessionReport[];
@@ -202,6 +202,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   fills: Fill[];
   network: string;
   account: string | null;
+  /** Testnet only: an account the desk signs for, so the app trades without a browser wallet. */
+  testAccount: string | null;
   onConnect: () => void;
   onFilled: (f: FillResult) => void;
   onOpenFill: (f: Fill) => void;
@@ -212,7 +214,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   const [flips, setFlips] = useState(0);
   const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<null | "signing" | "settling" | "demo">(null);
+  const [busy, setBusy] = useState<null | "signing" | "settling" | "test">(null);
   const [showWhy, setShowWhy] = useState(false);
   const reqId = useRef(0);
   // Phones: the ticket sits below the chart, so a bar at thumb reach brings it up while it's off screen.
@@ -307,14 +309,14 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
     }
   }
 
-  async function tradeAsDemo() {
+  async function tradeFromTestAccount() {
     try {
-      setBusy("demo");
-      const res = await api.demoTrade(symbol, side, size);
-      if (!res.ok) throw new Error(res.reason ?? "The demo trade didn't settle.");
-      done(res, "Demo agent");
+      setBusy("test");
+      const res = await api.testAccountTrade(symbol, side, size);
+      if (!res.ok) throw new Error(res.reason ?? "The trade didn't settle.");
+      done(res, `Test account ${testAccount}`);
     } catch (e) {
-      toast.error("Demo trade not completed", { description: e instanceof Error ? e.message : String(e) });
+      toast.error("Trade not completed", { description: e instanceof Error ? e.message : String(e) });
       void refresh();
     } finally {
       setBusy(null);
@@ -335,10 +337,11 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   else if (!q?.ok) cta = { label: q?.mode === "paused" ? "Desk paused" : "No quote", disabled: true };
   else if (busy === "signing") cta = { label: "Approve in your wallet", disabled: true };
   else if (busy === "settling") cta = { label: "Settling on Hedera", disabled: true };
-  else if (busy === "demo") cta = { label: "Demo agent trading", disabled: true };
+  else if (busy === "test") cta = { label: "Settling on Hedera", disabled: true };
   else if (account) cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: tradeWithWallet, disabled: false };
   else if (WC_PROJECT_ID) cta = { label: "Connect wallet to trade", onClick: onConnect, disabled: false };
-  else cta = { label: `${side === "buy" ? "Buy" : "Sell"} as demo agent`, onClick: tradeAsDemo, disabled: false };
+  else if (testAccount) cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: tradeFromTestAccount, disabled: false };
+  else cta = { label: "Wallet connection unavailable", disabled: true };
 
   return (
     <div className="workspace">
@@ -453,7 +456,9 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
             ? `Settles atomically on Hedera ${network}: both sides move in one transaction.`
             : WC_PROJECT_ID
               ? "Connect HashPack to trade from your own account."
-              : `Settles on Hedera ${network} from a test agent account.`}
+              : testAccount
+                ? `Settles atomically on Hedera ${network} from test account ${testAccount}.`
+                : "This deployment has no wallet connection configured."}
         </p>
       </aside>
 
@@ -465,7 +470,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
         </div>
       )}
 
-      <TokenCommand open={picking} onOpenChange={setPicking} reports={reports} onPick={onSymbol} />
+      <TokenCommand network={network} open={picking} onOpenChange={setPicking} reports={reports} onPick={onSymbol} />
     </div>
   );
 }

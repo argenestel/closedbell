@@ -23,13 +23,13 @@ export const EXIT_FEE_BPS = 10;
 
 export function vaultConfig(): NetworkConfig {
   const cfg = networkConfig();
-  if (env.HEDERA_NETWORK !== "testnet" || cfg?.network !== "testnet") throw new Error("vault is testnet only");
+  if (!cfg || cfg.network !== env.HEDERA_NETWORK) throw new Error(`vault config is not for ${env.HEDERA_NETWORK}`);
   return cfg;
 }
 
 export async function mirrorJson<T>(path: string): Promise<T> {
   vaultConfig();
-  const res = await fetch(`${MIRROR.testnet}/api/v1/${path}`, { signal: AbortSignal.timeout(20_000) });
+  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/${path}`, { signal: AbortSignal.timeout(20_000) });
   if (res.status === 404) throw new Error("not found on mirror node yet; retry in a few seconds");
   if (!res.ok) throw new Error(`mirror request failed (${res.status})`);
   return (await res.json()) as T;

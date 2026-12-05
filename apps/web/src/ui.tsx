@@ -45,45 +45,6 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: string; size?: number
   );
 }
 
-export const LOOKS = [
-  { id: "night", label: "After hours" },
-  { id: "tape", label: "Ticker tape" },
-  { id: "note", label: "Banknote" },
-  { id: "mono", label: "Board" },
-  { id: "harbor", label: "Harbor" },
-] as const;
-export type Look = (typeof LOOKS)[number]["id"];
-
-/** The look is booted in index.html before paint; this keeps it in sync when the reader switches. */
-export function useLook() {
-  const [look, setLook] = useState<Look>(() => (document.documentElement.dataset.look as Look) ?? "night");
-  useEffect(() => {
-    const d = document.documentElement;
-    d.dataset.look = look;
-    localStorage.setItem("cb-look", look);
-    const fonts = (window as unknown as { __LOOK_FONTS?: Record<string, string> }).__LOOK_FONTS;
-    const link = document.getElementById("look-font") as HTMLLinkElement | null;
-    if (fonts?.[look] && link) link.href = `https://fonts.googleapis.com/css2?family=${fonts[look]}&display=swap`;
-    const url = new URL(location.href);
-    url.searchParams.set("look", look);
-    history.replaceState(null, "", url);
-  }, [look]);
-  return { look, setLook };
-}
-
-export function LookSwitcher({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
-  return (
-    <div className="looks" role="radiogroup" aria-label="Look">
-      <span>Look</span>
-      {LOOKS.map((l) => (
-        <button key={l.id} role="radio" aria-checked={look === l.id} className={look === l.id ? "is-on" : ""} onClick={() => onChange(l.id)}>
-          {l.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function useTheme() {
   const [theme, setTheme] = useState<"dark" | "light">(() => (document.documentElement.dataset.theme as "dark" | "light") ?? "dark");
   useEffect(() => {

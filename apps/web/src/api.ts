@@ -73,6 +73,9 @@ export interface NetworkInfo {
   hcsTopic?: string;
   ledgerTopic?: string;
   identityTopic?: string;
+  /** "off" when this server won't sign (mainnet before ALLOW_MAINNET_EXECUTION). */
+  execution?: "on" | "off";
+  testAccount?: string | null;
   tokens: { usd: { id: string; symbol: string }; lp: { id: string; symbol: string }; stocks: Record<string, { id: string; symbol: string; decimals: number }> };
 }
 
@@ -167,7 +170,7 @@ export const api = {
   quote: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<DealerQuote>("/api/quote", { symbol, side, sizeUsd }),
   prepareFill: (quoteId: string, taker: string) => post<{ ok: boolean; txBase64?: string; expiresAt?: string; reason?: string }>("/api/fill/prepare", { quoteId, taker }),
   submitFill: (quoteId: string, signedTx: string) => post<FillResult>("/api/fill/submit", { quoteId, signedTx }),
-  demoTrade: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<FillResult & { quote?: DealerQuote }>("/api/demo/trade", { symbol, side, sizeUsd }),
+  testAccountTrade: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<FillResult & { quote?: DealerQuote }>("/api/test-account/trade", { symbol, side, sizeUsd }),
   faucet: (account: string) => post<{ ok: boolean; usd?: number; hashscan?: string; reason?: string }>("/api/faucet", { account }),
   vault: () => get<VaultNav>("/api/vault"),
   depositInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string; minUsd: number }>(`/api/vault/deposit?account=${account}`),
