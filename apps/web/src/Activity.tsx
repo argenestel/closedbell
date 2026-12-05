@@ -185,7 +185,7 @@ function PositionAgentTab() {
   return (
     <div className="pt-2">
       <p className="border-b py-3.5 text-sm text-muted-foreground">
-        Every {a.intervalMin} minutes the agent decides how much of each stock the vault should hold, from its holdings, prices, the analyst’s view and the day’s P&amp;L. The desk then trades toward it through the issuer while the exchange is open. Moves over {money(a.autoLimitUsd, 0)} wait for an operator; at most {money(a.dailyLimitUsd, 0)} a day.
+        Every {a.intervalMin} minutes the agent decides how much of each stock the vault should hold, from its holdings, prices, the analyst’s view and the day’s P&amp;L. The desk then trades toward it through the issuer while the exchange is open. Moves over ${a.autoLimitUsd.toLocaleString("en-US")} wait for an operator; at most ${a.dailyLimitUsd.toLocaleString("en-US")} a day.
         {a.lastRun && <> Last run {localDateTime(a.lastRun.at)}, {a.lastRun.ok ? a.lastRun.model : `failed: ${a.lastRun.error}`}.</>}
       </p>
 
@@ -218,7 +218,7 @@ function PositionAgentTab() {
           <li key={x.symbol} className="flex items-start justify-between gap-6 py-3.5">
             <span>
               <span className="block font-semibold">m{x.symbol}</span>
-              <span className="block text-sm text-muted-foreground">{x.reason}{x.at ? `, ${localDateTime(x.at)}` : ""}</span>
+              <span className="block text-sm text-muted-foreground">{x.reason.replace(/\.$/, "")}{x.at ? `, ${localDateTime(x.at)}` : ""}</span>
             </span>
             <span className={cn("shrink-0 text-sm font-bold", STANCE[x.stance].c)}>{STANCE[x.stance].label}</span>
           </li>
@@ -232,7 +232,7 @@ function PositionAgentTab() {
             <li key={x.txId} className="flex items-center justify-between gap-6 py-3.5">
               <span>
                 <span className="block font-semibold">{x.side === "redeem" ? "Sold" : "Bought"} {x.tokens.toFixed(4)} m{x.symbol}</span>
-                <span className="block text-sm text-muted-foreground">{x.reason}, {localDateTime(x.at)}</span>
+                <span className="block text-sm text-muted-foreground">{x.reason.replace(/\.$/, "")}, {localDateTime(x.at)}</span>
               </span>
               <ExtLink href={x.hashscan} className="shrink-0 text-sm">{money(x.usd)}</ExtLink>
             </li>
