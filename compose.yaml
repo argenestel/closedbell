@@ -1,29 +1,16 @@
 name: closedbell
-# The desk in one isolated container, published only through Tailscale Funnel.
-#   cp the two .env files into place (repo root .env and apps/agent/.env), then:
-#   TS_AUTHKEY=tskey-... docker compose up -d      (or leave TS_AUTHKEY unset and open the login link in `docker compose logs tailscale`)
-# The desk shares the Tailscale container's network: nothing listens on this machine or the LAN.
+# The desk in one locked-down container on a private Docker network (no ports on this machine or the LAN),
+# published by a tunnel container that reaches it as http://desk:8787.
+#   docker compose up -d                      desk + Cloudflare quick tunnel (no account; random trycloudflare.com URL)
+#   docker compose --profile tailscale up -d  also Tailscale Funnel (set TS_AUTHKEY) for a fixed *.ts.net URL
+#   deploy/docker/publish.sh                  points the Vercel site at the current tunnel URL (redeploys only if it changed)
 # Run ONE desk per vault: stop any other host (the Pi, a server) before starting this one.
 services:
-  tailscale:
-    image: tailscale/tailscale:stable
-    hostname: ${TS_HOSTNAME:-closedbell}
-    environment:
-      TS_AUTHKEY: ${TS_AUTHKEY:-}
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_USERSPACE: "true"
-      TS_SERVE_CONFIG: /config/serve.json
-    volumes:
-      - tailscale-state:/var/lib/tailscale
-      - ./deploy/docker/serve.json:/config/serve.json:ro
-    restart: unless-stopped
-
   desk:
     build: .
     image: closedbell-desk
-    network_mode: service:tailscale
-    depends_on: [tailscale]
     environment:
+      HOST: 0.0.0.0
       PUBLIC_URL: ${PUBLIC_URL:-https://closedbell-desk.vercel.app}
     volumes:
       - ./.env:/app/.env:ro
@@ -35,6 +22,30 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 640m
     pids_limit: 256
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://desk:8787
+    depends_on: [desk]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  tailscale:
+    profiles: [tailscale]
+    image: tailscale/tailscale:stable
+    hostname: ${TS_HOSTNAME:-closedbell}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./deploy/docker/serve.json:/config/serve.json:ro
     restart: unless-stopped
 
 volumes:
