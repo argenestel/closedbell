@@ -178,7 +178,7 @@ number-flow-react { font-variant-numeric: tabular-nums; }
 .leg-foot { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); }
 .kbd-hint { margin-left: auto; }
 .presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.presets button { padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.presets button { min-height: 28px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 .presets button:hover { color: var(--text); border-color: var(--line-strong); }
 .presets button.is-on { color: var(--text); border-color: var(--text); }
 .presets .muted { margin-left: auto; }
@@ -367,12 +367,16 @@ button.token-chip:hover { border-color: var(--line-strong); }
 .kv-list dt { color: var(--text-2); }
 .kv-list dd { margin: 0; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .kv-list code { overflow-wrap: anywhere; }
-.copy { flex: none; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.copy { flex: none; min-height: 26px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
 .copy:hover { color: var(--text); }
 
 /* responsive */
 @media (max-width: 960px) {
   .workspace, .vault-grid { grid-template-columns: 1fr; }
+  /* On one column the vault reads: what a share is worth, how to buy one, then what's inside. */
+  .vault-grid > div { display: contents; }
+  .vault-grid > .ticket { order: 1; }
+  .vault-grid .section { order: 2; }
   .ticket { position: static; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .facts div:nth-child(3) { border-left: 0; padding-left: 0; }
@@ -394,6 +398,8 @@ button.token-chip:hover { border-color: var(--line-strong); }
   .why li { grid-template-columns: 110px 1fr 46px; }
   .mini-fills button { grid-template-columns: 1fr auto; }
   .mini-fills button > :last-child { display: none; }
+  .section-head { flex-wrap: wrap; }
+  .section-head h2 { white-space: nowrap; }
   .risk-list li { grid-template-columns: 1fr auto; }
   .risk-list li > :last-child { grid-column: 1 / -1; }
   .summary { gap: 10px 24px; }
@@ -403,8 +409,10 @@ button.token-chip:hover { border-color: var(--line-strong); }
 /* look switcher (footer) */
 .looks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .looks span { margin-right: 4px; }
-.looks button { padding: 3px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
+.looks button { min-height: 26px; padding: 3px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
 .looks button:hover { color: var(--text); }
 .looks button.is-on { color: var(--text); border-color: var(--line-strong); }
 .num, .amount, .context-price > span, .summary dd, .ticker-item span { font-family: var(--num, inherit); }
 .status-stop-text { color: var(--stop); }
+.steps li.step-later, .steps li.step-later::marker { color: var(--text-3); }
+.steps li.step-later .leg-label { color: var(--text-3); }

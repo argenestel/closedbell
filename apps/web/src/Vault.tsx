@@ -151,6 +151,12 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
                   <button className="btn-secondary" onClick={() => void getInstructions()}>Get memo</button>
                 </div>
               </li>
+              {!ins && (
+                <>
+                  <li className="step-later"><p className="leg-label">Send {token} from HashPack with the memo shown here</p></li>
+                  <li className="step-later"><p className="leg-label">Paste the transaction id to {mode === "deposit" ? "credit your shares" : "get paid"}</p></li>
+                </>
+              )}
               {ins && (
                 <li>
                   <p className="leg-label">Send {valid ? `${n} ` : ""}{token} from HashPack with exactly this memo</p>
