@@ -53,7 +53,7 @@ export function WalletButton({ wallet, refreshKey, testAccount }: { wallet: Retu
     // No wallet connection on this deployment: say which account trades settle from instead of showing a dead button.
     return testAccount ? (
       <span className="account-chip" title="This testnet deployment has no wallet connection; trades settle from this test account.">
-        <span className="num">{testAccount}</span>
+        <span>Test account</span> <span className="num" style={{ color: "var(--text)" }}>{testAccount}</span>
       </span>
     ) : null;
   }

@@ -85,7 +85,6 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
     <section className="page">
       <div className="page-head">
         <h1>Vault</h1>
-        <p className="muted">Own a share of the dealer's book: you earn its spread and carry its inventory.</p>
       </div>
 
       <div className="vault-grid">

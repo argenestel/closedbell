@@ -27,7 +27,6 @@ function useHistory(symbol: string) {
   const [points, setPoints] = useState<PricePoint[]>([]);
   useEffect(() => {
     let live = true;
-    setPoints([]);
     const load = () => api.history(symbol).then((p) => live && setPoints(p)).catch(() => {});
     void load();
     const t = setInterval(load, 60_000);
@@ -144,6 +143,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   // Match the ticket: prefer the live quote for this stock, fall back to the desk's posted bid/ask.
   const band = quote?.ok && quote.symbol === symbol && quote.bid != null && quote.ask != null ? { lo: quote.bid, hi: quote.ask } : row?.bid != null && row?.ask != null ? { lo: row.bid, hi: row.ask } : undefined;
   const mine = fills.filter((f) => f.symbol === symbol).slice(0, 4);
+  const spreadBps = quote?.ok && quote.symbol === symbol && quote.components ? quote.components.halfSpreadBps : row?.halfSpreadBps ?? null;
 
   return (
     <section className="context" aria-label={`m${symbol} market`}>
@@ -183,7 +183,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
       />
 
       <dl className="facts">
-        <div><dt>Desk spread</dt><dd className="num">{row?.halfSpreadBps != null ? `±${(row.halfSpreadBps / 100).toFixed(2)}%` : row ? "not quoting" : "—"}</dd></div>
+        <div><dt>Desk spread</dt><dd className="num">{spreadBps != null ? `±${(spreadBps / 100).toFixed(2)}%` : row ? "not quoting" : "—"}</dd></div>
         <div><dt>Desk holds</dt><dd className="num">{row ? <>{row.inventoryTokens.toFixed(4)} m{symbol} <span className="muted">${row.inventoryValueUsd.toFixed(0)}</span></> : "—"}</dd></div>
         <div><dt>Trades settled</dt><dd className="num">{fills.filter((f) => f.symbol === symbol).length}</dd></div>
         <div><dt>Previous close</dt><dd className="num">{prev ? `$${prev.toFixed(2)}` : "—"}</dd></div>
@@ -205,9 +205,6 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
       ) : (
         <p className="muted small">No m{symbol} trades yet. The first one settles on Hedera and shows up here.</p>
       )}
-      <p className="agent-line small muted">
-        Agents trade this through the same desk: <code>POST /api/quote</code>, then sign the prepared transfer. <a href="/llms.txt" target="_blank" rel="noreferrer">Read llms.txt</a>
-      </p>
     </section>
   );
 }
@@ -371,7 +368,9 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
     }
   }
 
-  const q = quote;
+  const pending = valid && (debounced.size !== size || debounced.side !== side || debounced.symbol !== symbol);
+  const quoting = loading || pending;
+  const q = valid ? quote : null;
   const spreadPct = q?.ok && q.components ? q.components.halfSpreadBps / 100 : null;
   const totalBps = q?.ok && q.components ? q.components.halfSpreadBps : 0;
   const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
@@ -398,16 +397,13 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
       <aside className="ticket" aria-label="Order ticket" ref={ticketRef}>
         <header className="ticket-head">
           <Segmented label="Order side" value={side} onChange={(v) => { if (v !== side) flip(); }} options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} />
-          {q?.ok && q.expiresAt && !busy ? <ExpiryRing key={q.quoteId} expiresAt={q.expiresAt} ttlSec={ttl} /> : <span className="expiry muted small">{loading ? <Shimmer>Quoting</Shimmer> : null}</span>}
+          {q?.ok && q.expiresAt && !busy ? <ExpiryRing key={q.quoteId} expiresAt={q.expiresAt} ttlSec={ttl} /> : <span className="expiry muted small">{quoting ? <Shimmer>Quoting</Shimmer> : null}</span>}
         </header>
 
         <div className="leg">
           <div className="leg-top">
             <label className="leg-label" htmlFor="order-size">{side === "sell" ? "You sell" : unit === "tokens" ? "You buy" : "You pay"}</label>
-            <div className="unit-toggle" role="group" aria-label="Enter the order in">
-              <button aria-pressed={unit === "usd"} onClick={() => switchUnit("usd")}>Dollars</button>
-              <button aria-pressed={unit === "tokens"} onClick={() => switchUnit("tokens")} disabled={!unitPrice}>Tokens</button>
-            </div>
+            <Segmented size="sm" label="Enter the order in" value={unit} onChange={switchUnit} options={[{ value: "usd", label: "Dollars" }, { value: "tokens", label: "Tokens" }]} />
           </div>
           <div className="leg-row">
             {unit === "usd" && <span className="amount-prefix" aria-hidden="true">$</span>}
@@ -420,32 +416,30 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
             ))}
             {unit === "usd" && side === "sell" && <span className="muted small num">about {q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m{symbol}</span>}
           </div>
-          {balance && (
+          {holder && (
             <p className="balance small">
               <span className="muted">Available</span>
-              <span className="num">{side === "buy" ? `${balance.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD` : `${heldTokens.toFixed(6)} m${symbol}`}</span>
-              <button className="link" onClick={setMax} disabled={side === "buy" ? balance.usd <= 0 : heldTokens <= 0}>Max</button>
+              <span className="balance-val">
+                <span className="num">{!balance ? "…" : side === "buy" ? `${balance.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD` : `${heldTokens.toFixed(6)} m${symbol}`}</span>
+                <button className="link" onClick={setMax} disabled={!balance || (side === "buy" ? balance.usd <= 0 : heldTokens <= 0)}>Max</button>
+              </span>
             </p>
           )}
         </div>
 
-        <div className="flip-wrap">
-          <motion.button className="flip" onClick={flip} aria-label={side === "buy" ? "Switch to selling" : "Switch to buying"} animate={{ rotate: flips * 180 }} transition={SPRING.snappy} whileTap={{ scale: 0.92 }}>
-            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 4v12m0 0l-4-4m4 4l4-4" stroke="currentColor" strokeWidth="1.9" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </motion.button>
-        </div>
+        <div className="flip-wrap" />
 
         <div className="leg">
           <p className="leg-label">{side === "buy" && unit === "tokens" ? "You pay" : "You receive"}</p>
           <div className="leg-row">
-            <span className={`amount out${loading ? " is-stale" : ""}`}>
+            <span className={`amount out${quoting ? " is-stale" : ""}`}>
               {tokensOut
                 ? <Num value={q?.ok ? q.tokens ?? 0 : 0} format={{ minimumFractionDigits: 6, maximumFractionDigits: 6 }} />
                 : <Num value={q?.ok ? q.notionalUsd ?? 0 : 0} format={USD} />}
             </span>
             {tokensOut ? <TokenChip symbol={symbol} onClick={() => setPicking(true)} /> : <UsdChip />}
           </div>
-          <p className="leg-foot"><span>{tokensOut ? "Stock token, settled to your account" : side === "buy" ? `For about ${q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m${symbol}, settled to your account` : "Dollars, settled to your account"}</span><button className="kbd-hint" onClick={() => setPicking(true)} aria-label="Search stock tokens"><kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd></button></p>
+          {side === "buy" && unit === "tokens" && <p className="leg-foot"><span className="num">For about {q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m{symbol}</span></p>}
         </div>
 
         <div>

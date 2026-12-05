@@ -21,8 +21,8 @@ export function duration(ms: number): string {
 
 export function age(sec: number): string {
   if (sec < 90) return `${sec}s`;
-  if (sec < 5400) return `${Math.round(sec / 60)} min`;
-  if (sec < 129600) return `${Math.round(sec / 3600)} h`;
+  if (sec < 5400) return `${Math.round(sec / 60)}m`;
+  if (sec < 129600) return `${Math.round(sec / 3600)}h`;
   return `${Math.round(sec / 86400)} days`;
 }
 

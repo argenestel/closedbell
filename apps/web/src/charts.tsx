@@ -128,6 +128,15 @@ export function TimeChart({
     const vals = pts.map((p) => p.p).concat(band ? [band.lo, band.hi] : [], reference ? [reference.value] : []);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
+    // Without a quote band, keep at least a 0.5% span so tiny marks don't draw as cliffs.
+    if (!band) {
+      const minSpan = Math.abs((hi + lo) / 2) * 0.005;
+      if (hi - lo < minSpan) {
+        const mid = (hi + lo) / 2;
+        lo = mid - minSpan / 2;
+        hi = mid + minSpan / 2;
+      }
+    }
     const pad = (hi - lo || hi * 0.01) * 0.12;
     lo -= pad;
     hi += pad;
@@ -231,7 +240,7 @@ export function TimeChart({
               <div key={t.title} className={`chart-tag chart-tag-${t.kind} num`} style={{ top: t.y - 10, width: PAD.r - 6 }} title={t.title}>{t.text}</div>
             ))}
             {h && (
-              <div className="chart-tip" style={{ left: Math.min(Math.max(h.x, 70), width - 140), top: 0 }}>
+              <div className="chart-tip" style={{ left: Math.min(Math.max(h.x, 70), width - 140), top: 18 }}>
                 <b className="num">{format(h.p.p)}</b>
                 <span>{timeLabel(h.p.t)}</span>
               </div>

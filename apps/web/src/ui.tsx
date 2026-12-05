@@ -17,7 +17,6 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
     <div className="skeleton-rows" aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="skeleton-row">
-          <span className="sk sk-circle" />
           <span className="sk sk-line" style={{ width: `${40 + ((i * 17) % 35)}%` }} />
           <span className="sk sk-line sk-short" />
         </div>

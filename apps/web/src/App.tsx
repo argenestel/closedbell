@@ -98,7 +98,6 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
                 <div><dt>Counterparty</dt><dd><a href={`https://hashscan.io/${network}/account/${fill.taker}`} target="_blank" rel="noreferrer">{fill.taker}</a></dd></div>
                 <div><dt>Transaction</dt><dd><code>{fill.txId}</code> <button className="copy" onClick={() => { void navigator.clipboard?.writeText(fill.txId); toast("Copied", { description: fill.txId }); }}>Copy</button></dd></div>
               </dl>
-              <p className="muted small drawer-note">Both legs, the taker's payment and the vault's delivery, settled in this one Hedera transaction.</p>
               <a className="btn-secondary block" href={hashscanTx(network, fill.txId)} target="_blank" rel="noreferrer">Open on HashScan</a>
             </div>
           )}
@@ -199,7 +198,7 @@ export function App() {
               const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
               return (
                 <button key={r.symbol} aria-pressed={symbol === r.symbol} className={`ticker-item${symbol === r.symbol ? " is-on" : ""}`} onClick={() => setSymbol(r.symbol)}>
-                  <b>{r.symbol}</b>
+                  <b>m{r.symbol}</b>
                   <span className="num">${r.reference.price.toFixed(2)}</span>
                   {ch != null && <span className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}%</span>}
                 </button>
@@ -252,14 +251,13 @@ export function App() {
 
                 <Payments network={network} />
 
-                <section className="section" style={a && !a.configured ? { order: 1 } : undefined}>
+                {a?.configured && (
+                <section className="section">
                   <div className="section-head">
                     <h2>AI analyst</h2>
-                    <span className="muted small">{a?.configured ? `${a.model}, every ${a.intervalMin} min` : "off"}</span>
+                    <span className="muted small">{a.model}, every {a.intervalMin} min</span>
                   </div>
-                  {!a ? <SkeletonRows rows={2} /> : !a.configured ? (
-                    <p className="muted small">Off here. When on, it reads headlines and earnings dates and can widen or pause a stock, never tighten one.</p>
-                  ) : (
+                  {(
                     <>
                       <p className="muted small">
                         {a.lastRun ? `Last run ${localDateTime(a.lastRun.at)}${a.lastRun.ok ? `, read ${a.lastRun.inputs?.headlines ?? 0} headlines and ${a.lastRun.inputs?.earnings ?? 0} earnings dates.` : `, failed: ${a.lastRun.error}.`}` : "First run is pending."}
@@ -279,6 +277,7 @@ export function App() {
                     </>
                   )}
                 </section>
+                )}
 
                 <section className="section">
                   <div className="section-head"><h2>Risk agent</h2>{net.data?.hcsTopic && <a className="small" href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} target="_blank" rel="noreferrer">Decision log on HCS</a>}</div>
@@ -321,11 +320,11 @@ export function App() {
                   <h1>Books</h1>
                 </div>
                 <dl className="summary">
-                  <div><dt>Net P&L</dt><dd className={p && p.netPnlUsd < 0 ? "down" : "up"}><Num value={p?.netPnlUsd ?? 0} format={USD} /></dd></div>
-                  <div><dt>Spread earned</dt><dd className="up"><Num value={p?.spreadEarnedUsd ?? 0} format={USD} /></dd></div>
-                  <div><dt>Inventory</dt><dd className={p && p.inventoryPnlUsd < 0 ? "down" : "up"}><Num value={p?.inventoryPnlUsd ?? 0} format={USD} /></dd></div>
-                  <div><dt>Costs</dt><dd><Num value={-(p?.costsUsd ?? 0)} format={USD} /></dd></div>
-                  <div><dt>Book value</dt><dd><Num value={book} format={USD} /></dd></div>
+                  <div><dt>Net P&L</dt><dd className={!p ? "" : p.netPnlUsd < 0 ? "down" : "up"}>{p ? <Num value={p.netPnlUsd} format={USD} /> : "—"}</dd></div>
+                  <div><dt>Spread earned</dt><dd className={p ? "up" : ""}>{p ? <Num value={p.spreadEarnedUsd} format={USD} /> : "—"}</dd></div>
+                  <div><dt>Inventory</dt><dd className={!p ? "" : p.inventoryPnlUsd < 0 ? "down" : "up"}>{p ? <Num value={p.inventoryPnlUsd} format={USD} /> : "—"}</dd></div>
+                  <div><dt>Costs</dt><dd>{p ? <Num value={-p.costsUsd} format={USD} /> : "—"}</dd></div>
+                  <div><dt>Book value</dt><dd>{p || dealer.data ? <Num value={book} format={USD} /> : "—"}</dd></div>
                 </dl>
 
                 <section className="section">
@@ -345,12 +344,21 @@ export function App() {
                 <Economics pnl={p ?? null} net={net.data ?? null} />
 
                 <section className="section">
-                  <div className="section-head"><h2>Inventory by stock</h2><span className="section-meta">{oneMode && <span className="muted small">{MODE_NOTE[oneMode]}</span>}<button className="link" onClick={() => go("activity")}>All trades</button></span></div>
+                  <div className="section-head"><h2>Inventory</h2><span className="section-meta">{oneMode && <span className="muted small">{MODE_NOTE[oneMode]}</span>}<button className="link" onClick={() => go("activity")}>All trades</button></span></div>
                   {dealer.data ? (
                     <div className="table-scroll">
                       <table className="table">
-                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Holding</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th><th scope="col" className="r">Spread</th>{!oneMode && <th scope="col">Mode</th>}</tr></thead>
+                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Tokens</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th><th scope="col" className="r">Spread</th>{!oneMode && <th scope="col">Mode</th>}</tr></thead>
                         <tbody>
+                          <tr>
+                            <td><b>cbUSD</b> <span className="muted">cash</span></td>
+                            <td className="r num">{dealer.data.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="r num">${dealer.data.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="r num">{book ? ((dealer.data.cashUsd / book) * 100).toFixed(1) : "0.0"}%</td>
+                            <td className="r num muted">—</td>
+                            <td className="r num muted">—</td>
+                            {!oneMode && <td />}
+                          </tr>
                           {dealer.data.symbols.map((s) => (
                             <tr key={s.symbol} className="row-link" onClick={() => { setSymbol(s.symbol); go("trade"); }}>
                               <td><button className="row-btn" onClick={(e) => { e.stopPropagation(); setSymbol(s.symbol); go("trade"); }} aria-label={`Trade m${s.symbol}`}><b>m{s.symbol}</b></button> <span className="muted">{NAMES[s.symbol]}</span></td>
@@ -367,7 +375,7 @@ export function App() {
                     </div>
                   ) : <SkeletonRows rows={5} />}
                 </section>
-                <p className="muted small">Stock prices {reports[0] ? `updated ${age(reports[0].reference.ageSec)} ago` : "loading"}.</p>
+                
               </section>
             )}
 

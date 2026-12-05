@@ -5,9 +5,9 @@ import { Empty, SkeletonRows } from "./ui";
 import { useLive } from "./useLive";
 
 /** Small sums matter here (a signal sells for a fraction of a cent), so show enough digits to see them. */
-const money = (n: number) => {
+const money = (n: number, min = 2) => {
   const a = Math.abs(n);
-  const digits = a === 0 ? 2 : a < 0.01 ? 4 : a < 1 ? 3 : 2;
+  const digits = Math.max(min, a === 0 ? 2 : a < 0.01 ? 4 : a < 1 ? 3 : 2);
   return `${n < 0 ? "−" : ""}$${a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits })}`;
 };
 const topicUrl = (network: string, id: string) => `https://hashscan.io/${network}/topic/${id}`;
@@ -44,27 +44,27 @@ export function Economics({ pnl, net }: { pnl: PnlSummary | null; net: NetworkIn
             <caption className="sr-only">Revenue</caption>
             <thead><tr><th scope="col">Earned</th><th scope="col" className="r">USD</th></tr></thead>
             <tbody>
-              <tr><td>Trade spread<span className="econ-note">{pnl.fills.length} trades against the vault</span></td><td className="r num up">{money(pnl.spreadEarnedUsd)}</td></tr>
+              <tr><td>Trade spread<span className="econ-note">{pnl.fills.length} trades against the vault</span></td><td className="r num up">{money(pnl.spreadEarnedUsd, 3)}</td></tr>
               <tr>
                 <td>Signal sales<span className="econ-note">{pnl.serviceSales} paid over x402{signalHbar != null ? `, ${signalHbar} HBAR each` : ""}</span></td>
                 <td className="r num up">{money(pnl.serviceRevenueUsd)}</td>
               </tr>
             </tbody>
-            <tfoot><tr><th scope="row">Total</th><td className="r num">{money(revenue)}</td></tr></tfoot>
+            <tfoot><tr><th scope="row">Total</th><td className="r num">{money(revenue, 3)}</td></tr></tfoot>
           </table>
           <table className="table econ-table">
             <caption className="sr-only">Costs</caption>
             <thead><tr><th scope="col">Spent</th><th scope="col" className="r">USD</th></tr></thead>
             <tbody>
-              <tr><td>Hedera network fees<span className="econ-note">Settlement, HCS messages, rebalances</span></td><td className="r num">{money(-c.hedera)}</td></tr>
+              <tr><td>Hedera network fees</td><td className="r num">{money(-c.hedera)}</td></tr>
               <tr>
                 <td>Market data<span className="econ-note">{x?.spending.oracle ? `HBAR-USD bought over x402, ${hbarOf(x.spending.spentTodayTinybars)} of ${hbarOf(x.spending.maxDailyTinybars)} HBAR budget used today` : "HBAR-USD"}</span></td>
                 <td className="r num">{money(-c.data)}</td>
               </tr>
-              <tr><td>AI inference<span className="econ-note">Event-risk analyst</span></td><td className="r num">{money(-c.inference)}</td></tr>
-              <tr><td>Issuer fees<span className="econ-note">Minting and redeeming to rebalance</span></td><td className="r num">{money(-c["issuer-fee"])}</td></tr>
+              <tr><td>AI inference</td><td className="r num">{money(-c.inference)}</td></tr>
+              <tr><td>Issuer fees</td><td className="r num">{money(-c["issuer-fee"])}</td></tr>
             </tbody>
-            <tfoot><tr><th scope="row">Total</th><td className="r num">{money(-costs)}</td></tr></tfoot>
+            <tfoot><tr><th scope="row">Total</th><td className="r num">{money(-costs, 3)}</td></tr></tfoot>
           </table>
         </div>
         <p className="muted small econ-foot">
@@ -119,7 +119,7 @@ export function Economics({ pnl, net }: { pnl: PnlSummary | null; net: NetworkIn
               <dt>UAID (HCS-14)</dt>
               <dd>
                 <code className="uaid" title={id.data.uaid}>{id.data.uaid.split(";")[0]}</code>
-                <button className="link" onClick={() => { void navigator.clipboard.writeText(id.data!.uaid); toast.success("UAID copied"); }}>Copy</button>
+                <button className="copy" onClick={() => { void navigator.clipboard.writeText(id.data!.uaid); toast("Copied", { description: id.data!.uaid }); }}>Copy</button>
               </dd>
             </div>
             <div><dt>Account</dt><dd><a className="num" href={`https://hashscan.io/${network}/account/${id.data.account}`} target="_blank" rel="noreferrer">{id.data.account}</a></dd></div>
@@ -135,11 +135,11 @@ export function Economics({ pnl, net }: { pnl: PnlSummary | null; net: NetworkIn
 /** x402 on Activity: who paid the desk for signals, and what the desk paid for its own data. */
 export function Payments({ network }: { network: string }) {
   const x = useLive(api.x402, 30_000);
-  if (!x.data) return null;
+  if (!x.data) return <section className="section"><div className="section-head"><h2>Paid over x402</h2></div><SkeletonRows rows={2} /></section>;
   const { sales, spending } = x.data;
   const rows = [
-    ...sales.map((s) => ({ at: s.at, txId: s.txId, kind: "sale" as const, who: s.payer, what: s.resource.replace(/^https?:\/\/[^/]+/, ""), hbar: hbarOf(s.tinybars) })),
-    ...spending.recent.filter((r) => r.ok).map((r) => ({ at: r.at, txId: r.txId, kind: "spend" as const, who: new URL(r.url).hostname, what: new URL(r.url).pathname, hbar: hbarOf(r.tinybars) })),
+    ...sales.map((s) => ({ at: s.at, txId: s.txId, kind: "sale" as const, who: s.payer, what: `${s.resource.split("/").pop()} signal`, hbar: hbarOf(s.tinybars) })),
+    ...spending.recent.filter((r) => r.ok).map((r) => ({ at: r.at, txId: r.txId, kind: "spend" as const, who: "an x402 price oracle", what: `${new URL(r.url).pathname.split("/").pop()} price`, hbar: hbarOf(r.tinybars) })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return (
     <section className="section">
@@ -155,7 +155,7 @@ export function Payments({ network }: { network: string }) {
               <span className="muted small num">{localDateTime(r.at)}</span>
               <b className={r.kind === "sale" ? "up" : undefined}>{r.kind === "sale" ? "+" : "−"}{r.hbar} HBAR</b>
               <span>
-                {r.kind === "sale" ? <>Sold <code>{r.what}</code> to {r.who}</> : <>Bought <code>{r.what}</code> from {r.who}</>}
+                {r.kind === "sale" ? <>Sold a {r.what} to <span className="num">{r.who}</span></> : <>Bought the {r.what} from {r.who}</>}
                 {r.txId && <> <a className="small" href={`https://hashscan.io/${network}/transaction/${r.txId.replace("@", "-").replace(/\.(?=\d+$)/, "-")}`} target="_blank" rel="noreferrer">HashScan</a></>}
               </span>
             </li>
