@@ -494,10 +494,134 @@ export function createFillService(overrides: Partial<FillDeps> = {}) {
     return settle(quoteId, r, consensusIso(row.consensus_timestamp));
   }
 
-  return { prepareFill, submitFill, confirmFill };
+  /**
+   * Wallet fills by allowance: the taker has approved the vault (in their own wallet) to move exactly
+   * what they pay; the vault builds, signs, pays for and executes the whole swap at once, pulling the
+   * taker's side with an approved transfer. For sells, `sellUnits` is the exact stock amount approved:
+   * the desk pulls it and pays units × quoted bid, rounded down.
+   */
+  async function pullFill(quoteId: string, takerAccountId: string, opts: { sellUnits?: bigint } = {}): Promise<SettleResult> {
+    prune(Date.now());
+    const cfg = executionConfig();
+    if ("ok" in cfg) return cfg;
+    let taker: string;
+    try {
+      taker = AccountId.fromString(String(takerAccountId).trim()).toString();
+    } catch {
+      return refuse("invalid taker account id");
+    }
+    if (taker === cfg.vault || taker === cfg.issuer) return refuse("the vault and issuer cannot take quotes");
+    let q: Quote | null;
+    try {
+      q = await deps.lookup(String(quoteId));
+    } catch (e) {
+      return refuse(`quote lookup failed: ${message(e)}`);
+    }
+    if (!q) return refuse("unknown quote");
+    if (!q.ok) return refuse("quote was refused");
+    if (reservations.has(quoteId)) return refuse("quote already used");
+    const expires = Date.parse(q.expiresAt);
+    if (!(expires - Date.now() >= 1_000)) return refuse("quote expired");
+
+    const swap = swapLegs(q, cfg, taker);
+    if (!swap.ok) return swap;
+    let { legs, usdUnits, stockUnits } = swap;
+    if (q.side === "sell" && opts.sellUnits !== undefined) {
+      if (opts.sellUnits <= 0n) return refuse("nothing to sell");
+      stockUnits = opts.sellUnits;
+      try {
+        usdUnits = toUnits((Number(stockUnits) / 10 ** swap.stock.decimals) * q.price, swap.usd.decimals, false);
+      } catch {
+        return refuse("sale rounds to zero");
+      }
+      legs = [
+        { token: swap.usd.id, account: taker, amount: usdUnits },
+        { token: swap.usd.id, account: cfg.vault, amount: -usdUnits },
+        { token: swap.stock.id, account: cfg.vault, amount: stockUnits },
+        { token: swap.stock.id, account: taker, amount: -stockUnits },
+      ];
+    }
+
+    const r: Reservation = { stage: "submitting", taker, quote: q, createdAt: Date.now() };
+    reservations.set(quoteId, r);
+    let consensusAt: string;
+    try {
+      const inventory = await deps.balances(cfg.vault, { fresh: true });
+      const now = Date.now();
+      const [outToken, outUnits, have, decimals, label] = q.side === "buy"
+        ? [swap.stock.id, stockUnits, wholeUnits(inventory.stocks[q.symbol], swap.stock.decimals), swap.stock.decimals, swap.stock.symbol]
+        : [swap.usd.id, usdUnits, wholeUnits(inventory.usd, swap.usd.decimals), swap.usd.decimals, swap.usd.symbol];
+      if (have - reservedOut(outToken, r, now) < outUnits) {
+        throw refuse(`vault can't deliver ${Number(outUnits) / 10 ** decimals} ${label} right now`);
+      }
+      const txId = TransactionId.generate(AccountId.fromString(cfg.vault));
+      const memo = `closedbell:${quoteId}`;
+      const tx = new TransferTransaction()
+        .setTransactionId(txId)
+        .setNodeAccountIds(FILL_NODES.map((n) => AccountId.fromString(n)))
+        .setTransactionValidDuration(MAX_VALID_SEC)
+        .setMaxTransactionFee(MAX_FEE)
+        .setTransactionMemo(memo);
+      for (const leg of legs) {
+        if (leg.account === taker && leg.amount < 0n) tx.addApprovedTokenTransfer(leg.token, leg.account, Number(leg.amount));
+        else tx.addTokenTransfer(leg.token, leg.account, Number(leg.amount));
+      }
+      tx.freeze();
+      await deps.sign(tx);
+      r.prepared = {
+        txBase64: "", txId: canonicalTxId(txId.toString())!, bodies: [], legs, stockUnits, usdUnits,
+        stockDecimals: swap.stock.decimals, usdDecimals: swap.usd.decimals, validEnd: now + MAX_VALID_SEC * 1000,
+        summary: {
+          quoteId, symbol: q.symbol, side: q.side, taker, vault: cfg.vault,
+          tokens: Number(stockUnits) / 10 ** swap.stock.decimals, notionalUsd: Number(usdUnits) / 10 ** swap.usd.decimals,
+          price: q.price, fairValue: q.fairValue, stockTokenId: swap.stock.id, usdTokenId: swap.usd.id,
+          stockUnits: stockUnits.toString(), usdUnits: usdUnits.toString(), transactionId: txId.toString(),
+          nodeAccountIds: [...FILL_NODES], validDurationSec: MAX_VALID_SEC, maxFeeHbar: MAX_FEE.toBigNumber().toNumber(), memo,
+        },
+      };
+      consensusAt = await deps.execute(tx);
+    } catch (e) {
+      if (e && typeof e === "object" && (e as Refusal).ok === false) {
+        reservations.delete(quoteId);
+        return e as Refusal;
+      }
+      if (e instanceof SettlementError && e.final) {
+        reservations.delete(quoteId);
+        return refuse(pullFailure(e.status, q.symbol, q.side));
+      }
+      // Outcome unknown: look the transaction up shortly and book it if it settled.
+      r.stage = "pending";
+      const p = r.prepared;
+      if (p) setTimeout(() => void reconcilePull(quoteId, r).catch(() => {}), 8_000);
+      return refuse("settlement outcome unknown; check Activity in a minute");
+    }
+    return settle(quoteId, r, consensusAt);
+  }
+
+  async function reconcilePull(quoteId: string, r: Reservation) {
+    const p = r.prepared!;
+    const rows = await deps.mirror(p.txId);
+    const row = rows.find((t) => canonicalTxId(t.transaction_id) === p.txId && !t.scheduled && !t.nonce);
+    if (!row) return;
+    if (row.result === "SUCCESS" && r.stage === "pending") await settle(quoteId, r, consensusIso(row.consensus_timestamp));
+    else if (row.result !== "SUCCESS") reservations.delete(quoteId);
+  }
+
+  return { prepareFill, submitFill, confirmFill, pullFill };
+}
+
+/** Plain-language reason for a failed allowance swap. */
+export function pullFailure(status: string, symbol: string, side: TakerSide): string {
+  const paying = side === "buy" ? "cbUSD" : `m${symbol}`;
+  if (/ALLOWANCE/.test(status)) return `The approval in your wallet doesn't cover this trade. Approve the ${paying} amount and try again.`;
+  if (status === "INSUFFICIENT_TOKEN_BALANCE") return `Your wallet doesn't hold enough ${paying}.`;
+  if (status === "TOKEN_NOT_ASSOCIATED_TO_ACCOUNT") return `Your account isn't set up to hold ${side === "buy" ? `m${symbol}` : "cbUSD"} yet.`;
+  if (status === "ACCOUNT_FROZEN_FOR_TOKEN" || status === "ACCOUNT_KYC_NOT_GRANTED_FOR_TOKEN") return "This token isn't enabled for your account.";
+  return status;
 }
 
 const live = createFillService();
 export const prepareFill = live.prepareFill;
 export const submitFill = live.submitFill;
 export const confirmFill = live.confirmFill;
+export const pullFill = live.pullFill;

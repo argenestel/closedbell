@@ -271,3 +271,65 @@ test("the taker SDK verifies, signs and submits a prepared fill over HTTP", asyn
   assert.equal(traded.fill.notionalUsd, 25);
   assert.equal(executed.length, 1);
 });
+
+// ---------------------------------------------------------------- wallet fills by allowance
+
+function approvedLegs(tx: Transaction) {
+  assert.ok(tx instanceof TransferTransaction);
+  const out: { token: string; account: string; amount: number; approved: boolean }[] = [];
+  for (const t of (tx as unknown as { _tokenTransfers: { tokenId: { toString(): string }; accountId: { toString(): string }; amount: { toNumber(): number }; isApproved: boolean }[] })._tokenTransfers) {
+    out.push({ token: t.tokenId.toString(), account: t.accountId.toString(), amount: t.amount.toNumber(), approved: t.isApproved });
+  }
+  return out;
+}
+
+test("pull buy: the vault pays, signs and pulls the taker's cbUSD with an approved transfer", async () => {
+  let seen: Transaction | null = null;
+  const { fills, published } = service(quote("buy"), {
+    execute: async (tx) => {
+      assert.ok(vaultKey.publicKey.verifyTransaction(tx));
+      seen = tx;
+      return new Date().toISOString();
+    },
+  });
+  const res = unwrap(await fills.pullFill(quoteId, taker));
+  assert.equal(res.fill.taker, taker);
+  assert.deepEqual(published, ["fill"]);
+  const tx = seen!;
+  assert.equal(tx.transactionId?.accountId?.toString(), vault, "vault is the payer and spender");
+  const legs = approvedLegs(tx);
+  assert.deepEqual(legs.filter((l) => l.approved).map((l) => [l.token, l.account, l.amount]), [[usd.id, taker, -25_000_001]]);
+  assert.ok(legs.some((l) => l.token === stocks.AAPL.id && l.account === taker && l.amount === 25_000_001 && !l.approved));
+  assert.equal((await fills.pullFill(quoteId, taker)).ok, false, "one fill per quote");
+});
+
+test("pull sell: pulls exactly the approved token units and pays units × bid, rounded down", async () => {
+  let seen: Transaction | null = null;
+  const { fills } = service(quote("sell"), {
+    execute: async (tx) => {
+      seen = tx;
+      return new Date().toISOString();
+    },
+  });
+  const res = unwrap(await fills.pullFill(quoteId, taker, { sellUnits: 12_345_678n }));
+  const legs = approvedLegs(seen!);
+  assert.deepEqual(legs.filter((l) => l.approved).map((l) => [l.token, l.account, l.amount]), [[stocks.AAPL.id, taker, -12_345_678]]);
+  const paid = legs.find((l) => l.token === usd.id && l.account === taker)!.amount;
+  assert.equal(paid, Math.floor(0.12345678 * 99 * 1e6));
+  assert.equal(res.fill.tokens, 0.12345678);
+});
+
+test("pull: a missing allowance comes back as a plain reason and frees the quote", async () => {
+  let calls = 0;
+  const { fills } = service(quote("buy"), {
+    execute: async () => {
+      calls++;
+      if (calls === 1) throw new SettlementError("SPENDER_DOES_NOT_HAVE_ALLOWANCE", true);
+      return new Date().toISOString();
+    },
+  });
+  const first = await fills.pullFill(quoteId, taker);
+  assert.equal(first.ok, false);
+  assert.match((first as { reason: string }).reason, /approval in your wallet/);
+  assert.equal((await fills.pullFill(quoteId, taker)).ok, true);
+});

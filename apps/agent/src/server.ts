@@ -23,7 +23,8 @@ import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote } from "./dealer/desk.js";
 import { pnlSummary } from "./dealer/pnl.js";
 import { confirmFill, prepareFill, submitFill } from "./dealer/fill.js";
-import { testAccountTrade } from "./test-account.js";
+import { walletRoutes } from "./wallet/routes.js";
+import { startNavHistory, vaultEarnings } from "./vault/earnings.js";
 import { confirmDeposit, confirmWithdraw, depositInstructions, vaultSummary, withdrawInstructions } from "./vault/index.js";
 import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { analystSummary, runAnalyst, startAnalystLoop } from "./dealer/analyst.js";
@@ -128,11 +129,9 @@ app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50) }));
 app.get("/api/network", (c) => {
   const cfg = networkConfig();
   if (!cfg) return c.json({ error: "network not set up" }, 503);
-  const testAccount = cfg.network === "testnet" && process.env.TAKER_ALPHA_PRIVATE_KEY ? process.env.TAKER_ALPHA_ACCOUNT_ID ?? null : null;
   return c.json({
     network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, ledgerTopic: cfg.ledgerTopic, identityTopic: cfg.identityTopic, tokens: cfg.tokens,
     execution: executionBlocked(cfg) ? "off" : "on",
-    testAccount,
   });
 });
 
@@ -185,23 +184,19 @@ app.post("/api/fill/confirm", async (c) => {
   return c.json(r, r.ok ? 200 : 400);
 });
 
-/** Testnet only: the web app's fallback when no browser wallet is configured. */
-app.post("/api/test-account/trade", async (c) => {
-  const b = QuoteBody.safeParse(await c.req.json().catch(() => null));
-  if (!b.success) return c.json({ ok: false, reason: "send {symbol, side, sizeUsd}" }, 400);
-  try {
-    const r = await testAccountTrade(b.data.symbol, b.data.side, b.data.sizeUsd);
-    return c.json(r, r.ok ? 200 : 400);
-  } catch (err) {
-    return c.json({ ok: false, reason: err instanceof Error ? err.message : String(err) }, 500);
-  }
-});
-
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 app.get("/api/vault", async (c) => {
   try {
     return c.json(await cachedView("vault", 10_000, vaultSummary));
+  } catch (e) {
+    return c.json({ ok: false, reason: reason(e) }, 502);
+  }
+});
+
+app.get("/api/vault/earnings", async (c) => {
+  try {
+    return c.json(await cachedView("earnings", 30_000, vaultEarnings));
   } catch (e) {
     return c.json({ ok: false, reason: reason(e) }, 502);
   }
@@ -370,6 +365,8 @@ app.get("/.well-known/agent.json", (c) => {
   });
 });
 
+walletRoutes(app);
+
 app.get("/api/ledger", async (c) => {
   const topic = networkConfig()?.ledgerTopic;
   return c.json({ topic: topic ?? null, last: lastLedgerEntry(), entries: topic ? await readTopic(topic, 48) : [] });
@@ -400,6 +397,7 @@ serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefine
     setInterval(refresh, x402Settings().oracleRefreshMin * 60_000).unref();
     const account = deskAccountId();
     if (account && networkConfig()?.ledgerTopic) startLedgerLoop(account);
+    startNavHistory();
   }
   if ((env.LLM_API_KEY || env.LLM_FALLBACK_API_KEY) && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();
