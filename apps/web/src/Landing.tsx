@@ -58,7 +58,7 @@ export function Landing() {
         <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-5">
           <a className="flex items-center gap-2 text-[17px] font-bold no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
           <nav className="hidden items-center gap-7 text-[15px] font-semibold text-muted-foreground md:flex" aria-label="Sections">
-            <a href="#how" className="no-underline hover:text-foreground">How it works</a>
+            <a {...linkProps("/how")} className="no-underline hover:text-foreground">How it works</a>
             <a href="#earn" className="no-underline hover:text-foreground">Earn</a>
             <a href="#agents" className="no-underline hover:text-foreground">For agents</a>
           </nav>
@@ -114,7 +114,10 @@ export function Landing() {
         </section>
 
         <section id="how" className="scroll-mt-20 border-t py-16" style={moveStyle(true)}>
-          <h2 className="text-[32px] font-bold tracking-tight">How it works</h2>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h2 className="text-[32px] font-bold tracking-tight">How it works</h2>
+            <a {...linkProps("/how")} className="font-bold text-move no-underline hover:underline">Read the full guide</a>
+          </div>
           <ol className="mt-10 grid gap-10 md:grid-cols-3">
             {[
               ["The exchange closes", "The desk keeps quoting from the last real price, with a spread that widens the longer the market has been shut."],

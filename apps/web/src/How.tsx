@@ -1,0 +1,224 @@
+/**
+ * How ClosedBell works, in seven short parts. Every number on the page is live: the week's trading
+ * hours, a real quote, the vault's yield, and the desk agent's own heartbeat.
+ */
+import { ChevronDown } from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { api, type DealerQuote, type DealerStatus, type NetworkInfo, type PnlSummary, type SessionReport } from "./api";
+import { duration } from "./format";
+import { ExtLink, money, moveStyle, Pnl } from "./kit";
+import { linkProps } from "./route";
+import { useLive, useNow } from "./useLive";
+import { useOutcome } from "./WhatIf";
+
+const ago = (iso: string | undefined, now: number) => {
+  if (!iso) return "—";
+  const ms = Math.max(0, now - Date.parse(iso));
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s ago` : `${duration(ms)} ago`;
+};
+
+function Part({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <section className="border-t py-12">
+      <p className="text-sm font-bold text-move">{n}</p>
+      <h2 className="mt-1 text-[28px] leading-tight font-bold tracking-tight sm:text-[32px]">{title}</h2>
+      <div className="mt-5 text-[17px] leading-relaxed text-muted-foreground [&_b]:text-foreground">{children}</div>
+    </section>
+  );
+}
+
+/** The trading week as one bar: open sessions filled, closed hours tinted, a marker at now. */
+function WeekBar({ report, now }: { report: SessionReport; now: number }) {
+  const s = Date.parse(report.week.weekStart), e = Date.parse(report.week.weekEnd), span = e - s;
+  const at = (t: number) => `${((t - s) / span) * 100}%`;
+  const openMs = report.week.windows.reduce((sum, w) => sum + (Date.parse(w.end) - Date.parse(w.start)), 0);
+  const openH = openMs / 3_600_000, totalH = span / 3_600_000;
+  const days = Array.from({ length: 7 }, (_, i) => new Date(s + i * 86_400_000 + 12 * 3_600_000).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/New_York" }));
+  return (
+    <div className="mt-6 text-foreground">
+      <div className="relative h-12 overflow-hidden rounded-xl bg-night/15">
+        {report.week.windows.map((w) => (
+          <motion.div key={w.start} initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.5 }} className="absolute inset-y-0 origin-bottom bg-move" style={{ left: at(Date.parse(w.start)), width: `${((Date.parse(w.end) - Date.parse(w.start)) / span) * 100}%` }} />
+        ))}
+        {now > s && now < e && <div className="absolute inset-y-0 w-0.5 bg-foreground" style={{ left: at(now) }} />}
+      </div>
+      <div className="mt-2 grid grid-cols-7 text-center text-xs text-muted-foreground">{days.map((d) => <span key={d}>{d}</span>)}</div>
+      <div className="mt-5 flex flex-wrap gap-x-10 gap-y-2 text-[15px]">
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move align-middle" /><b>{openH.toFixed(1)} hours</b> the exchange is open</span>
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-night/40 align-middle" /><b>{(totalH - openH).toFixed(1)} hours</b> it's closed ({Math.round((1 - openH / totalH) * 100)}%)</span>
+      </div>
+    </div>
+  );
+}
+
+/** A last price, then the desk's bid and ask opening out toward the next open. */
+function SpreadPicture({ q }: { q: DealerQuote }) {
+  if (!q.ok || q.bid == null || q.ask == null || q.fairValue == null) return null;
+  const W = 600, H = 200, x0 = 70, y = 100, x1 = 560;
+  const spread = (q.ask - q.fairValue) / q.fairValue;
+  const h = Math.min(80, 28 + spread * 1500);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="mt-6 w-full max-w-[600px] text-foreground" role="img" aria-label="The desk's price widens after the close">
+      <path d={`M10,${y + 18} L30,${y + 8} L50,${y + 14} L${x0},${y}`} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <motion.path initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1 }} d={`M${x0},${y} C200,${y - h * 0.6} 380,${y - h} ${x1},${y - h}`} fill="none" stroke="var(--night)" strokeWidth="2.5" />
+      <motion.path initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1 }} d={`M${x0},${y} C200,${y + h * 0.6} 380,${y + h} ${x1},${y + h}`} fill="none" stroke="var(--night)" strokeWidth="2.5" />
+      <line x1={x0} x2={x1} y1={y} y2={y} stroke="currentColor" strokeOpacity="0.35" strokeDasharray="2 6" strokeWidth="2" strokeLinecap="round" />
+      <line x1={x0} x2={x0} y1={20} y2={H - 10} stroke="currentColor" strokeOpacity="0.25" />
+      <circle cx={x0} cy={y} r="6" fill="currentColor" />
+      <text x={x0 + 8} y={22} fontSize="13" fill="currentColor" opacity="0.6">4 PM close</text>
+      <text x={x1} y={y - h - 10} fontSize="14" fontWeight="700" fill="var(--night)" textAnchor="end">you buy at ${q.ask.toFixed(2)}</text>
+      <text x={x1} y={y + h + 22} fontSize="14" fontWeight="700" fill="var(--night)" textAnchor="end">you sell at ${q.bid.toFixed(2)}</text>
+      <text x={x1} y={y - 8} fontSize="13" fill="currentColor" opacity="0.6" textAnchor="end">last real price ${q.fairValue.toFixed(2)}</text>
+    </svg>
+  );
+}
+
+function SettlePicture({ q, symbol }: { q: DealerQuote; symbol: string }) {
+  if (!q.ok) return null;
+  const box = "flex w-36 flex-col items-center rounded-2xl border bg-card px-4 py-5 text-center sm:w-44";
+  return (
+    <div className="mt-6 flex items-center justify-between gap-3 text-foreground sm:justify-start sm:gap-6">
+      <div className={box}><span className="text-sm text-muted-foreground">Your wallet</span><b className="mt-1 text-lg">You</b></div>
+      <div className="flex flex-1 flex-col gap-3 sm:max-w-56">
+        <motion.div initial={{ x: -20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.6 }} className="flex items-center gap-2 text-sm font-semibold"><span className="h-0.5 flex-1 bg-foreground/30" /><span className="whitespace-nowrap">${(q.notionalUsd ?? 0).toFixed(2)} cbUSD</span><span>→</span></motion.div>
+        <motion.div initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.6, delay: 0.2 }} className="flex items-center gap-2 text-sm font-semibold text-move"><span>←</span><span className="whitespace-nowrap">{(q.tokens ?? 0).toFixed(4)} m{symbol}</span><span className="h-0.5 flex-1 bg-move/40" /></motion.div>
+        <p className="text-center text-xs text-muted-foreground">one Hedera transaction</p>
+      </div>
+      <div className={box}><span className="text-sm text-muted-foreground">The desk</span><b className="mt-1 text-lg">Vault</b></div>
+    </div>
+  );
+}
+
+function Status({ ok, label, value }: { ok: boolean | null; label: string; value: ReactNode }) {
+  return (
+    <li className="flex items-center justify-between gap-4 py-3">
+      <span className="flex items-center gap-3 text-foreground">
+        <span className={cn("size-2.5 shrink-0 rounded-full", ok == null ? "bg-muted-foreground/40" : ok ? "bg-up" : "bg-warn")} />
+        {label}
+      </span>
+      <span className="text-right text-[15px]">{value}</span>
+    </li>
+  );
+}
+
+const FAQ = [
+  ["What is a stock token?", "A token on Hedera that tracks one share-equivalent of a US stock. On testnet these are test tokens (mAAPL, mNVDA and so on), priced from the real market."],
+  ["Why is the price different from the last close?", "When the exchange is closed, nobody knows where the stock will open. The desk keeps quoting around the last real price and widens its buy and sell prices to cover how far the stock typically moves in that time."],
+  ["Can I lose money?", "Yes. If you buy after hours and the stock opens lower, or not high enough to cover the spread, you lose. The order card shows your break-even and the odds before you confirm."],
+  ["Who holds my money?", "You do, until you trade. Your wallet approves exactly the order amount; the desk then moves both sides in one Hedera transaction, or nothing moves."],
+  ["What does the vault earn, and what can it lose?", "It keeps the spread on every trade and the fees agents pay for its signal. It also holds the stock it sells and buys, so when those prices fall the share price falls with them."],
+  ["Is this real money?", "Not yet. Everything here runs on Hedera testnet with test tokens. Mainnet stays switched off until an audit."],
+];
+
+export function How({ reports, dealer, pnl, net, network }: { reports: SessionReport[]; dealer: DealerStatus | null; pnl: PnlSummary | null; net: NetworkInfo | null; network: string }) {
+  const now = useNow(5_000).getTime();
+  const earn = useLive(api.earnings, 120_000).data;
+  const ledger = useLive(api.ledger, 60_000).data;
+  const x402 = useLive(api.x402, 60_000).data;
+  const analyst = useLive(api.analyst, 120_000).data;
+  // A live example: the biggest mover the desk can fill, quoted for $100.
+  const sym = useMemo(() => {
+    const fill = reports.filter((r) => (dealer?.symbols.find((s) => s.symbol === r.symbol)?.maxBuyUsd ?? 1000) >= 100);
+    return [...fill].sort((a, b) => Math.abs((b.reference.price - (b.reference.previousClose ?? b.reference.price)) / b.reference.price) - Math.abs((a.reference.price - (a.reference.previousClose ?? a.reference.price)) / a.reference.price))[0]?.symbol ?? "NVDA";
+  }, [reports, dealer]);
+  const [q, setQ] = useState<DealerQuote | null>(null);
+  useEffect(() => { let live = true; api.quote(sym, "buy", 100).then((x) => live && setQ(x)).catch(() => {}); return () => void (live = false); }, [sym]);
+  const outcome = useOutcome(q?.ok ? q : null, "buy");
+  const report = reports.find((r) => r.symbol === sym) ?? reports[0];
+  const lastTick = pnl?.snapshots[pnl.snapshots.length - 1]?.at;
+  const tickFresh = lastTick ? now - Date.parse(lastTick) < 120_000 : null;
+  const quoting = dealer?.symbols.filter((s) => s.riskMode !== "paused").length ?? null;
+  const lastLedger = ledger?.entries[0];
+  const lastData = x402?.spending.recent.find((r) => r.ok)?.at ?? x402?.hbarUsd?.at;
+  const c = q?.ok ? q.components : undefined;
+
+  return (
+    <article style={moveStyle(true)} className="mx-auto max-w-3xl">
+      <h1 className="text-[40px] leading-tight font-extrabold tracking-tight sm:text-[52px]">How ClosedBell works</h1>
+      <p className="mt-3 text-lg text-muted-foreground">Seven short parts. Every number on this page is live.</p>
+
+      <Part n={1} title="The stock market is closed most of the week">
+        <p>US exchanges trade 9:30 AM to 4 PM New York time, Monday to Friday. Stock tokens on Hedera can move any time, but the real price stops when the exchange does. <b>ClosedBell is a dealer that keeps offering a firm price in those hours.</b></p>
+        {report && <WeekBar report={report} now={now} />}
+      </Part>
+
+      <Part n={2} title="How the desk prices a stock when it's closed">
+        <p>It starts from the <b>last real price</b> and quotes a price to buy and a price to sell around it. The longer the market has been shut, the further those two prices spread apart, because the stock could open somewhere else.</p>
+        {q?.ok && <SpreadPicture q={q} />}
+        {q?.ok && c && (
+          <ul className="mt-6 divide-y border-y text-[15px]">
+            <li className="flex justify-between py-3"><span>Desk fee</span><b className="tabular-nums">{(c.baseBps / 100).toFixed(2)}%</b></li>
+            {c.stalenessBps > 0 && <li className="flex justify-between py-3"><span>The stock may have moved since {report ? `the close ${duration((report.reference.ageSec ?? 0) * 1000)} ago` : "the close"}</span><b className="tabular-nums">{(c.stalenessBps / 100).toFixed(2)}%</b></li>}
+            {c.eventBps > 0 && <li className="flex justify-between py-3"><span>Events ahead (the open, earnings, news)</span><b className="tabular-nums">{(c.eventBps / 100).toFixed(2)}%</b></li>}
+            <li className="flex justify-between py-3 font-semibold text-foreground"><span>Each side of the price, m{sym} right now</span><span className="tabular-nums">±{(c.halfSpreadBps / 100).toFixed(2)}%</span></li>
+          </ul>
+        )}
+      </Part>
+
+      <Part n={3} title="You see the outcome before you buy">
+        {outcome ? (
+          <>
+            <p>Buy $100 of m{sym} right now and you break even if it opens above <b>${outcome.breakEven.toFixed(2)}</b>, {outcome.moveNeeded >= 0 ? "up" : "down"} {Math.abs(outcome.moveNeeded * 100).toFixed(1)}%. {outcome.chance != null && <>Judging by its typical move, that happens about <b>{Math.round(outcome.chance * 100)}% of the time</b>.</>} If it opens unchanged, you'd get back <b>{money(100 + outcome.pnlAt(outcome.F))}</b>.</p>
+            {outcome.chance != null && (
+              <div className="mt-6">
+                <div className="h-3 overflow-hidden rounded-full bg-secondary"><motion.div initial={{ width: 0 }} animate={{ width: `${Math.max(2, outcome.chance * 100)}%` }} transition={{ duration: 0.9 }} className="h-full rounded-full bg-move" /></div>
+                <p className="mt-2 text-sm">Chance of ending above break-even: {Math.round(outcome.chance * 100)}%</p>
+              </div>
+            )}
+            <p className="mt-5">The order card shows this for your exact order, and you can drag the opening price to see any result. <a className="font-semibold text-move no-underline hover:underline" {...linkProps(`/trade/${sym}`)}>Try it on m{sym}</a></p>
+          </>
+        ) : <p>The order card shows your break-even and the odds of reaching it for your exact order, before you confirm.</p>}
+      </Part>
+
+      <Part n={4} title="One transaction, and you approve the exact amount">
+        <p>Connect any browser wallet. When you buy, your wallet asks you to <b>approve exactly the order amount</b>, nothing more. The desk then moves your cbUSD and its stock token in <b>one Hedera transaction</b>: both sides happen, or neither does. Every trade has a HashScan link.</p>
+        {q?.ok && <SettlePicture q={q} symbol={sym} />}
+      </Part>
+
+      <Part n={5} title="Who's on the other side: the vault">
+        <p>Every trade is against the ClosedBell vault. It keeps the spread, and anyone can deposit cbUSD for a share of it. {earn && <>So far it earns <b>{earn.fees.apr != null ? `${(earn.fees.apr * 100).toFixed(1)}% a year` : "—"}</b> from fees.</>} {pnl && <>It also holds stock between trades, which moved it <Pnl value={pnl.inventoryPnlUsd} className="font-semibold" /> since launch.</>}</p>
+        <a className="mt-5 inline-flex h-11 items-center rounded-full border px-6 font-bold text-foreground no-underline hover:bg-accent" {...linkProps("/vault")}>See the vault</a>
+      </Part>
+
+      <Part n={6} title="The agent that runs the desk">
+        <p>The desk is an autonomous agent. Every 30 seconds it values its holdings, widens or pauses its prices, and enforces a daily loss limit. While the exchange is open it restocks through the issuer. Every decision goes to Hedera Consensus Service, and it publishes its earnings and costs every hour. It also sells a risk signal to other agents and buys its own price data, both over x402.</p>
+        <ul className="mt-6 divide-y rounded-2xl border px-5">
+          <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
+          <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
+          <Status ok={lastLedger ? now - Date.parse(lastLedger.at) < 2 * 3_600_000 : null} label="Hourly books on Hedera" value={lastLedger ? <>entry #{lastLedger.sequence}, {ago(lastLedger.at, now)}{net?.ledgerTopic && <> <ExtLink href={`https://hashscan.io/${network}/topic/${net.ledgerTopic}`}>view</ExtLink></>}</> : "—"} />
+          <Status ok={lastData ? now - Date.parse(lastData) < 2 * 3_600_000 : null} label="Buys its price data over x402" value={lastData ? `last bought ${ago(lastData, now)}` : "—"} />
+          <Status ok={x402?.enabled ?? null} label="Sells a risk signal to agents" value={x402 ? `${Number(x402.signal.priceTinybars) / 1e8} HBAR a call` : "—"} />
+          <Status ok={analyst ? analyst.configured : null} label="AI news analyst" value={analyst ? (analyst.configured ? `on, ${analyst.model}` : "off, no model key set") : "—"} />
+        </ul>
+        {net?.hcsTopic && <p className="mt-4 text-[15px]">Decision log: <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>topic {net.hcsTopic}</ExtLink></p>}
+      </Part>
+
+      <Part n={7} title="The risks, plainly">
+        <ul className="list-disc space-y-2 pl-5">
+          <li>After-hours prices are wide on purpose. Buying and selling back soon usually costs you the spread.</li>
+          <li>A stock can open far from its last price, in either direction. Your break-even and odds are estimates, not promises.</li>
+          <li>Vault depositors carry the stock the vault holds; its share price can fall.</li>
+          <li>This runs on Hedera testnet with test tokens. Nothing here is investment advice.</li>
+        </ul>
+      </Part>
+
+      <section className="border-t py-12">
+        <h2 className="text-[28px] font-bold tracking-tight">Questions</h2>
+        <div className="mt-4 divide-y border-y">
+          {FAQ.map(([qq, a]) => (
+            <details key={qq} className="group py-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[17px] font-semibold">{qq}<ChevronDown className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" /></summary>
+              <p className="mt-3 text-[16px] leading-relaxed text-muted-foreground">{a}</p>
+            </details>
+          ))}
+        </div>
+        <div className="mt-10 flex flex-wrap gap-3">
+          <a className="inline-flex h-12 items-center rounded-full bg-primary px-7 font-bold text-primary-foreground no-underline hover:opacity-90" {...linkProps(`/trade/${sym}`)}>Start trading</a>
+          <a className="inline-flex h-12 items-center rounded-full border px-7 font-bold no-underline hover:bg-accent" {...linkProps("/vault")}>Earn the spread</a>
+        </div>
+      </section>
+    </article>
+  );
+}

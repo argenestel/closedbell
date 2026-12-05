@@ -9,6 +9,7 @@ import { api, type SessionReport } from "./api";
 import { Activity } from "./Activity";
 import { Books } from "./Books";
 import { Earn } from "./Earn";
+import { How } from "./How";
 import { NAMES, Trade } from "./Trade";
 import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
@@ -23,8 +24,9 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "vault", label: "Earn" },
   { id: "activity", label: "Activity" },
   { id: "books", label: "Books" },
+  { id: "how", label: "How it works" },
 ];
-const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools" };
+const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools", how: "How it works" };
 const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
 
 function FillSheet({ fill, network, onClose }: { fill: Fill | null; network: string; onClose: () => void }) {
@@ -127,6 +129,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
     void nav.refresh();
     void dealer.refresh();
   };
+  const lastTick = pnl.data?.snapshots[pnl.data.snapshots.length - 1]?.at;
   const goTrade = (s: string) => navigate(pathFor("trade", s), { replace: page === "trade" });
 
   return (
@@ -158,12 +161,13 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
           )}
 
           <main className="mx-auto w-full max-w-[1200px] flex-1 px-5 pt-8 pb-28 md:pb-16">
-            {!anyOpen && nextChange && page !== "trade" && (
+            {!anyOpen && nextChange && page !== "trade" && page !== "how" && (
               <p className="mb-6 text-sm text-muted-foreground">After hours. The exchange opens in {duration(Date.parse(nextChange.at) - now.getTime())}.</p>
             )}
             {page === "trade" && <Trade symbol={symbol} onSymbol={goTrade} reports={reports} dealer={dealer.data} fills={pnl.data?.fills ?? []} network={network} wallet={wallet} onFilled={refreshAll} onOpenFill={setOpenFill} />}
             {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}
             {page === "activity" && <Activity pnl={pnl.data} net={net.data} network={network} onOpenFill={setOpenFill} />}
+            {page === "how" && <How reports={reports} dealer={dealer.data} pnl={pnl.data} net={net.data} network={network} />}
             {page === "books" && <Books pnl={pnl.data} dealer={dealer.data} dealerError={dealer.error} net={net.data} network={network} onTrade={goTrade} />}
             {page === "pools" && (
               <section>
@@ -183,17 +187,21 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
             )}
           </main>
 
-          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Main">
+          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Main">
             {PAGES.map((pg) => (
-              <a key={pg.id} aria-current={page === pg.id ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("py-3.5 text-center text-sm font-semibold no-underline", page === pg.id ? "text-foreground" : "text-muted-foreground")}>
-                {pg.label}
+              <a key={pg.id} aria-current={page === pg.id ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("py-3.5 text-center text-[13px] font-semibold no-underline", page === pg.id ? "text-foreground" : "text-muted-foreground")}>
+                {pg.id === "how" ? "Guide" : pg.label}
               </a>
             ))}
           </nav>
 
           <footer className="hidden border-t md:block">
             <div className="mx-auto flex max-w-[1200px] items-center justify-between px-5 py-6 text-sm text-muted-foreground">
-              <span>{network === "mainnet" ? "Hedera mainnet" : "Hedera testnet. Test stock tokens priced from live markets."}</span>
+              <a {...linkProps("/how")} className="flex items-center gap-2 no-underline hover:text-foreground">
+                <span className={cn("size-2 rounded-full", lastTick && now.getTime() - Date.parse(lastTick) < 120_000 ? "bg-up" : "bg-warn")} />
+                {lastTick ? `Desk agent ${now.getTime() - Date.parse(lastTick) < 120_000 ? "running" : "not checking in"}, last check ${duration(Math.max(60_000, now.getTime() - Date.parse(lastTick)))} ago` : "Desk agent status loading"}
+                <span className="hidden lg:inline">. {network === "mainnet" ? "Hedera mainnet." : "Hedera testnet, test tokens."}</span>
+              </a>
               <span className="flex gap-5">
                 {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault</ExtLink>}
                 {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Decision log</ExtLink>}

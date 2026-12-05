@@ -9,6 +9,7 @@ import { LineChart } from "./chart";
 import { age, etTime, localDateTime } from "./format";
 import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Pnl, Row, Section, SPRING, Stats, TextTabs } from "./kit";
 import { useOutcome, WhatIf } from "./WhatIf";
+import { linkProps } from "./route";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
 import type { Wallet } from "./WalletButton";
@@ -79,6 +80,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   const [range, setRange] = useState<RangeV>(() => (RANGES.some((r) => r.v === localStorage.getItem("cb-range")) ? (localStorage.getItem("cb-range") as RangeV) : "3d"));
   const [scrub, setScrub] = useState<PricePoint | null>(null);
   const reqId = useRef(0);
+  const [seenGuide, setSeenGuide] = useState(() => localStorage.getItem("cb-guide") === "1");
+  const dismissGuide = () => { localStorage.setItem("cb-guide", "1"); setSeenGuide(true); };
   const history = useHistory(symbol);
   const points = useMemo(() => lastSessions(history, RANGES.find((r) => r.v === range)!.n), [history, range]);
   useEffect(() => { if (step !== "working") { setStep("edit"); setResult(null); } }, [symbol, side]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -191,6 +194,15 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   return (
     <div style={moveStyle(up)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
       <div className="min-w-0">
+        {!seenGuide && (
+          <div className="mb-8 flex items-center justify-between gap-4 rounded-2xl bg-secondary px-5 py-4">
+            <p className="text-[15px]"><b>New here?</b> <span className="text-muted-foreground">See how after-hours prices, break-even and settlement work, in two minutes.</span></p>
+            <span className="flex shrink-0 items-center gap-4 text-sm font-bold">
+              <a {...linkProps("/how")} onClick={dismissGuide} className="text-move no-underline hover:underline">How it works</a>
+              <button onClick={dismissGuide} className="text-muted-foreground hover:text-foreground" aria-label="Dismiss">Dismiss</button>
+            </span>
+          </div>
+        )}
         <p className="text-sm font-semibold text-muted-foreground">{NAMES[symbol]}</p>
         <h1 className="mt-1 text-[44px] leading-none font-bold tracking-tight">{shown != null ? <Num value={shown} /> : "—"}</h1>
         <Change className="mt-2" value={dayUsd} pct={dayPct} label={scrub ? etTime(new Date(scrub.t).toISOString()) : open ? "Today" : "Last session"} />
