@@ -182,8 +182,10 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   else cta = { label: "Review order", onClick: () => setStep("review"), disabled: false };
 
   const mine = wallet.me?.positions?.find((p) => p.symbol === symbol);
-  const worth = deskRow?.bid != null ? heldTokens * deskRow.bid : null;
-  const paid = mine && mine.tokens > 0 ? mine.costUsd * Math.min(1, heldTokens / mine.tokens) : null;
+  // Wallet balances reach the mirror node a few seconds after a trade; until then, use the desk's own record.
+  const held = heldTokens > 0 ? heldTokens : mine?.tokens ?? 0;
+  const worth = deskRow?.bid != null ? held * deskRow.bid : null;
+  const paid = mine && mine.tokens > 0 ? mine.costUsd * Math.min(1, held / mine.tokens) : null;
   const recent = fills.filter((f) => f.symbol === symbol).slice(0, 6);
 
   return (
@@ -204,11 +206,11 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
           <TextTabs label="Chart range" value={range} onChange={(v) => { setRange(v); localStorage.setItem("cb-range", v); }} options={RANGES.map((r) => ({ v: r.v, l: r.l }))} />
         </div>
 
-        {wallet.address && (heldTokens > 0 || paid != null) && (
+        {wallet.address && held > 0 && (
           <Section title="Your position">
             <Stats cols={2} items={[
               { k: "Market value", v: worth != null ? <Num value={worth} /> : "—" },
-              { k: "Shares", v: heldTokens.toFixed(6) },
+              { k: "Shares", v: held.toFixed(6) },
               { k: "Average cost", v: mine?.avgPrice ? `$${mine.avgPrice.toFixed(2)}` : "—" },
               { k: "Total return", v: worth != null && paid != null ? <Pnl value={worth - paid} /> : "—" },
             ]} />
