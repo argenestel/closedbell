@@ -38,5 +38,10 @@ cd "$OUT"
 # vercel link writes a .env.local with a Vercel OIDC token; never upload it.
 rm -f .env.local .env
 printf ".env*\n" > .vercelignore
-vercel deploy --prod --yes $SCOPE 2>&1 | grep -oE "https://[a-z0-9.-]+\.vercel\.app" | sort -u | sed 's/^/deployed: /'
+LOG=$(vercel deploy --prod --yes $SCOPE 2>&1) || { echo "$LOG" | tail -20; exit 1; }
+if echo "$LOG" | grep -q '"readyState": "READY"'; then
+  echo "$LOG" | grep -oE '"(url|productionUrl)": "[^"]+"' | sed 's/^/deployed: /'
+else
+  echo "$LOG" | tail -20; echo "deploy did not reach READY" >&2; exit 1
+fi
 
