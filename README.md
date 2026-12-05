@@ -20,6 +20,21 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
+## Before and during Agentic Markets
+
+The event runs Dec 3 to Dec 10, 2026. Commit dates are left as they happened; `git log --since=2026-12-03` shows the work done at the event.
+
+**Existed before the event (Dec 1 and 2, 34 commits):** the session clock engine, the quote engine with the closed-market spread, the testnet deployment (vault, cbUSD, eight stock tokens, cbLP, HCS decision tape), atomic fills, the LP vault, the risk loop and issuer rebalancing, the DeepSeek event-risk analyst, the MCP server, the spread calibration against two years of gaps, and a first web app.
+
+**Built during the event (Dec 3 onward):**
+- **x402 on Hedera, both ways.** The desk sells its after-hours risk signal per call (verified and settled through the Blocky402 facilitator) and pays an x402 price oracle for its HBAR-USD price.
+- **HCS-14 identity** for the desk (a UAID with its profile on HCS) and an **hourly revenue and cost ledger published to HCS**.
+- **Books:** what the desk earned (spread, signal sales) and spent (network fees, market data, inference, issuer fees), per period, with the HCS entries.
+- **Inference cost accounting:** each analyst call books its token cost; a second provider takes over if the first fails.
+- **One mainnet gate:** everything that signs or moves money checks `ALLOW_MAINNET_EXECUTION`; mainnet is read-only without it.
+- **The web app, rebuilt:** a landing page with the live quote board, real URLs per page and stock, orders in dollars or tokens, balances, chart ranges, a fill receipt, Activity filters, and a code-split bundle.
+- **Running in production:** the web app on Vercel, the agent on an always-on host behind Tailscale Funnel, rootless deploy scripts, and fixes from running it (risk-lock recovery, memory caps, cached read views).
+
 ## How it works
 1. **Quote** — `POST /api/quote` returns a signed, expiring price. Half-spread = desk edge + possible drift since the last real print (volatility × √time) + pre-open width + size impact; mid skews with inventory. Paused 5 min before the open, on split-like moves, at the 2% daily loss stop.
 2. **Fill** — `POST /api/fill/prepare` builds one atomic TransferTransaction (taker pays, vault delivers, taker pays the fee) co-signed by the vault; the taker signs (HashPack via WalletConnect, or the SDK) and `POST /api/fill/submit` settles it. Byte-exact tamper checks, one fill per quote.

@@ -91,9 +91,9 @@ export function Vault({ nav, navError, net, account, onConnect, onChanged, onBoo
       <div className="vault-grid">
         <div>
           <dl className="summary">
-            <div><dt>Value per share</dt><dd>{nav ? <Num value={nav.navPerShare} format={{ style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "…"}</dd></div>
-            <div><dt>Book value</dt><dd>{nav ? <Num value={nav.bookValueUsd} format={USD} /> : "…"}</dd></div>
-            <div><dt>Shares</dt><dd>{nav ? <Num value={nav.sharesOutstanding} format={{ maximumFractionDigits: 0 }} /> : "…"}</dd></div>
+            <div><dt>Value per share</dt><dd>{nav ? <Num value={nav.navPerShare} format={{ style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "—"}</dd></div>
+            <div><dt>Book value</dt><dd>{nav ? <Num value={nav.bookValueUsd} format={USD} /> : "—"}</dd></div>
+            <div><dt>Shares</dt><dd>{nav ? <Num value={nav.sharesOutstanding} format={{ maximumFractionDigits: 0 }} /> : "—"}</dd></div>
           </dl>
 
 
