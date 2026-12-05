@@ -518,3 +518,57 @@ button.token-chip:hover { border-color: var(--line-strong); }
 .receipt-sub { margin-top: 4px; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.5; }
 .desk-down { margin: 0; padding: 10px max(24px, calc((100% - 1132px) / 2)); background: color-mix(in srgb, var(--down) 12%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--down) 35%, var(--line)); color: var(--text); font-size: var(--fs-sm); }
 .desk-loading { min-height: 100vh; }
+
+/* Nav tabs are links; they never get the body link underline. */
+.tab, .tab:hover, .brand { text-decoration: none; }
+
+/* Wallet picker */
+.menu-title { margin: 0 0 8px; color: var(--text-2); font-size: var(--fs-sm); }
+.wallet-choice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-row); background: none; font-weight: 600; text-align: left; }
+.wallet-choice:hover { background: var(--surface-2); }
+.wallet-choice img { border-radius: 6px; }
+.wallet-menu dd a { text-decoration: none; }
+
+/* Earn */
+.earn-head h1 { margin: 0; }
+.earn-head p { margin: 6px 0 0; max-width: 56ch; }
+.earn-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0; border-block: 1px solid var(--line); }
+.earn-stats > div { padding: 16px 0; }
+.earn-stats > div + div { padding-left: 20px; border-left: 1px solid var(--line); }
+.earn-stats dt { color: var(--text-2); font-size: var(--fs-sm); }
+.earn-stats dd { margin: 4px 0 0; font-size: 1.9rem; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; font-family: var(--num, inherit); }
+.earn-stats dd.earn-sub { margin-top: 2px; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); letter-spacing: 0; }
+.earn-stats dd.earn-sub.up { color: var(--up); }
+.earn-stats dd.earn-sub.down { color: var(--down); }
+.chart-placeholder { height: 180px; border-radius: var(--r-row); background: var(--surface-2); }
+
+.estimate-out { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 4px 0 18px; }
+.estimate-out > div { display: flex; flex-direction: column; gap: 2px; }
+.estimate-big { font-size: 1.45rem; font-weight: 650; font-family: var(--num, inherit); }
+.estimate-slider { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.estimate-slider-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.estimate-ticks { display: flex; justify-content: space-between; margin-top: -4px; }
+.estimate input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 99px; background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--surface-3) var(--fill, 0%)); outline-offset: 6px; }
+.estimate input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); box-shadow: var(--float); cursor: grab; }
+.estimate input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); cursor: grab; }
+
+.alloc-bar { display: flex; gap: 2px; height: 12px; border-radius: 99px; overflow: hidden; }
+.alloc-bar > span { flex-basis: 0; min-width: 3px; background: var(--accent); opacity: 0.75; }
+.alloc-bar > span:nth-child(odd) { opacity: 0.5; }
+.alloc-bar > span.is-cash { background: var(--text-3, var(--text-2)); opacity: 0.45; }
+.alloc-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.alloc-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.alloc-legend i { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); opacity: 0.65; }
+.alloc-legend i.is-cash { background: var(--text-3, var(--text-2)); opacity: 0.45; }
+
+.position { padding: 4px 2px 14px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.position .leg-label { margin: 0; }
+.position-value { margin: 2px 0; font-size: 1.6rem; font-weight: 650; }
+
+@media (max-width: 720px) {
+  .earn-stats { grid-template-columns: 1fr 1fr; }
+  .earn-stats > div:nth-child(3) { grid-column: 1 / -1; padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .earn-stats dd { font-size: 1.5rem; }
+  .estimate-out { grid-template-columns: 1fr 1fr; }
+  .estimate-out > div:last-child { grid-column: 1 / -1; }
+}

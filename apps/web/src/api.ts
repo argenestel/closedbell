@@ -75,12 +75,10 @@ export interface NetworkInfo {
   identityTopic?: string;
   /** "off" when this server won't sign (mainnet before ALLOW_MAINNET_EXECUTION). */
   execution?: "on" | "off";
-  testAccount?: string | null;
   tokens: { usd: { id: string; symbol: string }; lp: { id: string; symbol: string }; stocks: Record<string, { id: string; symbol: string; decimals: number }> };
 }
 
 export interface AccountView {
-  account: string;
   hbar: number;
   usd: number;
   lpShares: number;
@@ -94,6 +92,23 @@ export interface VaultNav {
   cashUsd: number;
   positions: { symbol: string; tokens: number; fairValue: number; valueUsd: number }[];
   at: string;
+}
+
+export interface VaultEarnings {
+  at: string;
+  since: string;
+  days: number;
+  navPerShare: number;
+  bookValueUsd: number;
+  sharesOutstanding: number;
+  fees: { spreadUsd: number; serviceUsd: number; costsUsd: number; netUsd: number; apr: number | null };
+  inventoryPnlUsd: number;
+  shareReturn: { sinceLaunch: number | null; week: number | null };
+  volume: { trades: number; usd: number; perDayUsd: number; avgSpreadBps: number | null; windowDays: number };
+  exposure: { stocksUsd: number; cashUsd: number; stockShare: number | null };
+  exitFeeBps: number;
+  minDepositUsd: number;
+  history: { at: string; navPerShare: number }[];
 }
 
 export interface PnlSummary {
@@ -170,17 +185,9 @@ export const api = {
   pools: () => get<Pool[]>("/api/pools"),
   dealer: () => get<DealerStatus>("/api/dealer"),
   network: () => get<NetworkInfo>("/api/network"),
-  account: (id: string) => get<AccountView>(`/api/account/${id}`),
   quote: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<DealerQuote>("/api/quote", { symbol, side, sizeUsd }),
-  prepareFill: (quoteId: string, taker: string) => post<{ ok: boolean; txBase64?: string; expiresAt?: string; reason?: string }>("/api/fill/prepare", { quoteId, taker }),
-  submitFill: (quoteId: string, signedTx: string) => post<FillResult>("/api/fill/submit", { quoteId, signedTx }),
-  testAccountTrade: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<FillResult & { quote?: DealerQuote }>("/api/test-account/trade", { symbol, side, sizeUsd }),
-  faucet: (account: string) => post<{ ok: boolean; usd?: number; hashscan?: string; reason?: string }>("/api/faucet", { account }),
   vault: () => get<VaultNav>("/api/vault"),
-  depositInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string; minUsd: number }>(`/api/vault/deposit?account=${account}`),
-  confirmDeposit: (txId: string) => post<{ ok: boolean; shares?: number; navPerShare?: number; reason?: string; hashscan?: string }>("/api/vault/deposit/confirm", { txId }),
-  withdrawInstructions: (account: string) => get<{ payTo: string; tokenId: string; memo: string }>(`/api/vault/withdraw?account=${account}`),
-  confirmWithdraw: (txId: string) => post<{ ok: boolean; usd?: number; feeUsd?: number; reason?: string }>("/api/vault/withdraw/confirm", { txId }),
+  earnings: () => get<VaultEarnings>("/api/vault/earnings"),
   pnl: () => get<PnlSummary>("/api/pnl"),
   riskEvents: () => get<{ events: RiskEvent[] }>("/api/risk/events").then((r) => r.events ?? []),
   analyst: () => get<AnalystSummary>("/api/analyst"),

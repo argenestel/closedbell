@@ -31,7 +31,8 @@ Work through this list in order. Nothing here is optional for real money.
 - [ ] Review the spending caps `X402_MAX_PER_PAYMENT_TINYBARS` and `X402_MAX_DAILY_TINYBARS`.
 
 ## 6. Web app
-- [ ] `VITE_WALLETCONNECT_PROJECT_ID` and `VITE_HEDERA_NETWORK=mainnet`. Without a wallet connection, mainnet has no way to trade (the test-account path is testnet only).
+- [ ] `VITE_HEDERA_NETWORK=mainnet`. Users connect their own browser wallet (chain 295); the test-funds endpoint is testnet only and returns an error on mainnet.
+- [ ] Set `SESSION_SECRET` on the agent (otherwise one is generated into `data/session-secret`) and keep it out of backups that others can read.
 - [ ] `PUBLIC_URL` on the agent so the agent card and profile carry the public address.
 
 ## 7. Turn it on

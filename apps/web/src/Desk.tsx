@@ -6,7 +6,7 @@ import { api, type PnlSummary, type RiskEvent, type SessionReport } from "./api"
 import { TimeChart } from "./charts";
 import { Economics, Payments } from "./Economics";
 import { NAMES, Trade, type Fill } from "./Trade";
-import { Vault } from "./Vault";
+import { Earn } from "./Earn";
 import { WalletButton, useWallet } from "./WalletButton";
 import { age, compactUsd, duration, localDateTime, price } from "./format";
 import { Num, Segmented, SPRING, USD } from "./motion";
@@ -16,7 +16,7 @@ import { linkProps, navigate, pathFor, type Page } from "./route";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "trade", label: "Trade" },
-  { id: "vault", label: "Vault" },
+  { id: "vault", label: "Earn" },
   { id: "activity", label: "Activity" },
   { id: "books", label: "Books" },
 ];
@@ -108,7 +108,7 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
 }
 
 
-const TITLES: Record<Page, string> = { trade: "Trade", vault: "Vault", activity: "Activity", books: "Books", pools: "Mainnet pools" };
+const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools" };
 
 export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
   const { theme, toggle } = useTheme();
@@ -127,7 +127,6 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   }, [page, symbol]);
   // Switching stocks replaces the URL instead of stacking history entries.
   const setSymbol = (s: string) => navigate(pathFor("trade", s), { replace: page === "trade" });
-  const [tick, setTick] = useState(0);
   const [openFill, setOpenFill] = useState<Fill | null>(null);
 
   const net = useLive(api.network, 300_000);
@@ -150,7 +149,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   const nextChange = reports.find((r) => r.nextCashChange)?.nextCashChange;
   const p = pnl.data;
   const refreshAll = () => {
-    setTick((t) => t + 1);
+    void wallet.refresh(true);
     void pnl.refresh();
     void nav.refresh();
     void dealer.refresh();
@@ -200,7 +199,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
                 : nextChange ? `Closed, opens in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "Exchange closed"}
             </span>
             <ThemeToggle theme={theme} onToggle={toggle} />
-            <WalletButton wallet={wallet} refreshKey={tick} testAccount={net.data?.testAccount ?? null} />
+            <WalletButton wallet={wallet} network={network} />
           </div>
         </header>
 
@@ -233,15 +232,13 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
                 dealer={dealer.data}
                 fills={p?.fills ?? []}
                 network={network}
-                account={wallet.account}
-                testAccount={net.data?.testAccount ?? null}
-                onConnect={wallet.connect}
+                wallet={wallet}
                 onFilled={refreshAll}
                 onOpenFill={setOpenFill}
               />
             )}
 
-            {page === "vault" && <Vault nav={nav.data} navError={nav.error} net={net.data} account={wallet.account} onConnect={wallet.connect} onChanged={refreshAll} onBooks={() => go("books")} />}
+            {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}
 
             {page === "activity" && (
               <section className="page">

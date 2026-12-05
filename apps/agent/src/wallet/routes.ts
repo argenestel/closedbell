@@ -25,7 +25,7 @@ import { accountOf, challenge, openSession, sessionAddress } from "./session.js"
 
 const CHAIN = { testnet: { chainId: 296, rpcUrl: "https://testnet.hashio.io/api" }, mainnet: { chainId: 295, rpcUrl: "https://mainnet.hashio.io/api" } } as const;
 const FUND_USD = 1_000;
-const FUND_HBAR = 10;
+const FUND_HBAR = 20;
 const FUND_WINDOW_MS = 24 * 3_600_000;
 const fundFile = resolve(import.meta.dirname, "../../data/wallet-fund.json");
 

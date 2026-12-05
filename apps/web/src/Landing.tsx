@@ -320,7 +320,7 @@ export function Landing() {
         <span>Hedera {network}. Test stock tokens priced from live markets. Not investment advice.</span>
         <span className="l-foot-links">
           <a {...linkProps("/trade")}>Trade</a>
-          <a {...linkProps("/vault")}>Vault</a>
+          <a {...linkProps("/vault")}>Earn</a>
           <a {...linkProps("/books")}>Books</a>
           <a {...linkProps("/activity")}>Activity</a>
         </span>

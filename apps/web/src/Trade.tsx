@@ -3,11 +3,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NAMES } from "./names";
-import { api, type AccountView, type DealerQuote, type DealerStatus, type FillResult, type PnlSummary, type PricePoint, type SessionReport } from "./api";
+import { api, type DealerQuote, type DealerStatus, type PnlSummary, type PricePoint, type SessionReport } from "./api";
 import { TimeChart } from "./charts";
 import { age, etTime, localDateTime } from "./format";
 import { Num, press, Segmented, Shimmer, SPRING, USD } from "./motion";
-import { signPrepared, WC_PROJECT_ID } from "./wallet";
+import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
+import type { Wallet } from "./WalletButton";
 
 export type Fill = PnlSummary["fills"][number];
 
@@ -209,33 +210,29 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   );
 }
 
-export function Trade({ symbol, onSymbol, reports, dealer, fills, network, account, testAccount, onConnect, onFilled, onOpenFill }: {
+export function Trade({ symbol, onSymbol, reports, dealer, fills, network, wallet, onFilled, onOpenFill }: {
   symbol: string;
   onSymbol: (s: string) => void;
   reports: SessionReport[];
   dealer: DealerStatus | null;
   fills: Fill[];
   network: string;
-  account: string | null;
-  /** Testnet only: an account the desk signs for, so the app trades without a browser wallet. */
-  testAccount: string | null;
-  onConnect: () => void;
-  onFilled: (f: FillResult) => void;
+  wallet: Wallet;
+  onFilled: () => void;
   onOpenFill: (f: Fill) => void;
 }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("100");
   /** Orders are entered in dollars or in stock tokens; the desk always quotes in dollars. */
   const [unit, setUnit] = useState<"usd" | "tokens">("usd");
-  const [balance, setBalance] = useState<AccountView | null>(null);
   const [picking, setPicking] = useState(false);
   // The last fill stays in the ticket until the order changes, so the next trade is one click away.
-  const [receipt, setReceipt] = useState<{ res: FillResult; side: "buy" | "sell"; who: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ res: Settled; side: "buy" | "sell" } | null>(null);
   useEffect(() => setReceipt(null), [symbol, side, amount, unit]);
   const [flips, setFlips] = useState(0);
   const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<null | "signing" | "settling" | "test">(null);
+  const [busy, setBusy] = useState<null | "estimating" | "wallet" | "confirming" | "settling">(null);
   const [showWhy, setShowWhy] = useState(false);
   const reqId = useRef(0);
   // Phones: the ticket sits below the chart, so a bar at thumb reach brings it up while it's off screen.
@@ -269,14 +266,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
     setUnit(u);
   };
 
-  // What the trading account holds, so the ticket can say what's available and fill "Max".
-  const holder = account ?? testAccount;
-  useEffect(() => {
-    if (!holder) return setBalance(null);
-    let live = true;
-    api.account(holder).then((b) => live && setBalance(b)).catch(() => {});
-    return () => { live = false; };
-  }, [holder, fills.length]);
+  // What the connected wallet holds, so the ticket can say what's available and fill "Max".
+  const balance = wallet.me?.balances ?? null;
   const heldTokens = balance?.stocks[symbol] ?? 0;
   const setMax = () => {
     if (!balance || !unitPrice) return;
@@ -326,49 +317,49 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
     setFlips((f) => f + 1);
   };
 
-  const done = (res: FillResult, who: string) => {
-    setReceipt({ res, side, who });
-    toast.success(`${who} ${side === "buy" ? "bought" : "sold"} m${symbol}`, {
-      description: `${res.fill?.tokens.toFixed(6)} at $${res.fill?.price.toFixed(2)}. Settled on Hedera ${network}.`,
+  const done = (res: Settled) => {
+    setReceipt({ res, side });
+    toast.success(`You ${side === "buy" ? "bought" : "sold"} m${symbol}`, {
+      description: `${res.fill?.tokens.toFixed(6)} at $${res.fill?.price.toFixed(2)}, settled on Hedera.`,
       action: res.hashscan ? { label: "HashScan", onClick: () => window.open(res.hashscan, "_blank", "noopener") } : undefined,
     });
-    onFilled(res);
+    onFilled();
     void refresh();
   };
 
-  async function tradeWithWallet() {
-    if (!quote?.ok || !quote.quoteId || !account) return;
+  /** Approve exactly what this order pays in the wallet, then the desk settles both sides in one transaction. */
+  async function trade() {
+    const cfg = wallet.cfg;
+    if (!q?.ok || !wallet.token || !wallet.address || !cfg) return;
+    const stock = cfg.tokens.stocks[symbol];
+    if (!stock) return;
     try {
-      setBusy("signing");
-      const prep = await api.prepareFill(quote.quoteId, account);
-      if (!prep.ok || !prep.txBase64) throw new Error(prep.reason ?? "The desk couldn't prepare this trade.");
-      const signed = await signPrepared(prep.txBase64);
+      const p = await wallet.getProvider();
+      await ensureChain(p, cfg);
+      let units: bigint, token: string;
+      let body: Parameters<typeof walletApi.trade>[1];
+      if (side === "buy") {
+        const usd = Math.round(size * 100) / 100;
+        units = BigInt(Math.round(usd * 10 ** cfg.tokens.usd.decimals));
+        token = cfg.tokens.usd.evm;
+        body = { symbol, side, sizeUsd: usd, minOut: (q.tokens ?? 0) * 0.99 };
+      } else {
+        const tokens = unit === "tokens" ? entered : q.tokens ?? 0;
+        units = BigInt(Math.floor(tokens * 10 ** stock.decimals));
+        token = stock.evm;
+        body = { symbol, side, units: units.toString(), minOut: tokens * (q.price ?? 0) * 0.99 };
+      }
+      await approve(p, wallet.address, token, cfg.vaultEvm, units, setBusy);
       setBusy("settling");
-      const res = await api.submitFill(quote.quoteId, signed);
+      const res = await walletApi.trade(wallet.token, body);
       if (!res.ok) throw new Error(res.reason ?? "The trade didn't settle.");
-      done(res, "You");
+      done(res);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(/TOKEN_NOT_ASSOCIATED/i.test(msg) ? "Your account can't hold this token yet" : "Trade not completed", {
-        description: /TOKEN_NOT_ASSOCIATED/i.test(msg) ? "Associate it once from your wallet, then trade again." : msg,
-      });
+      if (!isUserRejection(e)) toast.error("Trade not completed", { description: e instanceof Error ? e.message : String(e) });
       void refresh();
     } finally {
       setBusy(null);
-    }
-  }
-
-  async function tradeFromTestAccount() {
-    try {
-      setBusy("test");
-      const res = await api.testAccountTrade(symbol, side, size);
-      if (!res.ok) throw new Error(res.reason ?? "The trade didn't settle.");
-      done(res, `Test account ${testAccount}`);
-    } catch (e) {
-      toast.error("Trade not completed", { description: e instanceof Error ? e.message : String(e) });
-      void refresh();
-    } finally {
-      setBusy(null);
+      void wallet.refresh(true);
     }
   }
 
@@ -383,16 +374,17 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   const spreadCost = q?.ok && q.tokens && q.fairValue && q.bid != null && q.ask != null ? Math.abs((side === "buy" ? q.ask : q.bid) - q.fairValue) * q.tokens : null;
   const skew = q?.ok && q.components ? q.components.skewBps : 0;
 
+  const short = balance && q?.ok && (side === "buy" ? balance.usd < size : heldTokens < (unit === "tokens" ? entered : q.tokens ?? 0));
   let cta: { label: string; onClick?: () => void; disabled: boolean };
-  if (!valid) cta = { label: unit === "usd" || !maxTokens ? "Enter $1 to $2,000" : `Enter up to ${maxTokens.toFixed(4)} m${symbol}`, disabled: true };
-  else if (!q?.ok) cta = { label: q?.mode === "paused" ? "Desk paused" : "No quote", disabled: true };
-  else if (busy === "signing") cta = { label: "Approve in your wallet", disabled: true };
+  if (busy === "estimating" || busy === "wallet") cta = { label: "Approve in your wallet", disabled: true };
+  else if (busy === "confirming") cta = { label: "Confirming approval", disabled: true };
   else if (busy === "settling") cta = { label: "Settling on Hedera", disabled: true };
-  else if (busy === "test") cta = { label: "Settling on Hedera", disabled: true };
-  else if (account) cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: tradeWithWallet, disabled: false };
-  else if (WC_PROJECT_ID) cta = { label: "Connect wallet to trade", onClick: onConnect, disabled: false };
-  else if (testAccount) cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: tradeFromTestAccount, disabled: false };
-  else cta = { label: "Wallet connection unavailable", disabled: true };
+  else if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet…" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
+  else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds…" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD to start`, onClick: () => void wallet.fund(), disabled: wallet.funding };
+  else if (!valid) cta = { label: unit === "usd" || !maxTokens ? "Enter $1 to $2,000" : `Enter up to ${maxTokens.toFixed(4)} m${symbol}`, disabled: true };
+  else if (!q?.ok) cta = { label: q?.mode === "paused" ? "Desk paused" : "No quote", disabled: true };
+  else if (short) cta = { label: side === "buy" ? "Not enough cbUSD" : `Not enough m${symbol}`, disabled: true };
+  else cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: () => void trade(), disabled: false };
 
   return (
     <div className="workspace">
@@ -420,7 +412,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
             ))}
             {unit === "usd" && side === "sell" && <span className="muted small num">about {q?.ok && q.tokens ? q.tokens.toFixed(6) : "…"} m{symbol}</span>}
           </div>
-          {holder && (
+          {wallet.address && balance && (
             <p className="balance small">
               <span className="muted">Available</span>
               <span className="balance-val">
@@ -455,12 +447,9 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
           ) : q?.ok ? (
             <div className={`status status-${q.mode === "open" ? "fill" : "hold"}`}>
               <p className="status-line">
-                <b>{q.mode === "open" ? "Live price, tight quote" : "Exchange closed, wider quote"}</b>
+                <b>{q.mode === "open" ? "Live price" : `Closed${nextOpen ? `, opens ${etTime(nextOpen)}` : ""}`}</b>
                 {q.mode !== "open" && <span className="num">±{spreadPct?.toFixed(2)}%</span>}
               </p>
-              {q.mode !== "open" && (
-                <p className="status-why">The extra width covers how far the price could move in the {age(q.referenceAgeSec ?? 0)} since the last real print{nextOpen ? `. Opens ${etTime(nextOpen)}` : ""}.</p>
-              )}
             </div>
           ) : null}
         </div>
@@ -493,6 +482,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
                       </li>
                     );
                   })}
+                  {q.mode !== "open" && <li className="why-note">The last real price is {age(q.referenceAgeSec ?? 0)} old; the extra width covers how far it could move before the open.</li>}
                   {q.reasons?.filter((r) => r.includes("AI analyst")).map((r) => (
                     <li key={r} className="why-note">{r.replace(/^event risk: /, "")}</li>
                   ))}
@@ -510,11 +500,11 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
         {receipt?.res.fill && (
           <div className="receipt" role="status">
             <p className="receipt-line">
-              <b>{receipt.who === "You" ? "You" : "Test account"} {receipt.side === "buy" ? "bought" : "sold"} <span className="num">{receipt.res.fill.tokens.toFixed(6)}</span> m{symbol}</b>
+              <b>You {receipt.side === "buy" ? "bought" : "sold"} <span className="num">{receipt.res.fill.tokens.toFixed(6)}</span> m{symbol}</b>
               <span className="num">at ${receipt.res.fill.price.toFixed(2)}</span>
             </p>
             <p className="receipt-sub">
-              Settled on Hedera {network} in one transaction.{" "}
+              One Hedera transaction.{" "}
               {receipt.res.hashscan && <a href={receipt.res.hashscan} target="_blank" rel="noreferrer">View on HashScan</a>}
             </p>
           </div>
@@ -523,15 +513,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
         <motion.button className="btn-primary" disabled={cta.disabled} onClick={cta.onClick} {...press}>
           {busy ? <Shimmer>{cta.label}</Shimmer> : receipt && !cta.disabled ? `${cta.label} again` : cta.label}
         </motion.button>
-        <p className="fineprint">
-          {account
-            ? `Settles atomically on Hedera ${network}: both sides move in one transaction.`
-            : WC_PROJECT_ID
-              ? "Connect HashPack to trade from your own account."
-              : testAccount
-                ? `Settles atomically on Hedera ${network} from test account ${testAccount}.`
-                : "This deployment has no wallet connection configured."}
-        </p>
+        {wallet.address && !wallet.needsFunds && <p className="fineprint">You approve exactly this amount; both sides settle in one transaction.</p>}
       </aside>
 
       {!ticketInView && (
