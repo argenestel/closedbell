@@ -1,0 +1,41 @@
+# The desk in one isolated container, published only through Tailscale Funnel.
+#   cp the two .env files into place (repo root .env and apps/agent/.env), then:
+#   TS_AUTHKEY=tskey-... docker compose up -d      (or leave TS_AUTHKEY unset and open the login link in `docker compose logs tailscale`)
+# The desk shares the Tailscale container's network: nothing listens on this machine or the LAN.
+# Run ONE desk per vault: stop any other host (the Pi, a server) before starting this one.
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: ${TS_HOSTNAME:-closedbell}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./deploy/docker/serve.json:/config/serve.json:ro
+    restart: unless-stopped
+
+  desk:
+    build: .
+    image: closedbell-desk
+    network_mode: service:tailscale
+    depends_on: [tailscale]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-https://closedbell-desk.vercel.app}
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./apps/agent/.env:/app/apps/agent/.env:ro
+      - desk-data:/app/apps/agent/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 640m
+    pids_limit: 256
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+  desk-data:

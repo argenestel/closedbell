@@ -96,6 +96,13 @@ Web app on Vercel, agent elsewhere: `DESK_URL=https://<agent host> ./deploy/depl
 
 No sudo on the host (a Raspberry Pi, a home server)? `DEPLOY_HOST=ubuntu@<pi> DEPLOY_KEY=~/.ssh/key ./deploy/deploy-rootless.sh` installs Node and Tailscale in the user's home, runs the desk as a systemd user service that starts at boot, and publishes it over HTTPS with Tailscale Funnel. The first run prints a Tailscale login link; run it again after logging in to turn on Funnel.
 
+### Docker
+`compose.yaml` runs the desk in one locked-down container (read-only filesystem, no Linux capabilities, non-root, memory cap) that shares a Tailscale container's network, so it listens nowhere on the host or LAN and is published only through Tailscale Funnel. Secrets stay out of the image: the two `.env` files are mounted read-only and the books live on the `desk-data` volume.
+```
+TS_AUTHKEY=tskey-... docker compose up -d     # or omit TS_AUTHKEY and open the login link in: docker compose logs tailscale
+```
+The desk then answers at `https://closedbell.<tailnet>.ts.net`; point the web app at it with `DESK_URL=... ./deploy/deploy-vercel.sh`. Run one desk per vault: stop any other host first and copy its `apps/agent/data` into the volume.
+
 ## Checks
 ```bash
 cd apps/agent

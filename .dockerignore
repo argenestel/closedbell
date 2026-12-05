@@ -1,0 +1,12 @@
+**/node_modules
+**/.env
+**/.env.*
+**/data
+keys
+**/*.pem
+**/dist
+.git
+.vercel
+.vercel-deploy
+docs
+apps/web
