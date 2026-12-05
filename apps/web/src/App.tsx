@@ -1,5 +1,5 @@
 import { MotionConfig, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import { api, type PnlSummary, type RiskEvent } from "./api";
@@ -12,8 +12,10 @@ import { age, compactUsd, duration, localDateTime, price } from "./format";
 import { Num, Segmented, SPRING, USD } from "./motion";
 import { Empty, Logo, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
 import { useLive, useNow } from "./useLive";
+import { Landing } from "./Landing";
+import { NotFound } from "./NotFound";
+import { linkProps, navigate, pathFor, useRoute, type Page } from "./route";
 
-type Page = "trade" | "vault" | "activity" | "books" | "pools";
 const PAGES: { id: Page; label: string }[] = [
   { id: "trade", label: "Trade" },
   { id: "vault", label: "Vault" },
@@ -108,14 +110,35 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
 }
 
 export function App() {
+  const route = useRoute();
+  const { theme } = useTheme();
+  return (
+    <>
+      {route.page === "landing" ? <Landing /> : route.page === "notfound" ? <NotFound /> : <Desk page={route.page} routeSymbol={route.symbol} />}
+      <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error", actionButton: "toast-action" } }} />
+    </>
+  );
+}
+
+const TITLES: Record<Page, string> = { trade: "Trade", vault: "Vault", activity: "Activity", books: "Books", pools: "Mainnet pools" };
+
+function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
   const { theme, toggle } = useTheme();
   const now = useNow(30_000);
   const [tradeStock, setTradeStock] = useState("all");
   const [tradeSide, setTradeSide] = useState<"all" | "buy" | "sell">("all");
   const [riskKind, setRiskKind] = useState<"all" | "state" | "rebalance" | "error">("all");
   const wallet = useWallet();
-  const [page, setPage] = useState<Page>("trade");
-  const [symbol, setSymbol] = useState("AAPL");
+  const [lastSymbol, setLastSymbol] = useState(() => localStorage.getItem("cb-symbol") ?? "AAPL");
+  const symbol = routeSymbol ?? lastSymbol;
+  useEffect(() => {
+    if (routeSymbol) { setLastSymbol(routeSymbol); localStorage.setItem("cb-symbol", routeSymbol); }
+  }, [routeSymbol]);
+  useEffect(() => {
+    document.title = page === "trade" ? `m${symbol} after hours | ClosedBell` : `${TITLES[page]} | ClosedBell`;
+  }, [page, symbol]);
+  // Switching stocks replaces the URL instead of stacking history entries.
+  const setSymbol = (s: string) => navigate(pathFor("trade", s), { replace: page === "trade" });
   const [tick, setTick] = useState(0);
   const [openFill, setOpenFill] = useState<Fill | null>(null);
 
@@ -139,10 +162,7 @@ export function App() {
     void nav.refresh();
     void dealer.refresh();
   };
-  const go = (pg: Page) => {
-    setPage(pg);
-    window.scrollTo({ top: 0 });
-  };
+  const go = (pg: Page) => navigate(pathFor(pg, pg === "trade" ? symbol : undefined));
 
   const a = analyst.data;
   const flagged = a?.views.filter((v) => v.live && (v.extraBps > 0 || v.pause)) ?? [];
@@ -166,16 +186,16 @@ export function App() {
       <div className="app">
         <header className="topbar">
           <div className="topbar-left">
-            <a className="brand" href="/" onClick={(e) => { e.preventDefault(); go("trade"); }}>
+            <a className="brand" {...linkProps("/")}>
               <Logo />
               <span>ClosedBell</span>
             </a>
             <nav className="tabs" aria-label="Main">
               {PAGES.map((pg) => (
-                <button key={pg.id} className={`tab${page === pg.id ? " is-active" : ""}`} aria-current={page === pg.id ? "page" : undefined} onClick={() => go(pg.id)}>
+                <a key={pg.id} className={`tab${page === pg.id ? " is-active" : ""}`} aria-current={page === pg.id ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))}>
                   {page === pg.id && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={SPRING.snappy} />}
                   <span className="tab-label">{pg.label}</span>
-                </button>
+                </a>
               ))}
             </nav>
           </div>
@@ -408,7 +428,6 @@ export function App() {
         </main>
 
         <FillDrawer fill={openFill} network={network} onClose={() => setOpenFill(null)} />
-        <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error", actionButton: "toast-action" } }} />
         <footer className="foot">
           <span>{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet. Test stock tokens, priced from live markets."}</span>
           <nav aria-label="Links">
