@@ -144,6 +144,9 @@ export interface WalletMe {
   address: string;
   account: string | null;
   balances: { hbar: number; usd: number; lpShares: number; stocks: Record<string, number> } | null;
+  /** Average-cost book of this wallet's trades with the desk. */
+  positions?: { symbol: string; tokens: number; costUsd: number; avgPrice: number | null; realizedUsd: number; trades: number }[];
+  trades?: { txId: string; symbol: string; side: "buy" | "sell"; tokens: number; price: number; fairValue: number; notionalUsd: number; at: string }[];
   canFund: boolean;
 }
 export interface Settled {

@@ -1,8 +1,11 @@
-import { AnimatePresence, motion } from "motion/react";
+import { ChevronDown, ChevronRight, Gift, Loader2, LogOut, Wallet as WalletIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { discoverWallets, ensureChain, isUserRejection, personalSign, requestAddress, walletApi, type Eip1193, type WalletConfig, type WalletMe, type WalletOption } from "./evm";
-import { SPRING } from "./motion";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { StockAvatar } from "./kit";
 
 const STORE = "cb-wallet";
 interface Saved { id: string; address: string; token: string; expiresAt: string }
@@ -157,63 +160,68 @@ export function useWallet() {
 }
 
 export function WalletButton({ wallet, network }: { wallet: Wallet; network: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open && !wallet.choices) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) { setOpen(false); wallet.closeChoices(); }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open, wallet]);
-
   const b = wallet.me?.balances;
   const held = b ? Object.entries(b.stocks).filter(([, n]) => n > 0) : [];
-
+  if (!wallet.address) {
+    return (
+      <>
+        <Button className="rounded-full font-bold shadow-[var(--glow)]" onClick={() => void wallet.connect()} disabled={wallet.connecting}>
+          {wallet.connecting ? <Loader2 className="animate-spin" /> : <WalletIcon />}
+          <span className="hidden sm:inline">{wallet.connecting ? "Check your wallet" : "Connect wallet"}</span>
+          <span className="sm:hidden">{wallet.connecting ? "…" : "Connect"}</span>
+        </Button>
+        <Dialog open={!!wallet.choices} onOpenChange={(o) => !o && wallet.closeChoices()}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader><DialogTitle>Choose a wallet</DialogTitle></DialogHeader>
+            <div className="flex flex-col gap-1.5">
+              {wallet.choices?.map((w) => (
+                <button key={w.id} onClick={() => void wallet.connectWith(w)} className="flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left font-semibold transition-colors hover:bg-accent">
+                  {w.icon ? <img src={w.icon} alt="" width={28} height={28} className="rounded-lg" /> : <WalletIcon className="size-7" />}
+                  {w.name}
+                  <ChevronRight className="ml-auto size-4 text-muted-foreground" />
+                </button>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  }
   return (
-    <div className="wallet-wrap" ref={ref}>
-      {!wallet.address ? (
-        <motion.button className="wallet-btn" onClick={() => void wallet.connect()} whileTap={{ scale: 0.97 }} disabled={wallet.connecting}>
-          {wallet.connecting ? "Check your wallet…" : "Connect wallet"}
-        </motion.button>
-      ) : (
-        <button className="wallet-chip" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <span className="avatar" aria-hidden="true" style={{ background: `hsl(${parseInt(wallet.address.slice(2, 6), 16) % 360} 55% 55%)` }} />
-          <span className="num">{short(wallet.address)}</span>
-          {b && <span className="muted num">{b.usd.toLocaleString("en-US", { maximumFractionDigits: 0 })} cbUSD</span>}
-        </button>
-      )}
-      <AnimatePresence>
-        {wallet.choices && (
-          <motion.div className="wallet-menu" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={SPRING.snappy}>
-            <p className="menu-title">Choose a wallet</p>
-            {wallet.choices.map((w) => (
-              <button key={w.id} className="wallet-choice" onClick={() => void wallet.connectWith(w)}>
-                {w.icon ? <img src={w.icon} alt="" width={22} height={22} /> : <span className="avatar" aria-hidden="true" />}
-                {w.name}
-              </button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="rounded-full pl-1.5 font-semibold">
+          <span aria-hidden="true" className="size-6 rounded-full" style={{ background: `conic-gradient(from 90deg, hsl(${parseInt(wallet.address.slice(2, 6), 16) % 360} 70% 60%), hsl(${parseInt(wallet.address.slice(6, 10), 16) % 360} 70% 45%), hsl(${parseInt(wallet.address.slice(2, 6), 16) % 360} 70% 60%))` }} />
+          <span className="tabular-nums">{short(wallet.address)}</span>
+          {b && <span className="hidden text-muted-foreground tabular-nums md:inline">{b.usd.toLocaleString("en-US", { maximumFractionDigits: 0 })} cbUSD</span>}
+          <ChevronDown className="size-4 opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72 p-2">
+        <DropdownMenuLabel className="flex items-center justify-between">
+          <span>Your wallet</span>
+          {wallet.account ? <a className="text-xs font-semibold text-muted-foreground hover:text-foreground" href={`https://hashscan.io/${network}/account/${wallet.account}`} target="_blank" rel="noreferrer">{wallet.account}</a> : <span className="text-xs text-muted-foreground">no Hedera account yet</span>}
+        </DropdownMenuLabel>
+        <div className="grid grid-cols-2 gap-2 px-1 py-1.5">
+          <div className="rounded-xl bg-muted px-3 py-2"><div className="text-[11px] font-semibold text-muted-foreground">cbUSD</div><div className="font-bold tabular-nums">{b ? b.usd.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—"}</div></div>
+          <div className="rounded-xl bg-muted px-3 py-2"><div className="text-[11px] font-semibold text-muted-foreground">HBAR for fees</div><div className="font-bold tabular-nums">{b ? b.hbar.toFixed(2) : "—"}</div></div>
+          {b && b.lpShares > 0 && <div className="col-span-2 rounded-xl bg-muted px-3 py-2"><div className="text-[11px] font-semibold text-muted-foreground">Vault shares</div><div className="font-bold tabular-nums">{b.lpShares.toFixed(4)}</div></div>}
+        </div>
+        {held.length > 0 && (
+          <div className="flex flex-col gap-1 px-1 pb-1">
+            {held.map(([s, n]) => (
+              <div key={s} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm"><StockAvatar symbol={s} size={22} /><span className="font-semibold">m{s}</span><span className="ml-auto tabular-nums text-muted-foreground">{n.toFixed(6)}</span></div>
             ))}
-          </motion.div>
+          </div>
         )}
-        {open && wallet.address && (
-          <motion.div className="wallet-menu" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={SPRING.snappy}>
-            <dl className="details">
-              <div><dt>Hedera account</dt><dd>{wallet.account ? <a href={`https://hashscan.io/${network}/account/${wallet.account}`} target="_blank" rel="noreferrer">{wallet.account}</a> : <span className="muted">not created yet</span>}</dd></div>
-              <div><dt>cbUSD</dt><dd className="num">{b ? b.usd.toFixed(2) : "—"}</dd></div>
-              <div><dt>Vault shares</dt><dd className="num">{b ? b.lpShares.toFixed(4) : "—"}</dd></div>
-              {held.map(([s, n]) => <div key={s}><dt>m{s}</dt><dd className="num">{n.toFixed(6)}</dd></div>)}
-              <div><dt>HBAR for fees</dt><dd className="num">{b ? b.hbar.toFixed(2) : "—"}</dd></div>
-            </dl>
-            {wallet.me?.canFund && (
-              <button className="btn-secondary" onClick={() => void wallet.fund()} disabled={wallet.funding}>
-                {wallet.funding ? "Sending…" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`}
-              </button>
-            )}
-            <button className="btn-secondary" onClick={() => { setOpen(false); wallet.disconnect(); }}>Disconnect</button>
-          </motion.div>
+        <DropdownMenuSeparator />
+        {wallet.me?.canFund && (
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); void wallet.fund(); }} disabled={wallet.funding}>
+            <Gift /> {wallet.funding ? "Sending test funds…" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`}
+          </DropdownMenuItem>
         )}
-      </AnimatePresence>
-    </div>
+        <DropdownMenuItem onSelect={() => wallet.disconnect()}><LogOut /> Disconnect</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

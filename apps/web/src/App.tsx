@@ -14,11 +14,11 @@ export function App() {
   return (
     <>
       {route.page === "landing" ? <Landing /> : route.page === "notfound" ? <NotFound /> : (
-        <Suspense fallback={<div className="desk-loading" aria-busy="true" />}>
+        <Suspense fallback={<div className="min-h-screen" aria-busy="true" />}>
           <Desk page={route.page} routeSymbol={route.symbol} />
         </Suspense>
       )}
-      <Toaster position="bottom-right" theme={theme} toastOptions={{ unstyled: true, classNames: { toast: "toast", title: "toast-title", description: "toast-desc", success: "toast-success", error: "toast-error", actionButton: "toast-action" } }} />
+      <Toaster position="bottom-right" theme={theme} richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)", borderRadius: 14 } }} />
     </>
   );
 }

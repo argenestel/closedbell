@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-look="night">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ClosedBell</title>
     <meta name="description" content="ClosedBell quotes a firm bid and ask on tokenized US stocks around the clock, widens honestly when the exchange is closed, and settles every trade in one Hedera transaction." />
-    <meta name="theme-color" content="#151a22" />
+    <meta name="theme-color" content="#0b1120" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ClosedBell" />
     <meta property="og:title" content="ClosedBell: a dealer for tokenized stocks when the exchange is closed" />
@@ -18,30 +18,12 @@
     <meta name="twitter:image" content="https://closedbell-desk.vercel.app/og.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4c-5 0-8 4-8 9v6l-3 4h22l-3-4v-6c0-5-3-9-8-9z' fill='%231652B2'/%3E%3Ccircle cx='16' cy='26' r='3' fill='%231652B2'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4c-5 0-8 4-8 9v6l-3 4h22l-3-4v-6c0-5-3-9-8-9z' fill='%23F2B34B'/%3E%3Ccircle cx='16' cy='26' r='3' fill='%23F2B34B'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" />
     <script>
-      // After hours ("night") is the look; ?look= previews another. Load only that look's font before first paint.
       (function () {
-        var F = {
-          night: "Hanken+Grotesk:wght@400;500;600;700",
-          tape: "IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600",
-          note: "Libre+Franklin:wght@400;500;600;700",
-          mono: "Archivo:wght@400;500;600;700;800",
-          harbor: "Onest:wght@400;500;600;700",
-        };
-        var q = new URLSearchParams(location.search).get("look");
-        var look = q && F[q] ? q : "night";
-        localStorage.removeItem("cb-look");
-        var theme = localStorage.getItem("cb-theme") === "light" ? "light" : "dark";
         var d = document.documentElement;
-        d.dataset.look = look;
-        d.dataset.theme = theme;
-        var l = document.createElement("link");
-        l.id = "look-font";
-        l.rel = "stylesheet";
-        l.href = "https://fonts.googleapis.com/css2?family=" + F[look] + "&display=swap";
-        document.head.appendChild(l);
-        window.__LOOK_FONTS = F;
+        d.dataset.theme = localStorage.getItem("cb-theme") === "light" ? "light" : "dark";
       })();
     </script>
   </head>

@@ -1,121 +1,119 @@
-import { MotionConfig, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { Activity as ActivityIcon, BookOpen, CandlestickChart, ExternalLink, Moon, PiggyBank, Sun, SunMoon, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
-import { Drawer } from "vaul";
-import { api, type PnlSummary, type RiskEvent, type SessionReport } from "./api";
-import { TimeChart } from "./charts";
-import { Economics, Payments } from "./Economics";
-import { NAMES, Trade, type Fill } from "./Trade";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { api, type SessionReport } from "./api";
+import { Activity } from "./Activity";
+import { Books } from "./Books";
 import { Earn } from "./Earn";
+import { NAMES, Trade } from "./Trade";
+import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
-import { age, compactUsd, duration, localDateTime, price } from "./format";
-import { Num, Segmented, SPRING, USD } from "./motion";
-import { Empty, Logo, Pill, SkeletonRows, ThemeToggle, TokenIcon, useTheme } from "./ui";
+import { Logo, useTheme } from "./brand";
+import { compactUsd, duration, localDateTime, price } from "./format";
+import { CopyButton, Delta, ExtLink, money, PageHeader, RowsSkeleton, SPRING, StockAvatar } from "./kit";
 import { useLive, useNow } from "./useLive";
 import { linkProps, navigate, pathFor, type Page } from "./route";
 
-const PAGES: { id: Page; label: string }[] = [
-  { id: "trade", label: "Trade" },
-  { id: "vault", label: "Earn" },
-  { id: "activity", label: "Activity" },
-  { id: "books", label: "Books" },
+const PAGES: { id: Page; label: string; icon: typeof CandlestickChart }[] = [
+  { id: "trade", label: "Trade", icon: CandlestickChart },
+  { id: "vault", label: "Earn", icon: PiggyBank },
+  { id: "activity", label: "Activity", icon: ActivityIcon },
+  { id: "books", label: "Books", icon: BookOpen },
 ];
-
+const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools" };
 // Mainnet pools are read for price checks; show the liquid reference pairs, not every meme pool.
 const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
 
-const hashscanTx = (network: string, txId: string) => {
-  const [acct, rest] = txId.split("@");
-  return rest ? `https://hashscan.io/${network}/transaction/${acct}-${rest.replace(".", "-")}` : `https://hashscan.io/${network}/transaction/${txId}`;
-};
-const fillTime = (f: Fill) => f.at ?? f.consensusAt ?? "";
-// Raw Node network errors ("fetch failed") mean nothing to a reader; say what happened instead.
-const plainError = (r: string) =>
-  /fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|network/i.test(r)
-    ? "Couldn't reach a price or Hedera service; retried on the next check."
-    : `${r.charAt(0).toUpperCase()}${r.slice(1)}${/[.!?]$/.test(r) ? "" : "."}`;
-const MODE_NOTE: Record<string, string> = {
-  quoting: "All quoting normally",
-  widened: "All quoting wider while the exchange is closed",
-  paused: "All paused",
-};
-const fillEdge = (f: Fill) => f.spreadUsd ?? Math.abs(f.price - f.fairValue) * f.tokens;
 
-function FillsList({ pnl, fills, onOpen, limit }: { pnl: PnlSummary | null; fills?: Fill[]; onOpen: (f: Fill) => void; limit?: number }) {
-  if (!pnl) return <SkeletonRows rows={3} />;
-  if (pnl.fills.length === 0) return <Empty>No trades yet. Place one on Trade: it settles on Hedera and shows up here.</Empty>;
-  const shown = fills ?? pnl.fills;
-  if (shown.length === 0) return <Empty>No trades match these filters.</Empty>;
+function FillSheet({ fill, network, onClose }: { fill: Fill | null; network: string; onClose: () => void }) {
+  const [narrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
+  const last = useRef<Fill | null>(null);
+  if (fill) last.current = fill;
+  const f = fill ?? last.current;
+  const edge = f ? fillEdge(f) : 0;
   return (
-    <ul className="activity">
-      {shown.slice(0, limit).map((f, i) => {
-        const edge = fillEdge(f);
+    <Sheet open={fill != null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side={narrow ? "bottom" : "right"} className="gap-0 sm:max-w-md">
+        {f && (
+          <>
+            <SheetHeader className="border-b pb-4">
+              <div className="flex items-center gap-3">
+                <StockAvatar symbol={f.symbol} size={44} />
+                <div>
+                  <SheetTitle className="text-lg">{f.side === "buy" ? "Desk sold" : "Desk bought"} m{f.symbol}</SheetTitle>
+                  <SheetDescription>{NAMES[f.symbol]}, {localDateTime(f.at ?? f.consensusAt ?? "")}</SheetDescription>
+                </div>
+              </div>
+            </SheetHeader>
+            <div className="flex flex-col gap-5 overflow-y-auto p-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl bg-muted p-3"><div className="text-xs font-semibold text-muted-foreground">Trade size</div><div className="text-xl font-extrabold tabular-nums">${f.notionalUsd.toFixed(2)}</div></div>
+                <div className="rounded-2xl border border-up/25 bg-up/10 p-3"><div className="text-xs font-semibold text-muted-foreground">Vault earned</div><div className="text-xl font-extrabold text-up tabular-nums">{money(edge, 2)}</div></div>
+              </div>
+              <div>
+                <div className="mb-2 flex justify-between text-xs font-semibold text-muted-foreground"><span>Fair ${f.fairValue.toFixed(2)}</span><span>Filled ${f.price.toFixed(2)}</span></div>
+                <div className="relative h-2 rounded-full bg-muted">
+                  <motion.span className="absolute inset-y-0 rounded-full bg-primary" initial={{ width: 0 }} animate={{ width: `${Math.min(100, (Math.abs(f.price - f.fairValue) / f.fairValue) * 100 * 25)}%` }} transition={SPRING.soft} />
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">{((Math.abs(f.price - f.fairValue) / f.fairValue) * 100).toFixed(2)}% from fair value, kept by the vault.</p>
+              </div>
+              <dl className="flex flex-col divide-y rounded-2xl border text-sm">
+                {[
+                  ["Tokens", `${f.tokens.toFixed(8)} m${f.symbol}`],
+                  ["Counterparty", <ExtLink key="c" href={`https://hashscan.io/${network}/account/${f.taker}`}>{f.taker}</ExtLink>],
+                  ["Transaction", <span key="t" className="flex items-center gap-2"><code className="truncate text-xs">{f.txId}</code><CopyButton text={f.txId} /></span>],
+                ].map(([k, v]) => (
+                  <div key={String(k)} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 text-right font-semibold tabular-nums">{v}</dd></div>
+                ))}
+              </dl>
+              <Button asChild variant="outline" className="rounded-full"><a href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer">Open on HashScan <ExternalLink /></a></Button>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Ticker({ reports, symbol, onPick }: { reports: SessionReport[]; symbol: string; onPick: (s: string) => void }) {
+  return (
+    <nav className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 [mask-image:linear-gradient(to_right,transparent,black_16px,black_calc(100%-32px),transparent)] sm:-mx-6 sm:px-6" aria-label="Stock tokens">
+      {reports.map((r, i) => {
+        const prev = r.reference.previousClose;
+        const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
+        const on = symbol === r.symbol;
         return (
-          <motion.li key={f.txId} layout="position" initial={i === 0 ? { opacity: 0, y: -6 } : false} animate={{ opacity: 1, y: 0 }} transition={SPRING.panel}>
-            <button className="activity-row" onClick={() => onOpen(f)}>
-              <span className="activity-main">
-                <span className="activity-title">Desk {f.side === "buy" ? "sold" : "bought"} {f.tokens.toFixed(6)} m{f.symbol} {f.side === "buy" ? "to" : "from"} {f.taker}</span>
-                <span className="activity-why num">At ${f.price.toFixed(2)} vs fair ${f.fairValue.toFixed(2)}, ${f.notionalUsd.toFixed(2)}</span>
-              </span>
-              <span className="activity-side">
-                <span className={`num ${edge >= 0 ? "up" : "down"}`}>{edge >= 0 ? "+" : ""}${edge.toFixed(2)}</span>
-                <span className="activity-time">{localDateTime(fillTime(f))}</span>
-              </span>
-            </button>
-          </motion.li>
+          <motion.button
+            key={r.symbol}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ ...SPRING.soft, delay: i * 0.03 }}
+            aria-pressed={on}
+            onClick={() => onPick(r.symbol)}
+            className={cn("relative flex shrink-0 items-center gap-2.5 rounded-2xl border bg-card px-3 py-2 text-left transition-colors hover:border-[var(--line-strong)]", on && "border-primary/50")}
+          >
+            {on && <motion.span layoutId="ticker-on" className="absolute inset-0 rounded-2xl bg-primary/8 ring-1 ring-primary/40" transition={SPRING.snappy} />}
+            <StockAvatar symbol={r.symbol} size={28} />
+            <span className="relative flex flex-col">
+              <span className="text-xs font-bold">m{r.symbol}</span>
+              <span className="text-sm font-extrabold tabular-nums">${r.reference.price.toFixed(2)}</span>
+            </span>
+            <Delta value={ch} className="relative" />
+          </motion.button>
         );
       })}
-    </ul>
+    </nav>
   );
 }
-
-function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: string; onClose: () => void }) {
-  const narrow = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
-  return (
-    <Drawer.Root open={fill != null} onOpenChange={(o) => !o && onClose()} direction={narrow ? "bottom" : "right"}>
-      <Drawer.Portal>
-        <Drawer.Overlay className="drawer-overlay" />
-        <Drawer.Content className={`drawer ${narrow ? "drawer-bottom" : "drawer-right"}`} aria-describedby={undefined}>
-          {fill && (
-            <div className="drawer-body">
-              <header className="drawer-head">
-                <div className="drawer-title">
-                  <div>
-                    <Drawer.Title>{fill.side === "buy" ? "Desk sold" : "Desk bought"} m{fill.symbol}</Drawer.Title>
-                    <p className="muted small">{NAMES[fill.symbol]}, {localDateTime(fillTime(fill))}</p>
-                  </div>
-                </div>
-                <button className="icon-btn" onClick={onClose} aria-label="Close">
-                  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-                </button>
-              </header>
-              <dl className="proof">
-                <div><dt>Tokens</dt><dd className="num">{fill.tokens.toFixed(8)} m{fill.symbol}</dd></div>
-                <div><dt>Price</dt><dd className="num">${fill.price.toFixed(4)}</dd></div>
-                <div><dt>Fair value at the time</dt><dd className="num">${fill.fairValue.toFixed(4)}</dd></div>
-                <div><dt>Notional</dt><dd className="num">${fill.notionalUsd.toFixed(2)}</dd></div>
-                <div><dt>Spread captured</dt><dd className={`num ${fillEdge(fill) >= 0 ? "up" : "down"}`}>${fillEdge(fill).toFixed(4)}</dd></div>
-                <div><dt>Counterparty</dt><dd><a href={`https://hashscan.io/${network}/account/${fill.taker}`} target="_blank" rel="noreferrer">{fill.taker}</a></dd></div>
-                <div><dt>Transaction</dt><dd><code>{fill.txId}</code> <button className="copy" onClick={() => { void navigator.clipboard?.writeText(fill.txId); toast("Copied", { description: fill.txId }); }}>Copy</button></dd></div>
-              </dl>
-              <a className="btn-secondary block" href={hashscanTx(network, fill.txId)} target="_blank" rel="noreferrer">Open on HashScan</a>
-            </div>
-          )}
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root>
-  );
-}
-
-
-const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools" };
 
 export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
   const { theme, toggle } = useTheme();
   const now = useNow(30_000);
-  const [tradeStock, setTradeStock] = useState("all");
-  const [tradeSide, setTradeSide] = useState<"all" | "buy" | "sell">("all");
-  const [riskKind, setRiskKind] = useState<"all" | "state" | "rebalance" | "error">("all");
   const wallet = useWallet();
   const [lastSymbol, setLastSymbol] = useState(() => localStorage.getItem("cb-symbol") ?? "AAPL");
   const symbol = routeSymbol ?? lastSymbol;
@@ -125,7 +123,6 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   useEffect(() => {
     document.title = page === "trade" ? `m${symbol} after hours | ClosedBell` : `${TITLES[page]} | ClosedBell`;
   }, [page, symbol]);
-  // Switching stocks replaces the URL instead of stacking history entries.
   const setSymbol = (s: string) => navigate(pathFor("trade", s), { replace: page === "trade" });
   const [openFill, setOpenFill] = useState<Fill | null>(null);
 
@@ -135,10 +132,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   const pools = useLive(api.pools, 60_000);
   const nav = useLive(api.vault, 15_000);
   const pnl = useLive(api.pnl, 10_000);
-  const risk = useLive(api.riskEvents, 15_000);
-  const analyst = useLive(api.analyst, 60_000);
 
-  // Keep each stock's last good report, so a failed refresh for one stock doesn't blank it.
   const lastGood = useRef(new Map<string, SessionReport>());
   const reports = useMemo(() => {
     for (const r of market.data ?? []) if (!r.error) lastGood.current.set(r.symbol, r);
@@ -147,290 +141,121 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   const network = net.data?.network ?? "testnet";
   const anyOpen = reports.some((r) => r.cashOpen);
   const nextChange = reports.find((r) => r.nextCashChange)?.nextCashChange;
-  const p = pnl.data;
   const refreshAll = () => {
     void wallet.refresh(true);
     void pnl.refresh();
     void nav.refresh();
     void dealer.refresh();
   };
-  const go = (pg: Page) => navigate(pathFor(pg, pg === "trade" ? symbol : undefined));
-
-  const a = analyst.data;
-  const flagged = a?.views.filter((v) => v.live && (v.extraBps > 0 || v.pause)) ?? [];
-  const book = p?.bookValueUsd ?? dealer.data?.bookValueUsd ?? 0;
-  // The risk loop announces every symbol at once on boot; fold identical simultaneous states into one row.
-  // A retried error repeats every 30 s; fold a run of the same error into one row with a count.
-  const riskRows: (RiskEvent & { symbols: string[]; count: number; earliest: string })[] = [];
-  for (const e of risk.data ?? []) {
-    const prev = riskRows[riskRows.length - 1];
-    if (prev && e.kind === "state" && prev.kind === "state" && prev.at === e.at && prev.mode === e.mode && prev.reason === e.reason) prev.symbols.push(e.symbol ?? "Desk");
-    else if (prev && e.kind === "error" && prev.kind === "error" && prev.reason === e.reason && prev.symbol === e.symbol) { prev.count++; prev.earliest = e.at; }
-    else riskRows.push({ ...e, symbols: [e.symbol ?? "Desk"], count: 1, earliest: e.at });
-  }
-  const tradeFills = (p?.fills ?? []).filter((f) => (tradeStock === "all" || f.symbol === tradeStock) && (tradeSide === "all" || f.side === tradeSide));
-  const riskShown = riskRows.filter((e) => riskKind === "all" || e.kind === riskKind);
-  const modes = new Set(dealer.data?.symbols.map((s) => s.riskMode));
-  const oneMode = modes.size === 1 ? [...modes][0] : null;
+  const go = (pg: Page, s?: string) => navigate(pathFor(pg, pg === "trade" ? s ?? symbol : undefined));
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="app">
-        <header className="topbar">
-          <div className="topbar-left">
-            <a className="brand" {...linkProps("/")}>
-              <Logo />
-              <span>ClosedBell</span>
-            </a>
-            <nav className="tabs" aria-label="Main">
-              {PAGES.map((pg) => (
-                <a key={pg.id} className={`tab${page === pg.id ? " is-active" : ""}`} aria-current={page === pg.id ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))}>
-                  {page === pg.id && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={SPRING.snappy} />}
-                  <span className="tab-label">{pg.label}</span>
-                </a>
-              ))}
-            </nav>
-          </div>
-          <div className="topbar-right">
-            <span className={`status-chip${anyOpen ? " is-open" : ""}`}>
-              <i className={`live-dot${anyOpen ? " is-live" : ""}`} />
-              {anyOpen
-                ? nextChange ? `Open, closes in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "Exchange open"
-                : nextChange ? `Closed, opens in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "Exchange closed"}
-            </span>
-            <ThemeToggle theme={theme} onToggle={toggle} />
-            <WalletButton wallet={wallet} network={network} />
-          </div>
-        </header>
+      <TooltipProvider delayDuration={150}>
+        <div className="flex min-h-screen flex-col">
+          <header className="sticky top-0 z-30 border-b bg-background/75 backdrop-blur-xl">
+            <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-3 px-4 sm:px-6">
+              <a className="brand mr-2" {...linkProps("/")}><Logo /><span className="hidden sm:inline">ClosedBell</span></a>
+              <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
+                {PAGES.map((pg) => {
+                  const on = page === pg.id;
+                  return (
+                    <a key={pg.id} aria-current={on ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("relative flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-bold no-underline transition-colors", on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                      {on && <motion.span layoutId="nav-on" className="absolute inset-0 rounded-full bg-secondary ring-1 ring-border" transition={SPRING.snappy} />}
+                      <pg.icon className={cn("relative size-4", on && "text-primary")} />
+                      <span className="relative">{pg.label}</span>
+                    </a>
+                  );
+                })}
+              </nav>
+              <div className="ml-auto flex items-center gap-2">
+                <span className={cn("hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold sm:flex", anyOpen ? "border-up/30 bg-up/10 text-up" : "border-moon/30 bg-moon/10 text-moon")}>
+                  {anyOpen ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+                  {anyOpen
+                    ? nextChange ? `Market open, closes in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "Market open"
+                    : nextChange ? `After hours, opens in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "After hours"}
+                </span>
+                <Button variant="ghost" size="icon" className="rounded-full" onClick={toggle} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span key={theme} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={SPRING.snappy}>
+                      {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+                    </motion.span>
+                  </AnimatePresence>
+                </Button>
+                <WalletButton wallet={wallet} network={network} />
+              </div>
+            </div>
+          </header>
 
-        {page === "trade" && (
-          <nav className="ticker" aria-label="Stock tokens">
-            {reports.map((r) => {
-              const prev = r.reference.previousClose;
-              const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
+          {[market, dealer, net].some((x) => x.error && !x.data) && (
+            <div className="border-b border-warn/30 bg-warn/10 px-4 py-2 text-center text-sm font-semibold text-warn" role="status">
+              <WifiOff className="mr-2 inline size-4" />The desk isn't answering right now. This page retries on its own.
+            </div>
+          )}
+
+          <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 pt-6 pb-28 sm:px-6 md:pb-12">
+            {page === "trade" && <Ticker reports={reports} symbol={symbol} onPick={setSymbol} />}
+            <AnimatePresence mode="wait">
+              <motion.div key={page} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}>
+                {page === "trade" && (
+                  <Trade symbol={symbol} onSymbol={setSymbol} reports={reports} dealer={dealer.data} fills={pnl.data?.fills ?? []} network={network} wallet={wallet} onFilled={refreshAll} onOpenFill={setOpenFill} />
+                )}
+                {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}
+                {page === "activity" && <Activity pnl={pnl.data} net={net.data} network={network} onOpenFill={setOpenFill} />}
+                {page === "books" && <Books pnl={pnl.data} dealer={dealer.data} dealerError={dealer.error} net={net.data} network={network} onTrade={(s) => go("trade", s)} />}
+                {page === "pools" && (
+                  <section>
+                    <PageHeader title="Mainnet pools" icon={SunMoon} sub="SaucerSwap V2 liquidity on Hedera mainnet, read for price checks." />
+                    {pools.data && pools.data.length > 0 ? (
+                      <div className="rounded-2xl border bg-card">
+                        <Table>
+                          <TableHeader><TableRow><TableHead>Pool</TableHead><TableHead>Fee</TableHead><TableHead className="text-right">Price</TableHead><TableHead className="text-right">TVL</TableHead></TableRow></TableHeader>
+                          <TableBody>
+                            {pools.data.filter((pl) => BENCHMARK.has(pl.token0.symbol) && BENCHMARK.has(pl.token1.symbol)).slice(0, 12).map((pl) => (
+                              <TableRow key={String(pl.id)}>
+                                <TableCell className="font-bold">{pl.token0.symbol} / {pl.token1.symbol}</TableCell>
+                                <TableCell className="text-muted-foreground tabular-nums">{(pl.fee / 10_000).toFixed(2)}%</TableCell>
+                                <TableCell className="text-right tabular-nums">{price(pl.price)} <span className="text-xs text-muted-foreground">{pl.token1.symbol}</span></TableCell>
+                                <TableCell className="text-right tabular-nums">{compactUsd(pl.tvlUsd)}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    ) : <RowsSkeleton rows={6} />}
+                  </section>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+
+          <nav className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-4 rounded-2xl border bg-popover/90 p-1 shadow-2xl backdrop-blur-xl md:hidden" aria-label="Main">
+            {PAGES.map((pg) => {
+              const on = page === pg.id;
               return (
-                <button key={r.symbol} aria-pressed={symbol === r.symbol} className={`ticker-item${symbol === r.symbol ? " is-on" : ""}`} onClick={() => setSymbol(r.symbol)}>
-                  <b>m{r.symbol}</b>
-                  <span className="num">${r.reference.price.toFixed(2)}</span>
-                  {ch != null && <span className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}%</span>}
-                </button>
+                <a key={pg.id} aria-current={on ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("relative flex flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-bold no-underline", on ? "text-foreground" : "text-muted-foreground")}>
+                  {on && <motion.span layoutId="mnav-on" className="absolute inset-0 rounded-xl bg-secondary" transition={SPRING.snappy} />}
+                  <pg.icon className={cn("relative size-5", on && "text-primary")} />
+                  <span className="relative">{pg.label}</span>
+                </a>
               );
             })}
           </nav>
-        )}
 
-        {[market, dealer, net].some((x) => x.error && !x.data) && (
-          <p className="desk-down" role="status">The desk isn't answering right now. Prices and quotes come back as soon as it does; this page retries on its own.</p>
-        )}
-        <main className="content">
-          <div key={page}>
-            {page === "trade" && (
-              <Trade
-                symbol={symbol}
-                onSymbol={setSymbol}
-                reports={reports}
-                dealer={dealer.data}
-                fills={p?.fills ?? []}
-                network={network}
-                wallet={wallet}
-                onFilled={refreshAll}
-                onOpenFill={setOpenFill}
-              />
-            )}
-
-            {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}
-
-            {page === "activity" && (
-              <section className="page">
-                <div className="page-head">
-                  <h1>Activity</h1>
-                </div>
-
-                <section className="section">
-                  <div className="section-head"><h2>Trades</h2></div>
-                  <div className="filters" role="group" aria-label="Filter trades">
-                    <label className="select">
-                      <span className="sr-only">Stock</span>
-                      <select value={tradeStock} onChange={(e) => setTradeStock(e.target.value)}>
-                        <option value="all">All stocks</option>
-                        {Object.keys(NAMES).map((s) => <option key={s} value={s}>m{s}</option>)}
-                      </select>
-                    </label>
-                    <Segmented size="sm" label="Desk side" value={tradeSide} onChange={setTradeSide} options={[{ value: "all", label: "All" }, { value: "buy", label: "Desk sold" }, { value: "sell", label: "Desk bought" }]} />
-                    <span className="muted small num filters-count">{tradeFills.length} of {p?.fills.length ?? 0}</span>
-                  </div>
-                  <FillsList pnl={p} fills={tradeFills} onOpen={setOpenFill} />
-                </section>
-
-                <Payments network={network} />
-
-                {a?.configured && (
-                <section className="section">
-                  <div className="section-head">
-                    <h2>AI analyst</h2>
-                    <span className="muted small">{a.model}, every {a.intervalMin} min</span>
-                  </div>
-                  {(
-                    <>
-                      <p className="muted small">
-                        {a.lastRun ? `Last run ${localDateTime(a.lastRun.at)}${a.lastRun.ok ? `, read ${a.lastRun.inputs?.headlines ?? 0} headlines and ${a.lastRun.inputs?.earnings ?? 0} earnings dates.` : `, failed: ${a.lastRun.error}.`}` : "First run is pending."}
-                        {" "}{flagged.length === 0 ? "Nothing beyond normal news flow right now." : ""}
-                      </p>
-                      {flagged.length > 0 && (
-                        <ul className="risk-list">
-                          {flagged.map((v) => (
-                            <li key={v.symbol}>
-                              <b>{v.symbol}</b>
-                              <span><Pill tone={v.pause ? "stop" : "hold"}>{v.pause ? "paused" : `+${(v.extraBps / 100).toFixed(2)}%`}</Pill></span>
-                              <span>{v.reason}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
-                  )}
-                </section>
-                )}
-
-                <section className="section">
-                  <div className="section-head"><h2>Risk agent</h2>{net.data?.hcsTopic && <a className="small" href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} target="_blank" rel="noreferrer">Decision log on HCS</a>}</div>
-                  {riskRows.length > 0 && (
-                    <div className="filters" role="group" aria-label="Filter risk events">
-                      <Segmented size="sm" label="Event kind" value={riskKind} onChange={setRiskKind} options={[{ value: "all", label: "All" }, { value: "state", label: "Mode changes" }, { value: "rebalance", label: "Rebalances" }, { value: "error", label: "Errors" }]} />
-                    </div>
-                  )}
-                  {riskRows.length > 0 && riskShown.length === 0 ? (
-                    <Empty>No {riskKind === "state" ? "mode changes" : riskKind === "rebalance" ? "rebalances" : "errors"} in the recent log.</Empty>
-                  ) : riskRows.length > 0 ? (
-                    <ul className="risk-list">
-                      {riskShown.slice(0, 12).map((e, i) => (
-                        <li key={i}>
-                          <span className="muted small num">{localDateTime(e.at)}</span>
-                          <b>{e.symbols.length > 3 ? `${e.symbols.length} stocks` : e.symbols.join(", ")}</b>
-                          <span>
-                            {e.kind === "state" && (e.mode === "quoting" ? <>Quoting, {e.reason}</> : <><Pill tone={e.mode === "paused" ? "stop" : "hold"}>{e.mode}</Pill> {e.reason}</>)}
-                            {e.kind === "rebalance" && <>Rebalanced through the issuer: {e.side} {e.tokens?.toFixed(4)} tokens for ${e.cashUsd?.toFixed(2)}</>}
-                            {e.kind === "error" && (
-                              <>
-                                <Pill tone="stop">error</Pill> {plainError(e.reason ?? "")}
-                                {e.count > 1 && <span className="muted"> {e.count} times since {localDateTime(e.earliest)}.</span>}
-                              </>
-                            )}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <Empty>No risk events yet. Widening, pauses and rebalances show up here.</Empty>
-                  )}
-                </section>
-              </section>
-            )}
-
-            {page === "books" && (
-              <section className="page">
-                <div className="page-head">
-                  <h1>Books</h1>
-                </div>
-                <dl className="summary">
-                  <div><dt>Net P&L</dt><dd className={!p ? "" : p.netPnlUsd < 0 ? "down" : "up"}>{p ? <Num value={p.netPnlUsd} format={USD} /> : "—"}</dd></div>
-                  <div><dt>Spread earned</dt><dd className={p ? "up" : ""}>{p ? <Num value={p.spreadEarnedUsd} format={USD} /> : "—"}</dd></div>
-                  <div><dt>Inventory</dt><dd className={!p ? "" : p.inventoryPnlUsd < 0 ? "down" : "up"}>{p ? <Num value={p.inventoryPnlUsd} format={USD} /> : "—"}</dd></div>
-                  <div><dt>Costs</dt><dd>{p ? <Num value={-p.costsUsd} format={USD} /> : "—"}</dd></div>
-                  <div><dt>Book value</dt><dd>{p || dealer.data ? <Num value={book} format={USD} /> : "—"}</dd></div>
-                </dl>
-
-                <section className="section">
-                  <div className="section-head"><h2>Book value</h2><span className="muted small">Since {p ? localDateTime(p.snapshots[0]?.at ?? p.since) : "…"}</span></div>
-                  <TimeChart
-                    points={(p?.snapshots ?? []).map((s) => ({ t: Date.parse(s.at), p: s.bookValueUsd }))}
-                    height={200}
-                    format={(v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`}
-                    timeLabel={(t) => localDateTime(new Date(t).toISOString())}
-                    tickLabel={(t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-                    gapMs={15 * 60_000}
-                    gapLabel="offline"
-                    label="Book value over recent risk ticks"
-                  />
-                </section>
-
-                <Economics pnl={p ?? null} net={net.data ?? null} />
-
-                <section className="section">
-                  <div className="section-head"><h2>Inventory</h2><span className="section-meta">{oneMode && <span className="muted small">{MODE_NOTE[oneMode]}</span>}<button className="link" onClick={() => go("activity")}>All trades</button></span></div>
-                  {dealer.data ? (
-                    <div className="table-scroll">
-                      <table className="table">
-                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Tokens</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th><th scope="col" className="r">Spread</th>{!oneMode && <th scope="col">Mode</th>}</tr></thead>
-                        <tbody>
-                          <tr>
-                            <td><b>cbUSD</b> <span className="muted">cash</span></td>
-                            <td className="r num">{dealer.data.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="r num">${dealer.data.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="r num">{book ? ((dealer.data.cashUsd / book) * 100).toFixed(1) : "0.0"}%</td>
-                            <td className="r num muted">—</td>
-                            <td className="r num muted">—</td>
-                            {!oneMode && <td />}
-                          </tr>
-                          {dealer.data.symbols.map((s) => (
-                            <tr key={s.symbol} className="row-link" onClick={() => { setSymbol(s.symbol); go("trade"); }}>
-                              <td><button className="row-btn" onClick={(e) => { e.stopPropagation(); setSymbol(s.symbol); go("trade"); }} aria-label={`Trade m${s.symbol}`}><b>m{s.symbol}</b></button> <span className="muted">{NAMES[s.symbol]}</span></td>
-                              <td className="r num">{s.inventoryTokens.toFixed(4)}</td>
-                              <td className="r num">${s.inventoryValueUsd.toFixed(2)}</td>
-                              <td className="r num">{book ? ((s.inventoryValueUsd / book) * 100).toFixed(1) : "0.0"}%</td>
-                              <td className="r num">{s.bid != null ? `$${s.bid.toFixed(2)}` : "—"} / {s.ask != null ? `$${s.ask.toFixed(2)}` : "—"}</td>
-                              <td className="r num">{s.halfSpreadBps != null ? `±${(s.halfSpreadBps / 100).toFixed(2)}%` : "—"}</td>
-                              {!oneMode && <td>{s.riskMode === "quoting" ? <span className="muted">quoting</span> : <Pill tone={s.riskMode === "paused" ? "stop" : "hold"}>{s.riskMode}</Pill>}</td>}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : dealer.error ? <Empty>Inventory can't be read right now. This page retries every 15 seconds.</Empty> : <SkeletonRows rows={5} />}
-                </section>
-                
-              </section>
-            )}
-
-            {page === "pools" && (
-              <section className="page">
-                <div className="page-head">
-                  <h1>Mainnet pools</h1>
-                  <p className="muted">SaucerSwap V2 liquidity on Hedera mainnet, read for price checks. Stock-token liquidity there is still close to zero.</p>
-                </div>
-                {pools.data && pools.data.length > 0 ? (
-                  <div className="table-scroll">
-                    <table className="table">
-                      <thead><tr><th scope="col">Pool</th><th scope="col">Fee</th><th scope="col" className="r">Price</th><th scope="col" className="r">TVL</th></tr></thead>
-                      <tbody>
-                        {pools.data.filter((pl) => BENCHMARK.has(pl.token0.symbol) && BENCHMARK.has(pl.token1.symbol)).slice(0, 12).map((pl) => (
-                          <tr key={String(pl.id)}>
-                            <td><span className="pair"><span className="pair-icons"><TokenIcon symbol={pl.token0.symbol} size={22} /><TokenIcon symbol={pl.token1.symbol} size={22} /></span><b>{pl.token0.symbol} / {pl.token1.symbol}</b></span></td>
-                            <td className="muted num">{(pl.fee / 10_000).toFixed(2)}%</td>
-                            <td className="r num" title={`${pl.token1.symbol} per ${pl.token0.symbol}`}>{price(pl.price)} <span className="muted small">{pl.token1.symbol}</span></td>
-                            <td className="r num">{compactUsd(pl.tvlUsd)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : pools.error ? <Empty>Pool data isn't available right now.</Empty> : <SkeletonRows rows={8} />}
-              </section>
-            )}
-          </div>
-        </main>
-
-        <FillDrawer fill={openFill} network={network} onClose={() => setOpenFill(null)} />
-        <footer className="foot">
-          <span>{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet. Test stock tokens, priced from live markets."}</span>
-          <nav aria-label="Links">
-            {net.data && <a href={`https://hashscan.io/${network}/account/${net.data.vault}`} target="_blank" rel="noreferrer">Vault {net.data.vault}</a>}
-            {net.data?.hcsTopic && <a href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} target="_blank" rel="noreferrer">Decision log (HCS)</a>}
-            <a href="/llms.txt" target="_blank" rel="noreferrer">For agents</a>
-            <button className="link" onClick={() => go("pools")}>Mainnet pools</button>
-          </nav>
-        </footer>
-      </div>
+          <footer className="border-t">
+            <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-muted-foreground sm:px-6">
+              <span>{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet. Test stock tokens priced from live markets."}</span>
+              <span className="flex flex-wrap gap-4">
+                {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`} className="text-muted-foreground">Vault {net.data.vault}</ExtLink>}
+                {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} className="text-muted-foreground">Decision log</ExtLink>}
+                <ExtLink href="/llms.txt" className="text-muted-foreground">For agents</ExtLink>
+                <button className="font-semibold hover:text-foreground" onClick={() => go("pools")}>Mainnet pools</button>
+              </span>
+            </div>
+          </footer>
+          <FillSheet fill={openFill} network={network} onClose={() => setOpenFill(null)} />
+        </div>
+      </TooltipProvider>
     </MotionConfig>
   );
 }

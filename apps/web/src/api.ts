@@ -45,6 +45,8 @@ export interface DealerQuote {
   notionalUsd?: number;
   expiresAt?: string;
   components?: { baseBps: number; stalenessBps: number; eventBps: number; sizeBps: number; skewBps: number; halfSpreadBps: number };
+  /** 1 s.d. of the move before the next real print, and the half-spread once the exchange is open again. */
+  outlook?: { moveSdPct: number; openHalfSpreadBps: number };
   referenceAgeSec?: number;
   reasons: string[];
   quoteId?: string;
