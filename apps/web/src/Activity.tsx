@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { api, type NetworkInfo, type PnlSummary, type RiskEvent } from "./api";
+import { api, type NetworkInfo, type PnlSummary, type RiskEvent, type Stance } from "./api";
 import { fillEdge, type Fill } from "./fills";
 import { localDateTime } from "./format";
 import { Empty, ExtLink, money, moveStyle, RowsSkeleton, short, Stats, TextTabs } from "./kit";
@@ -149,8 +150,101 @@ function Payments({ network }: { network: string }) {
   );
 }
 
+const STANCE: Record<Stance, { label: string; c: string }> = {
+  flat: { label: "Hold none", c: "text-down" },
+  light: { label: "Hold half", c: "text-night" },
+  normal: { label: "Normal", c: "text-muted-foreground" },
+  heavy: { label: "Hold more", c: "text-up" },
+};
+
+/** What the position agent holds, why, what waits for an operator, and the trades it made. */
+function PositionAgentTab() {
+  const agent = useLive(api.agent, 20_000);
+  const [token, setToken] = useState(() => localStorage.getItem("cb-operator") ?? "");
+  const [busy, setBusy] = useState<string | null>(null);
+  const a = agent.data;
+  async function decide(id: string, approve: boolean) {
+    if (!token) {
+      toast.error("Enter the operator token first");
+      return;
+    }
+    setBusy(id);
+    try {
+      await api.decideApproval(id, approve, token);
+      localStorage.setItem("cb-operator", token);
+      toast.success(approve ? "Approved. It executes on the next risk check while the issuer is open." : "Rejected");
+      void agent.refresh();
+    } catch (e) {
+      toast.error("Not saved", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+  if (!a) return <RowsSkeleton rows={6} />;
+  const pending = a.approvals.filter((x) => x.status === "pending");
+  return (
+    <div className="pt-2">
+      <p className="border-b py-3.5 text-sm text-muted-foreground">
+        Every {a.intervalMin} minutes the agent decides how much of each stock the vault should hold, from its holdings, prices, the analyst’s view and the day’s P&amp;L. The desk then trades toward it through the issuer while the exchange is open. Moves over {money(a.autoLimitUsd, 0)} wait for an operator; at most {money(a.dailyLimitUsd, 0)} a day.
+        {a.lastRun && <> Last run {localDateTime(a.lastRun.at)}, {a.lastRun.ok ? a.lastRun.model : `failed: ${a.lastRun.error}`}.</>}
+      </p>
+
+      {pending.length > 0 && (
+        <div className="mt-4 rounded-2xl border p-5">
+          <p className="font-bold">Waiting for approval</p>
+          <ul className="mt-2 divide-y">
+            {pending.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span>
+                  <span className="block font-semibold">{x.side === "redeem" ? "Sell" : "Buy"} {money(x.usd, 0)} of m{x.symbol} through the issuer</span>
+                  <span className="block text-sm text-muted-foreground">{x.reason}</span>
+                </span>
+                <span className="flex gap-2">
+                  <button disabled={busy === x.id} onClick={() => void decide(x.id, true)} className="h-9 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">Approve</button>
+                  <button disabled={busy === x.id} onClick={() => void decide(x.id, false)} className="h-9 rounded-full border px-4 text-sm font-bold disabled:opacity-50">Reject</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <label className="mt-3 flex items-center gap-3 text-sm text-muted-foreground">
+            Operator token
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)} className="h-9 flex-1 rounded-lg bg-secondary px-3 text-foreground outline-none" placeholder="ADMIN_TOKEN from the desk’s .env" />
+          </label>
+        </div>
+      )}
+
+      <ul className="divide-y">
+        {a.stances.map((x) => (
+          <li key={x.symbol} className="flex items-start justify-between gap-6 py-3.5">
+            <span>
+              <span className="block font-semibold">m{x.symbol}</span>
+              <span className="block text-sm text-muted-foreground">{x.reason}{x.at ? `, ${localDateTime(x.at)}` : ""}</span>
+            </span>
+            <span className={cn("shrink-0 text-sm font-bold", STANCE[x.stance].c)}>{STANCE[x.stance].label}</span>
+          </li>
+        ))}
+      </ul>
+
+      <p className="mt-6 border-b pb-2 text-sm font-bold text-muted-foreground">Trades it made</p>
+      {a.executions.length === 0 ? <Empty>None yet. The issuer only trades while the exchange is open.</Empty> : (
+        <ul className="divide-y">
+          {a.executions.map((x) => (
+            <li key={x.txId} className="flex items-center justify-between gap-6 py-3.5">
+              <span>
+                <span className="block font-semibold">{x.side === "redeem" ? "Sold" : "Bought"} {x.tokens.toFixed(4)} m{x.symbol}</span>
+                <span className="block text-sm text-muted-foreground">{x.reason}, {localDateTime(x.at)}</span>
+              </span>
+              <ExtLink href={x.hashscan} className="shrink-0 text-sm">{money(x.usd)}</ExtLink>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | null; net: NetworkInfo | null; network: string; onOpenFill: (f: Fill) => void }) {
-  const [tab, setTab] = useState<"trades" | "decisions" | "payments">("trades");
+  const [tab, setTab] = useState<"trades" | "agent" | "decisions" | "payments">("trades");
   const fills = pnl?.fills ?? [];
   const volume = fills.reduce((s, f) => s + f.notionalUsd, 0);
   return (
@@ -165,9 +259,10 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
         ]} />
       </div>
       <div className="mt-8 border-b">
-        <TextTabs label="Activity" value={tab} onChange={setTab} options={[{ v: "trades", l: "Trades" }, { v: "decisions", l: "Desk decisions" }, { v: "payments", l: "Agent payments" }]} />
+        <TextTabs label="Activity" value={tab} onChange={setTab} options={[{ v: "trades", l: "Trades" }, { v: "agent", l: "Position agent" }, { v: "decisions", l: "Desk decisions" }, { v: "payments", l: "Agent payments" }]} />
       </div>
       {tab === "trades" && (pnl ? <Trades fills={fills} onOpen={onOpenFill} /> : <RowsSkeleton rows={6} />)}
+      {tab === "agent" && <PositionAgentTab />}
       {tab === "decisions" && <Decisions hcsTopic={net?.hcsTopic} network={network} />}
       {tab === "payments" && <Payments network={network} />}
     </div>

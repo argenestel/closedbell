@@ -184,6 +184,19 @@ export interface HederaStocks {
   pool: { id: string; pair: string; venue: string; hbar: number; nvda: number; liquidityUsd: number | null; priceUsd: number | null; offFairPct: number | null };
 }
 
+export type Stance = "flat" | "light" | "normal" | "heavy";
+export interface PositionAgent {
+  configured: boolean;
+  intervalMin: number;
+  autoLimitUsd: number;
+  dailyLimitUsd: number;
+  usedTodayUsd: number;
+  stances: { symbol: string; stance: Stance; previous: Stance; reason: string; at: string | null; model: string | null; hcsTxId?: string | null }[];
+  approvals: { id: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; reason: string; createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string }[];
+  executions: { at: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; hashscan: string; reason: string }[];
+  lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number } | null;
+}
+
 export interface PricePoint { t: number; p: number }
 
 export const api = {
@@ -203,4 +216,11 @@ export const api = {
   identity: () => get<Identity>("/api/identity"),
   x402: () => get<X402Status>("/api/x402"),
   hederaStocks: () => get<HederaStocks>("/api/hedera-stocks"),
+  agent: () => get<PositionAgent>("/api/agent"),
+  decideApproval: async (id: string, approve: boolean, token: string) => {
+    const res = await fetch(`/api/agent/approvals/${id}`, { method: "POST", headers: { "content-type": "application/json", "x-admin-token": token }, body: JSON.stringify({ approve }) });
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(body.error ?? `request failed (${res.status})`);
+    return body;
+  },
 };

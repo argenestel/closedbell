@@ -134,6 +134,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   const ledger = useLive(api.ledger, 60_000).data;
   const x402 = useLive(api.x402, 60_000).data;
   const analyst = useLive(api.analyst, 120_000).data;
+  const positions = useLive(api.agent, 120_000).data;
   const real = useLive(api.hederaStocks, 600_000).data;
   // A live example: the biggest mover the desk can fill, quoted for $100.
   const sym = useMemo(() => {
@@ -215,7 +216,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={7} title="The agent that runs the desk">
-        <p>The desk is an autonomous agent. Every 30 seconds it values its holdings, widens or pauses its prices, and enforces a daily loss limit. While the exchange is open it restocks through the issuer. Every decision goes to Hedera Consensus Service, and it publishes its earnings and costs every hour. It also sells a risk signal to other agents and buys its own price data, both over x402.</p>
+        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes an AI analyst reads earnings dates and headlines and rates each stock’s event risk. Every 15 minutes a position agent decides how much of each stock to hold through the next closure, and the desk trades toward it through the issuer, with moves over $400 waiting for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also sells a risk signal to other agents and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
           <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
@@ -223,6 +224,11 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
           <Status ok={lastData ? now - Date.parse(lastData) < 2 * 3_600_000 : null} label="Buys its price data over x402" value={lastData ? `last bought ${ago(lastData, now)}` : "—"} />
           <Status ok={x402?.enabled ?? null} label="Sells a risk signal to agents" value={x402 ? `${Number(x402.signal.priceTinybars) / 1e8} HBAR a call` : "—"} />
           <Status ok={analyst ? analyst.configured : null} label="AI news analyst" value={analyst ? (analyst.configured ? `on, ${analyst.model}` : "off, no model key set") : "—"} />
+          <Status
+            ok={positions ? positions.configured && !!positions.lastRun?.ok : null}
+            label="Position agent"
+            value={positions?.lastRun ? `${positions.stances.filter((s) => s.stance !== "normal").length} of ${positions.stances.length} stocks away from normal, ${positions.executions.length} trades, ${ago(positions.lastRun.at, now)}` : positions ? "no run yet" : "—"}
+          />
         </ul>
         {net?.hcsTopic && <p className="mt-4 text-[15px]">Decision log: <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>topic {net.hcsTopic}</ExtLink></p>}
       </Part>
