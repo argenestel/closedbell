@@ -166,6 +166,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
 
       <div className="chart-tools">
         <Segmented size="sm" label="Chart range" value={range} onChange={pickRange} options={RANGES.map((r) => ({ value: r.value, label: r.label }))} />
+        <button className="copy" onClick={() => { void navigator.clipboard?.writeText(`${location.origin}/trade/${symbol}`); toast("Link copied", { description: `${location.host}/trade/${symbol}` }); }}>Copy link</button>
       </div>
       <TimeChart
         points={points}
@@ -229,6 +230,9 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   const [unit, setUnit] = useState<"usd" | "tokens">("usd");
   const [balance, setBalance] = useState<AccountView | null>(null);
   const [picking, setPicking] = useState(false);
+  // The last fill stays in the ticket until the order changes, so the next trade is one click away.
+  const [receipt, setReceipt] = useState<{ res: FillResult; side: "buy" | "sell"; who: string } | null>(null);
+  useEffect(() => setReceipt(null), [symbol, side, amount, unit]);
   const [flips, setFlips] = useState(0);
   const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
@@ -324,6 +328,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   };
 
   const done = (res: FillResult, who: string) => {
+    setReceipt({ res, side, who });
     toast.success(`${who} ${side === "buy" ? "bought" : "sold"} m${symbol}`, {
       description: `${res.fill?.tokens.toFixed(6)} at $${res.fill?.price.toFixed(2)}. Settled on Hedera ${network}.`,
       action: res.hashscan ? { label: "HashScan", onClick: () => window.open(res.hashscan, "_blank", "noopener") } : undefined,
@@ -465,12 +470,6 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
           <>
             <dl className="details">
               <div><dt>Fair value</dt><dd><Num value={q.fairValue ?? 0} format={USD} /></dd></div>
-              {deskRow && dealer && (
-                <div>
-                  <dt>Desk can {side === "buy" ? "sell" : "buy"}</dt>
-                  <dd className="num">{side === "buy" ? `${deskRow.inventoryTokens.toFixed(4)} m${symbol}` : `$${dealer.cashUsd.toLocaleString("en-US", { maximumFractionDigits: 0 })} cash`}</dd>
-                </div>
-              )}
               <div>
                 <dt>Bid / ask</dt>
                 <dd className="num">
@@ -509,8 +508,21 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
           </>
         )}
 
+        {receipt?.res.fill && (
+          <div className="receipt" role="status">
+            <p className="receipt-line">
+              <b>{receipt.who === "You" ? "You" : "Test account"} {receipt.side === "buy" ? "bought" : "sold"} <span className="num">{receipt.res.fill.tokens.toFixed(6)}</span> m{symbol}</b>
+              <span className="num">at ${receipt.res.fill.price.toFixed(2)}</span>
+            </p>
+            <p className="receipt-sub">
+              Settled on Hedera {network} in one transaction.{" "}
+              {receipt.res.hashscan && <a href={receipt.res.hashscan} target="_blank" rel="noreferrer">View on HashScan</a>}
+            </p>
+          </div>
+        )}
+
         <motion.button className="btn-primary" disabled={cta.disabled} onClick={cta.onClick} {...press}>
-          {busy ? <Shimmer>{cta.label}</Shimmer> : cta.label}
+          {busy ? <Shimmer>{cta.label}</Shimmer> : receipt && !cta.disabled ? `${cta.label} again` : cta.label}
         </motion.button>
         <p className="fineprint">
           {account

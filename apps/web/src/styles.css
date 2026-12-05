@@ -495,7 +495,7 @@ button.token-chip:hover { border-color: var(--line-strong); }
 @media (pointer: coarse) { .unit-toggle button { min-height: 36px; padding: 4px 12px; } }
 
 /* Chart range */
-.chart-tools { display: flex; justify-content: flex-end; margin: 0 0 6px; }
+.chart-tools { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin: 0 0 6px; }
 
 /* Activity filters */
 .filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
@@ -510,3 +510,10 @@ button.token-chip:hover { border-color: var(--line-strong); }
   .table th, .table td { white-space: nowrap; }
   .table-scroll { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
 }
+
+/* Fill receipt: stays in the ticket after a trade, so trading again is the next click. */
+.receipt { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-panel); background: color-mix(in srgb, var(--up) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--up) 30%, var(--line)); }
+.receipt-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: var(--fs-sm); }
+.receipt-line b { font-weight: 650; }
+.receipt-sub { margin-top: 4px; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.5; }
+.desk-down { margin: 0; padding: 10px max(24px, calc((100% - 1132px) / 2)); background: color-mix(in srgb, var(--down) 12%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--down) 35%, var(--line)); color: var(--text); font-size: var(--fs-sm); }
