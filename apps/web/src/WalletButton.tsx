@@ -164,16 +164,16 @@ export function WalletButton({ wallet, network }: { wallet: Wallet; network: str
   if (!wallet.address) {
     return (
       <>
-        <button className="h-7 rounded-[4px] bg-primary px-3 text-[12px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60" onClick={() => void wallet.connect()} disabled={wallet.connecting}>
-          {wallet.connecting ? "Check your wallet" : "Connect wallet"}
+        <button className="h-10 rounded-full bg-primary px-5 text-sm font-bold whitespace-nowrap text-primary-foreground hover:opacity-90 disabled:opacity-60" onClick={() => void wallet.connect()} disabled={wallet.connecting}>
+          {wallet.connecting ? "Check your wallet" : <><span className="sm:hidden">Connect</span><span className="hidden sm:inline">Connect wallet</span></>}
         </button>
         <Dialog open={!!wallet.choices} onOpenChange={(o) => !o && wallet.closeChoices()}>
-          <DialogContent className="rounded-[4px] sm:max-w-xs">
-            <DialogHeader><DialogTitle className="text-[15px]">Choose a wallet</DialogTitle></DialogHeader>
-            <div className="flex flex-col divide-y border">
+          <DialogContent className="sm:max-w-xs">
+            <DialogHeader><DialogTitle className="text-lg font-bold">Choose a wallet</DialogTitle></DialogHeader>
+            <div className="flex flex-col gap-1">
               {wallet.choices?.map((w) => (
-                <button key={w.id} onClick={() => void wallet.connectWith(w)} className="flex items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-accent">
-                  {w.icon && <img src={w.icon} alt="" width={18} height={18} />}
+                <button key={w.id} onClick={() => void wallet.connectWith(w)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-left font-semibold hover:bg-accent">
+                  {w.icon && <img src={w.icon} alt="" width={26} height={26} className="rounded-md" />}
                   {w.name}
                 </button>
               ))}
@@ -186,27 +186,27 @@ export function WalletButton({ wallet, network }: { wallet: Wallet; network: str
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex h-7 items-center gap-2 rounded-[4px] border px-2.5 text-[12px] hover:bg-accent">
+        <button className="flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold hover:bg-accent">
           <span className="tabular-nums">{short(wallet.address)}</span>
           {b && <span className="hidden text-muted-foreground tabular-nums md:inline">{b.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD</span>}
-          <ChevronDown className="size-3 opacity-60" />
+          <ChevronDown className="size-4 opacity-60" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64 rounded-[4px] p-0 text-[12px]">
-        <div className="flex flex-col px-3 py-2">
-          <div className="flex justify-between py-0.5"><span className="text-muted-foreground">Hedera account</span>{wallet.account ? <a className="hover:underline" href={`https://hashscan.io/${network}/account/${wallet.account}`} target="_blank" rel="noreferrer">{wallet.account}</a> : <span className="text-muted-foreground">not created yet</span>}</div>
-          <div className="flex justify-between py-0.5"><span className="text-muted-foreground">cbUSD</span><span className="tabular-nums">{b ? b.usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</span></div>
-          <div className="flex justify-between py-0.5"><span className="text-muted-foreground">HBAR</span><span className="tabular-nums">{b ? b.hbar.toFixed(2) : "—"}</span></div>
-          {b && b.lpShares > 0 && <div className="flex justify-between py-0.5"><span className="text-muted-foreground">Vault shares</span><span className="tabular-nums">{b.lpShares.toFixed(4)}</span></div>}
-          {held.map(([s, n]) => <div key={s} className="flex justify-between py-0.5"><span className="text-muted-foreground">m{s}</span><span className="tabular-nums">{n.toFixed(6)}</span></div>)}
+      <DropdownMenuContent align="end" className="w-72 p-0 text-sm">
+        <div className="flex flex-col px-4 py-3">
+          <div className="flex justify-between py-1"><span className="text-muted-foreground">Hedera account</span>{wallet.account ? <a className="hover:underline" href={`https://hashscan.io/${network}/account/${wallet.account}`} target="_blank" rel="noreferrer">{wallet.account}</a> : <span className="text-muted-foreground">not created yet</span>}</div>
+          <div className="flex justify-between py-1"><span className="text-muted-foreground">cbUSD</span><span className="tabular-nums">{b ? b.usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</span></div>
+          <div className="flex justify-between py-1"><span className="text-muted-foreground">HBAR</span><span className="tabular-nums">{b ? b.hbar.toFixed(2) : "—"}</span></div>
+          {b && b.lpShares > 0 && <div className="flex justify-between py-1"><span className="text-muted-foreground">Vault shares</span><span className="tabular-nums">{b.lpShares.toFixed(4)}</span></div>}
+          {held.map(([s, n]) => <div key={s} className="flex justify-between py-1"><span className="text-muted-foreground">m{s}</span><span className="tabular-nums">{n.toFixed(6)}</span></div>)}
         </div>
         <DropdownMenuSeparator className="m-0" />
         {wallet.me?.canFund && (
-          <DropdownMenuItem className="rounded-none text-[12px]" onSelect={(e) => { e.preventDefault(); void wallet.fund(); }} disabled={wallet.funding}>
+          <DropdownMenuItem className="rounded-none px-4 py-2.5 text-sm font-semibold" onSelect={(e) => { e.preventDefault(); void wallet.fund(); }} disabled={wallet.funding}>
             {wallet.funding ? "Sending test funds…" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem className="rounded-none text-[12px]" onSelect={() => wallet.disconnect()}>Disconnect</DropdownMenuItem>
+        <DropdownMenuItem className="rounded-none px-4 py-2.5 text-sm font-semibold" onSelect={() => wallet.disconnect()}>Disconnect</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

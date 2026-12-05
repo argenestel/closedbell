@@ -1,13 +1,14 @@
+import { AnimatePresence, motion } from "motion/react";
+import { Check, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { api, type VaultEarnings, type VaultNav } from "./api";
-import { approve, ensureChain, isUserRejection, walletApi } from "./evm";
+import { LineChart } from "./chart";
+import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import { localDateTime } from "./format";
-import { Chg, Empty, ExtLink, Num, Panel, Pnl, Row, RowsSkeleton, Stat, Steps, USD } from "./kit";
+import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Row, RowsSkeleton, Section, SPRING, Stats, TextTabs } from "./kit";
+import { NAMES } from "./names";
 import { useLive } from "./useLive";
 import type { Wallet } from "./WalletButton";
 
@@ -20,11 +21,7 @@ const V_MAX = Math.log10(250_000);
 const toVolume = (s: number) => Math.round(10 ** (V_MIN + (V_MAX - V_MIN) * s) / 10) * 10;
 const toSlider = (v: number) => Math.min(1, Math.max(0, (Math.log10(Math.max(100, v)) - V_MIN) / (V_MAX - V_MIN)));
 
-/**
- * Fee yield at a given daily volume: the income actually earned so far, scaled by volume relative to
- * today's pace, less the desk's running costs (which don't scale), over the vault including the deposit.
- * At today's pace this is exactly the headline fee yield.
- */
+/** Fee yield at a daily volume: income earned so far scaled by volume, less running costs, over the vault plus the deposit. */
 function feeYield(e: VaultEarnings, volumePerDay: number, extraUsd: number) {
   const perYear = 365 / Math.max(e.days, 1 / 24);
   const income = (e.fees.spreadUsd + e.fees.serviceUsd) * perYear;
@@ -33,47 +30,37 @@ function feeYield(e: VaultEarnings, volumePerDay: number, extraUsd: number) {
   return (income * scale - costs) / (e.bookValueUsd + extraUsd);
 }
 
-const shareCfg = { p: { label: "Share price", color: "var(--chart-1)" } } satisfies ChartConfig;
-const growCfg = { earned: { label: "Earned by then", color: "var(--up)" } } satisfies ChartConfig;
-
 function Estimate({ e, deposit }: { e: VaultEarnings; deposit: number }) {
   const [volume, setVolume] = useState(() => Math.max(100, e.volume.perDayUsd));
   const apr = feeYield(e, volume, deposit);
   const yearly = deposit * apr;
-  const months = Array.from({ length: 12 }, (_, i) => ({ m: `${i + 1}`, earned: +((yearly / 12) * (i + 1)).toFixed(2) }));
   return (
-    <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)]">
-      <div className="flex flex-col text-[12px]">
-        <div className="mb-1 flex justify-between"><span className="text-muted-foreground">Daily trading volume</span><span className="font-medium tabular-nums">{money(volume, 0)}</span></div>
-        <Slider value={[toSlider(volume)]} min={0} max={1} step={0.001} onValueChange={(v) => setVolume(toVolume(v[0] ?? 0))} aria-label="Daily trading volume" />
-        <div className="mt-1 flex justify-between text-[11px] text-muted-foreground tabular-nums"><span>$100</span><button className="hover:text-foreground" onClick={() => setVolume(Math.max(100, e.volume.perDayUsd))}>today {money(e.volume.perDayUsd, 0)}</button><span>$250k</span></div>
-        <div className="mt-2 border-t pt-1.5" />
-        <Row k="Fee yield">{pct(apr)}</Row>
-        <Row k="Per month"><Pnl value={yearly / 12} /></Row>
-        <Row k="Per year"><Pnl value={yearly} /></Row>
-        <p className="mt-2 text-[11px] text-muted-foreground">Scaled from fees actually earned ({e.volume.avgSpreadBps != null ? `${(e.volume.avgSpreadBps / 100).toFixed(2)}%` : "—"} a trade), after costs. Stock price moves come on top, either way.</p>
+    <div>
+      <p className="text-[15px] text-muted-foreground">If traders do <b className="text-foreground tabular-nums">{money(volume, 0)}</b> a day with the desk, {money(deposit, 0)} in the vault earns about</p>
+      <p className={cn("mt-1 text-[40px] leading-tight font-bold tracking-tight", yearly >= 0 ? "text-up" : "text-down")}><Num value={yearly / 12} /> <span className="text-xl font-semibold text-muted-foreground">a month</span></p>
+      <p className="text-[15px] text-muted-foreground"><b className="text-foreground tabular-nums">{money(yearly)}</b> a year, a {pct(apr)} yield</p>
+      <input type="range" className="range mt-6" min={0} max={1} step={0.001} value={toSlider(volume)} onChange={(ev) => setVolume(toVolume(Number(ev.target.value)))} style={{ ["--fill" as string]: `${toSlider(volume) * 100}%` }} aria-label="Daily trading volume" />
+      <div className="mt-2 flex justify-between text-xs text-muted-foreground tabular-nums">
+        <span>$100 a day</span>
+        <button className="font-semibold hover:text-foreground" onClick={() => setVolume(Math.max(100, e.volume.perDayUsd))}>Today's pace, {money(e.volume.perDayUsd, 0)}</button>
+        <span>$250k a day</span>
       </div>
-      <ChartContainer config={growCfg} className="aspect-auto h-44 w-full">
-        <BarChart data={months} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="m" tickLine={false} axisLine={false} fontSize={10} tickMargin={6} tickFormatter={(m: string) => `M${m}`} />
-          <YAxis tickFormatter={(v: number) => `$${v.toFixed(v < 10 ? 1 : 0)}`} tickLine={false} axisLine={false} width={42} fontSize={10} />
-          <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent labelFormatter={(m) => `Month ${m}`} formatter={(v) => <span className="flex w-full justify-between gap-4"><span className="text-muted-foreground">Earned by then</span><span className="tabular-nums">{money(Number(v))}</span></span>} />} />
-          <Bar dataKey="earned" fill={yearly >= 0 ? "var(--up)" : "var(--down)"} fillOpacity={0.75} maxBarSize={22} isAnimationActive={false} />
-        </BarChart>
-      </ChartContainer>
+      <p className="mt-4 text-sm text-muted-foreground">Scaled from fees the vault has actually earned, after its running costs. The share price also moves with the stock the vault holds, up or down.</p>
     </div>
   );
 }
+
+type Step = "edit" | "review" | "working" | "done";
 
 export function Earn({ nav, navError, wallet, network, onChanged }: { nav: VaultNav | null; navError?: string | null; wallet: Wallet; network: string; onChanged: () => void }) {
   const earnings = useLive(api.earnings, 60_000);
   const e = earnings.data;
   const [mode, setMode] = useState<"deposit" | "withdraw">("deposit");
   const [amount, setAmount] = useState("1000");
-  const [busy, setBusy] = useState<null | "estimating" | "wallet" | "confirming" | "settling">(null);
-  const [lastDone, setLastDone] = useState(false);
-  useEffect(() => { setAmount(mode === "deposit" ? "1000" : ""); setLastDone(false); }, [mode]);
+  const [step, setStep] = useState<Step>("edit");
+  const [stage, setStage] = useState<null | "estimating" | "wallet" | "confirming" | "settling">(null);
+  const [result, setResult] = useState<Settled | null>(null);
+  useEffect(() => { setAmount(mode === "deposit" ? "1000" : ""); setStep("edit"); }, [mode]);
 
   const b = wallet.me?.balances ?? null;
   const n = Number(amount);
@@ -86,113 +73,159 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
     const pts = (e?.history ?? []).map((p) => ({ t: Date.parse(p.at), p: p.navPerShare }));
     return pts.length > 2 && pts[1]!.t - pts[0]!.t > 24 * 3_600_000 ? pts.slice(1) : pts;
   }, [e]);
-  const shortSpan = history.length > 1 && history[history.length - 1]!.t - history[0]!.t < 3 * 86_400_000;
+  const ret = e?.shareReturn.sinceLaunch;
+  const avail = mode === "deposit" ? b?.usd ?? 0 : myShares;
+  const exitFee = (e?.exitFeeBps ?? 10) / 10_000;
 
   async function submit() {
     const cfg = wallet.cfg;
     if (!wallet.token || !wallet.address || !cfg || !valid) return;
+    setStep("working");
     try {
       const p = await wallet.getProvider();
       await ensureChain(p, cfg);
       const token = mode === "deposit" ? cfg.tokens.usd : cfg.tokens.lp;
       const units = Math.floor(n * 10 ** token.decimals);
-      await approve(p, wallet.address, token.evm, cfg.vaultEvm, BigInt(units), setBusy);
-      setBusy("settling");
+      await approve(p, wallet.address, token.evm, cfg.vaultEvm, BigInt(units), setStage);
+      setStage("settling");
       const r = mode === "deposit" ? await walletApi.deposit(wallet.token, units) : await walletApi.withdraw(wallet.token, units);
       if (!r.ok) throw new Error(r.reason ?? "Not settled.");
-      toast.success(mode === "deposit" ? `Deposited ${money(n)}, ${r.shares?.toFixed(4)} shares` : `Withdrew ${money(r.usd ?? 0)}`, {
-        action: r.hashscan ? { label: "HashScan", onClick: () => window.open(r.hashscan, "_blank", "noopener") } : undefined,
-      });
-      setAmount("");
-      setLastDone(true);
+      setResult(r);
+      setStep("done");
       onChanged();
       void earnings.refresh();
     } catch (err) {
+      setStep("review");
       if (!isUserRejection(err)) toast.error(mode === "deposit" ? "Deposit not completed" : "Withdrawal not completed", { description: err instanceof Error ? err.message : String(err) });
     } finally {
-      setBusy(null);
+      setStage(null);
       void wallet.refresh(true);
     }
   }
 
-  const avail = mode === "deposit" ? b?.usd ?? 0 : myShares;
   let cta: { label: string; onClick?: () => void; disabled: boolean };
-  if (busy === "estimating" || busy === "wallet") cta = { label: "Approve in your wallet", disabled: true };
-  else if (busy === "confirming") cta = { label: "Confirming approval", disabled: true };
-  else if (busy === "settling") cta = { label: mode === "deposit" ? "Issuing your shares" : "Paying out", disabled: true };
-  else if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
+  if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
   else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`, onClick: () => void wallet.fund(), disabled: wallet.funding };
   else if (!valid) cta = { label: mode === "deposit" ? `Minimum ${e?.minDepositUsd ?? 10} cbUSD` : "Enter shares to withdraw", disabled: true };
   else if (b && n > avail + 1e-9) cta = { label: mode === "deposit" ? "Not enough cbUSD" : "More than you hold", disabled: true };
-  else cta = { label: mode === "deposit" ? `Deposit ${money(n, 0)}` : `Withdraw ${n.toLocaleString("en-US", { maximumFractionDigits: 4 })} shares`, onClick: () => void submit(), disabled: false };
+  else cta = { label: "Review", onClick: () => setStep("review"), disabled: false };
 
   return (
-    <div className="grid gap-px border bg-border lg:grid-cols-[minmax(0,1fr)_320px]">
-      <section className="flex flex-wrap gap-x-8 gap-y-2 bg-card px-3 py-2.5 lg:col-span-2">
-        <Stat label="Fee yield, a year"><span className={e?.fees.apr != null && e.fees.apr < 0 ? "text-down" : "text-up"}>{e ? pct(e.fees.apr) : "—"}</span></Stat>
-        <Stat label="Share price">{navPs ? `$${navPs.toFixed(4)}` : "—"}</Stat>
-        <Stat label="Since launch at $1.00"><Chg value={e?.shareReturn.sinceLaunch != null ? e.shareReturn.sinceLaunch * 100 : null} /></Stat>
-        <Stat label="Vault size">{nav ? money(nav.bookValueUsd, 0) : "—"}</Stat>
-        <Stat label="Held in stock">{e?.exposure.stockShare != null ? pct(e.exposure.stockShare, 0) : "—"}</Stat>
-        <Stat label="Volume so far">{e ? `${money(e.volume.usd, 0)}, ${e.volume.trades} trades` : "—"}</Stat>
-        <p className="ml-auto max-w-sm self-center text-[12px] text-muted-foreground">The vault is the other side of every trade. Depositors share the spread it keeps, and the gains or losses on the stock it holds.</p>
-      </section>
+    <div style={moveStyle(ret == null ? null : ret >= 0 || (e?.fees.apr ?? 0) >= 0)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-muted-foreground">ClosedBell vault, fee yield</p>
+        <h1 className={cn("mt-1 text-[44px] leading-none font-bold tracking-tight", (e?.fees.apr ?? 0) < 0 && "text-down")}>{e ? pct(e.fees.apr) : "—"} <span className="text-xl font-semibold text-muted-foreground">a year</span></h1>
+        <p className="mt-2 text-[15px] font-semibold">Share price <span className="tabular-nums">{navPs ? `$${navPs.toFixed(4)}` : "—"}</span></p>
+        <Change pct={ret != null ? ret * 100 : null} label="since launch at $1.00" />
 
-      <Panel className="lg:col-start-1" title="Share price" right={history[0] ? `since ${localDateTime(new Date(history[0].t).toISOString())}` : undefined}>
-        {history.length >= 2 ? (
-          <ChartContainer config={shareCfg} className="aspect-auto h-52 w-full">
-            <AreaChart data={history} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(t: number) => (shortSpan ? new Date(t).toLocaleString("en-US", { weekday: "short", hour: "numeric" }) : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }))} tickLine={false} axisLine={false} tickMargin={6} fontSize={11} minTickGap={56} />
-              <YAxis domain={[(min: number) => Math.min(min, 1) - 0.002, (max: number) => Math.max(max, 1) + 0.002]} tickFormatter={(v: number) => `$${v.toFixed(3)}`} tickLine={false} axisLine={false} width={52} fontSize={11} />
-              <ReferenceLine y={1} stroke="var(--text-3)" strokeDasharray="2 3" label={{ value: "$1.00 at launch", position: "insideBottomRight", fill: "var(--text-3)", fontSize: 10 }} />
-              <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => localDateTime(new Date((p?.[0]?.payload as { t: number })?.t ?? 0).toISOString())} formatter={(v) => <span className="flex w-full justify-between gap-4"><span className="text-muted-foreground">Share price</span><span className="tabular-nums">${Number(v).toFixed(4)}</span></span>} />} />
-              <Area dataKey="p" type="monotone" stroke="var(--chart-1)" strokeWidth={1.5} fill="var(--chart-1)" fillOpacity={0.08} isAnimationActive={false} />
-            </AreaChart>
-          </ChartContainer>
-        ) : earnings.error ? <Empty>History unavailable right now.</Empty> : <RowsSkeleton />}
-      </Panel>
+        <div className="mt-8">
+          {history.length >= 2 ? <LineChart points={history} height={240} reference={1} held={false} gapMs={6 * 3_600_000} timeLabel={(t) => localDateTime(new Date(t).toISOString())} label="Vault share price over time" /> : earnings.error ? <Empty>Share price history is unavailable right now.</Empty> : <RowsSkeleton rows={6} />}
+        </div>
 
-      <Panel className="lg:col-start-2 lg:row-span-2 lg:row-start-2" title="Deposit or withdraw" bodyClassName="flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Vault action">
-          {(["deposit", "withdraw"] as const).map((m) => (
-            <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={cn("h-8 rounded-[4px] border text-[13px] font-semibold", mode === m ? "border-primary/60 bg-primary/12 text-brass" : "text-muted-foreground hover:text-foreground")}>{m === "deposit" ? "Deposit" : "Withdraw"}</button>
-          ))}
-        </div>
-        <div>
-          <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
-            <label htmlFor="vault-amount">{mode === "deposit" ? "Amount" : "Shares"}</label>
-            {wallet.address && b && <button className="hover:text-foreground disabled:opacity-40" disabled={avail <= 0} onClick={() => setAmount(String(Math.floor(avail * (mode === "deposit" ? 100 : 1e6)) / (mode === "deposit" ? 100 : 1e6)))}>Max {mode === "deposit" ? b.usd.toLocaleString("en-US", { maximumFractionDigits: 2 }) : myShares.toFixed(4)}</button>}
-          </div>
-          <div className="flex h-10 items-center rounded-[4px] border bg-background px-2.5 focus-within:border-primary">
-            {mode === "deposit" && <span className="mr-1 text-muted-foreground">$</span>}
-            <input id="vault-amount" inputMode="decimal" placeholder="0" value={amount} onChange={(ev) => setAmount(ev.target.value.replace(/[^\d.]/g, ""))} className="w-full min-w-0 bg-transparent text-[17px] font-medium tabular-nums outline-none" />
-            <span className="text-muted-foreground">{mode === "deposit" ? "cbUSD" : "shares"}</span>
-          </div>
-        </div>
-        <div className="flex flex-col text-[12px]">
-          <Row k={mode === "deposit" ? "You get" : "You receive"}>{!valid || !navPs ? "—" : mode === "deposit" ? `${(n / navPs).toFixed(4)} shares` : `about ${money(n * navPs * (1 - (e?.exitFeeBps ?? 10) / 10_000))}`}</Row>
-          <Row k="Share price">{navPs ? `$${navPs.toFixed(4)}` : "—"}</Row>
-          <Row k="Exit fee">{((e?.exitFeeBps ?? 10) / 100).toFixed(2)}%, kept by the vault</Row>
-        </div>
-        <button disabled={cta.disabled} onClick={cta.onClick} className={cn("h-10 rounded-[4px] text-[14px] font-semibold transition-colors disabled:cursor-not-allowed", cta.disabled ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground hover:bg-primary/90")}>
-          {busy && <span className="mr-2 inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent align-[-1px]" />}
-          {cta.label}
-        </button>
-        <Steps steps={["Connect", "Approve amount", mode === "deposit" ? "Shares issued" : "Paid out"]} active={!wallet.address ? 0 : busy === "settling" ? 2 : 1} done={lastDone ? 3 : !wallet.address ? 0 : busy === "settling" ? 2 : 1} />
-        {wallet.address && (
-          <div className="flex flex-col border-t pt-2 text-[12px]">
-            <Row k="Your shares">{myShares.toFixed(4)}</Row>
-            <Row k="Worth now"><Num value={myValue} format={USD} /></Row>
-            <Row k="Share of vault">{nav && myShares > 0 ? `${((myShares / nav.sharesOutstanding) * 100).toFixed(2)}%` : "—"}</Row>
-          </div>
+        {wallet.address && myShares > 0 && (
+          <Section title="Your vault position">
+            <Stats items={[
+              { k: "Value", v: <Num value={myValue} /> },
+              { k: "Shares", v: myShares.toFixed(4) },
+              { k: "Share of the vault", v: nav ? `${((myShares / nav.sharesOutstanding) * 100).toFixed(2)}%` : "—" },
+            ]} />
+          </Section>
         )}
-        {wallet.cfg && <p className="text-[11px] text-muted-foreground">Vault <ExtLink href={`https://hashscan.io/${network}/account/${wallet.cfg.vault}`}>{wallet.cfg.vault}</ExtLink></p>}
-      </Panel>
 
-      <Panel className="lg:col-start-1" title={`What ${money(deposit, 0)} would earn from fees`}>
-        {e ? <Estimate key={Math.round(e.volume.perDayUsd)} e={e} deposit={deposit} /> : navError ? <Empty>Unavailable right now.</Empty> : <RowsSkeleton />}
-      </Panel>
+        <Section title={`What ${money(deposit, 0)} could earn`}>{e ? <Estimate key={Math.round(e.volume.perDayUsd)} e={e} deposit={deposit} /> : <RowsSkeleton />}</Section>
+
+        <Section title="What the vault holds" right={nav ? money(nav.bookValueUsd, 0) : undefined}>
+          {nav ? (
+            <ul className="divide-y">
+              {[{ k: "Cash", sub: "cbUSD", v: nav.cashUsd }, ...nav.positions.map((p) => ({ k: `m${p.symbol}`, sub: NAMES[p.symbol] ?? "", v: p.valueUsd }))].map((r) => (
+                <li key={r.k} className="flex items-center justify-between gap-4 py-3">
+                  <span><span className="block font-semibold">{r.k}</span><span className="block text-sm text-muted-foreground">{r.sub}</span></span>
+                  <span className="text-right"><span className="block font-semibold tabular-nums">{money(r.v)}</span><span className="block text-sm text-muted-foreground tabular-nums">{((r.v / nav.bookValueUsd) * 100).toFixed(1)}%</span></span>
+                </li>
+              ))}
+            </ul>
+          ) : navError ? <Empty>Holdings are unavailable right now.</Empty> : <RowsSkeleton rows={5} />}
+        </Section>
+
+        <Section title="How the vault earns">
+          <ol className="grid gap-6 sm:grid-cols-3">
+            {[
+              ["Deposit cbUSD", "You get vault shares at today's share price."],
+              ["Traders pay the spread", "The vault is the other side of every trade, day and night, and keeps the difference from fair value."],
+              ["Withdraw any time", `Shares pay out at the share price, less a ${(exitFee * 100).toFixed(2)}% exit fee that stays in the vault.`],
+            ].map(([t, d], i) => (
+              <li key={t}>
+                <p className="text-3xl font-bold text-move">{i + 1}</p>
+                <p className="mt-2 font-bold">{t}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{d}</p>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      </div>
+
+      {step === "edit" && (
+        <button onClick={() => document.getElementById("deposit")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="fixed inset-x-4 bottom-[64px] z-30 h-12 rounded-full bg-move text-[15px] font-bold text-white shadow-lg lg:hidden dark:text-black">
+          {mode === "deposit" ? "Deposit" : "Withdraw"}
+        </button>
+      )}
+      <aside id="deposit" className="scroll-mt-20 lg:sticky lg:top-24 lg:self-start">
+        <div className="rounded-2xl border p-6 shadow-[0_8px_30px_rgb(0_0_0/0.06)]">
+          <AnimatePresence mode="wait" initial={false}>
+            {step === "edit" && (
+              <motion.div key="edit" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={SPRING.panel}>
+                <TextTabs className="border-b" label="Vault action" value={mode} onChange={setMode} options={[{ v: "deposit", l: "Deposit" }, { v: "withdraw", l: "Withdraw" }]} />
+                <div className="flex items-center justify-between gap-4 pt-4 pb-2">
+                  <label htmlFor="vault-amount" className="text-muted-foreground">{mode === "deposit" ? "Amount" : "Shares"}</label>
+                  <div className="flex w-40 items-center rounded-lg bg-secondary px-3 py-2 focus-within:ring-2 focus-within:ring-move">
+                    {mode === "deposit" && <span className="text-muted-foreground">$</span>}
+                    <input id="vault-amount" inputMode="decimal" placeholder="0" value={amount} onChange={(ev) => setAmount(ev.target.value.replace(/[^\d.]/g, ""))} className="w-full min-w-0 bg-transparent text-right text-lg font-semibold tabular-nums outline-none" />
+                  </div>
+                </div>
+                <div className="mt-2 border-t pt-2">
+                  <Row k={mode === "deposit" ? "Est. shares" : "Est. payout"} strong>{!valid || !navPs ? "—" : mode === "deposit" ? (n / navPs).toFixed(4) : money(n * navPs * (1 - exitFee))}</Row>
+                  <Row k="Share price">{navPs ? `$${navPs.toFixed(4)}` : "—"}</Row>
+                </div>
+                <MoveButton className="mt-5" disabled={cta.disabled} onClick={cta.onClick}>{cta.label}</MoveButton>
+                {wallet.address && b && (
+                  <p className="mt-4 text-center text-sm text-muted-foreground">
+                    {mode === "deposit" ? <><b className="text-foreground tabular-nums">{money(b.usd)}</b> available</> : <><b className="text-foreground tabular-nums">{myShares.toFixed(4)}</b> shares available</>}
+                    {avail > 0 && <button className="ml-2 font-semibold text-move hover:underline" onClick={() => setAmount(String(Math.floor(avail * (mode === "deposit" ? 100 : 1e6)) / (mode === "deposit" ? 100 : 1e6)))}>Max</button>}
+                  </p>
+                )}
+              </motion.div>
+            )}
+            {step === "review" && (
+              <motion.div key="review" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={SPRING.panel}>
+                <p className="text-lg font-bold">Review</p>
+                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
+                  {mode === "deposit"
+                    ? <>You're depositing <b className="text-foreground">{money(n)}</b> for about <b className="text-foreground">{navPs ? (n / navPs).toFixed(4) : "—"} shares</b>.</>
+                    : <>You're withdrawing <b className="text-foreground">{n.toFixed(4)} shares</b> for about <b className="text-foreground">{navPs ? money(n * navPs * (1 - exitFee)) : "—"}</b>, after the {(exitFee * 100).toFixed(2)}% exit fee.</>}
+                </p>
+                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve exactly this amount. Then it settles in one Hedera transaction.</p>
+                <MoveButton className="mt-5" onClick={() => void submit()}>{mode === "deposit" ? "Deposit" : "Withdraw"}</MoveButton>
+                <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit</button>
+              </motion.div>
+            )}
+            {step === "working" && (
+              <motion.div key="working" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-center">
+                <Loader2 className="mx-auto size-9 animate-spin text-move" />
+                <p className="mt-4 text-lg font-bold">{stage === "settling" ? (mode === "deposit" ? "Issuing your shares" : "Paying out") : stage === "confirming" ? "Confirming approval" : "Approve in your wallet"}</p>
+              </motion.div>
+            )}
+            {step === "done" && (
+              <motion.div key="done" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING.panel} className="py-4 text-center">
+                <span className="mx-auto grid size-14 place-items-center rounded-full bg-move text-white dark:text-black"><Check className="size-7" strokeWidth={3} /></span>
+                <p className="mt-4 text-lg font-bold">{mode === "deposit" ? `Deposited, ${result?.shares?.toFixed(4) ?? ""} shares` : `Withdrew ${money(result?.usd ?? 0)}`}</p>
+                {result?.hashscan && <ExtLink href={result.hashscan} className="mt-3 text-sm">View on HashScan</ExtLink>}
+                <MoveButton className="mt-6" onClick={() => { setStep("edit"); setAmount(""); }}>Done</MoveButton>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        {wallet.cfg && <p className="mt-4 text-center text-sm text-muted-foreground">Vault account <ExtLink href={`https://hashscan.io/${network}/account/${wallet.cfg.vault}`}>{wallet.cfg.vault}</ExtLink></p>}
+      </aside>
     </div>
   );
 }

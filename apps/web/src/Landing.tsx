@@ -1,275 +1,169 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { api, type SessionReport } from "./api";
-import { Logo, PalettePicker, ThemeToggle } from "./brand";
-import { Chg, CopyButton, ExtLink, money, Stat, Tick } from "./kit";
+import { useEffect, useMemo, useState } from "react";
+import { cn } from "@/lib/utils";
+import { api, type PricePoint, type SessionReport } from "./api";
+import { Logo, ThemeToggle } from "./brand";
+import { LineChart } from "./chart";
+import { duration } from "./format";
+import { Change, CopyButton, ExtLink, moveStyle, Num } from "./kit";
 import { NAMES } from "./names";
 import { linkProps, navigate } from "./route";
 import { useLive, useNow } from "./useLive";
 
-const pad = (n: number) => String(n).padStart(2, "0");
 const change = (r: SessionReport) => (r.reference.previousClose ? ((r.reference.price - r.reference.previousClose) / r.reference.previousClose) * 100 : null);
-function countdown(ms: number) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const d = Math.floor(s / 86400);
-  const hms = `${pad(Math.floor((s % 86400) / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-  return d > 0 ? `${d}d ${hms}` : hms;
+
+/** The last trading session of a price history (it ends where the price stops for over two hours). */
+function lastSession(points: PricePoint[]) {
+  for (let i = points.length - 1; i > 0; i--) if (points[i]!.t - points[i - 1]!.t > 2 * 3_600_000) return points.slice(i);
+  return points;
 }
-
-/** True once the element has scrolled into view, so the schematics start when someone can see them. */
-function useInView<T extends Element>() {
-  const ref = useRef<T>(null);
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || inView) return;
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setInView(true), { threshold: 0.3 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [inView]);
-  return [ref, inView] as const;
-}
-
-/* ---------- Four schematics, one per step ---------- */
-
-const Grid = () => <g>{[30, 55, 80].map((y) => <line key={y} x1="0" x2="200" y1={y} y2={y} className="s-grid" />)}</g>;
-const SceneHold = () => (
-  <svg viewBox="0 0 200 110" className="scene scene-hold" aria-hidden="true">
-    <Grid />
-    <path d="M6,78 L26,68 L44,74 L62,54 L80,62 L100,48" pathLength={1} className="s-line" />
-    <line x1="100" x2="194" y1="48" y2="48" pathLength={1} className="s-held" />
-    <line x1="100" x2="100" y1="8" y2="102" className="s-bell" />
-    <circle cx="100" cy="48" r="3.5" className="s-dot" />
-    <text x="104" y="104" className="s-label">close</text>
-  </svg>
-);
-const SceneWiden = () => (
-  <svg viewBox="0 0 200 110" className="scene" aria-hidden="true">
-    <Grid />
-    <g className="s-cone">
-      <path d="M20,55 C70,38 120,22 194,12 L194,98 C120,88 70,72 20,55 Z" className="s-band" />
-      <path d="M20,55 C70,38 120,22 194,12" className="s-edge" />
-      <path d="M20,55 C70,72 120,88 194,98" className="s-edge" />
-    </g>
-    <line x1="20" x2="194" y1="55" y2="55" className="s-mid" />
-    <text x="150" y="9" className="s-label">ask</text>
-    <text x="150" y="108" className="s-label">bid</text>
-  </svg>
-);
-const SceneOutcome = () => (
-  <svg viewBox="0 0 200 110" className="scene" aria-hidden="true">
-    <Grid />
-    <line x1="6" x2="194" y1="55" y2="55" className="s-zero" />
-    <path d="M10,92 L130,55" pathLength={1} className="s-loss" />
-    <path d="M130,55 L190,36" pathLength={1} className="s-gain" />
-    <line x1="130" x2="130" y1="8" y2="102" className="s-be" />
-    <text x="134" y="16" className="s-label">break-even</text>
-  </svg>
-);
-const SceneSettle = () => (
-  <svg viewBox="0 0 200 110" className="scene" aria-hidden="true">
-    <rect x="14" y="31" width="48" height="48" rx="4" className="s-party" />
-    <rect x="138" y="31" width="48" height="48" rx="4" className="s-party" />
-    <circle cx="38" cy="55" r="9" className="s-coin s-usd" />
-    <circle cx="162" cy="55" r="9" className="s-coin s-stock" />
-    <path d="M88,57 l9,9 l18,-20" className="s-check" pathLength={1} />
-    <text x="20" y="96" className="s-label">you</text>
-    <text x="144" y="96" className="s-label">vault</text>
-  </svg>
-);
-const STEPS: { Scene: () => ReactNode; title: string; body: string }[] = [
-  { Scene: SceneHold, title: "The exchange closes", body: "The desk holds the last real price as fair value." },
-  { Scene: SceneWiden, title: "The quote widens with time", body: "Bid and ask spread out by how far the stock could move before the next open." },
-  { Scene: SceneOutcome, title: "You see your outcome first", body: "Break-even, the odds of reaching it, and your profit or loss if it opens up or down." },
-  { Scene: SceneSettle, title: "One Hedera transaction", body: "You approve the exact amount. Both sides settle together, or not at all." },
-];
 
 export function Landing() {
-  const now = useNow(1000);
+  const now = useNow(30_000);
   const market = useLive(api.market, 15_000);
   const dealer = useLive(api.dealer, 15_000);
-  const pnl = useLive(api.pnl, 60_000);
   const net = useLive(api.network, 300_000);
   const x402 = useLive(api.x402, 300_000);
   const earn = useLive(api.earnings, 300_000);
-  const [stepsRef, stepsIn] = useInView<HTMLOListElement>();
+  const [history, setHistory] = useState<PricePoint[]>([]);
 
   useEffect(() => {
-    document.title = "ClosedBell: tokenized US stocks, quoted when the exchange is closed";
+    document.title = "ClosedBell: trade tokenized US stocks after the bell";
   }, []);
 
   const reports = (market.data ?? []).filter((r) => !r.error);
   const open = reports.some((r) => r.cashOpen);
   const next = reports.find((r) => r.nextCashChange)?.nextCashChange;
-  const clock = next ? countdown(Date.parse(next.at) - now.getTime()) : null;
+  // The preview shows the day's biggest mover.
+  const mover = [...reports].sort((a, b) => Math.abs(change(b) ?? 0) - Math.abs(change(a) ?? 0))[0];
+  const sym = mover?.symbol;
+  useEffect(() => {
+    if (!sym) return;
+    let live = true;
+    api.history(sym).then((p) => live && setHistory(p)).catch(() => {});
+    return () => void (live = false);
+  }, [sym]);
+  const points = useMemo(() => lastSession(history), [history]);
+  const row = dealer.data?.symbols.find((s) => s.symbol === sym);
+  const ch = mover ? change(mover) : null;
   const network = net.data?.network ?? "testnet";
-  const p = pnl.data;
   const e = earn.data;
-  const volume = p ? p.fills.reduce((s, f) => s + f.notionalUsd, 0) : null;
   const signalHbar = x402.data ? Number(x402.data.signal.priceTinybars) / 1e8 : null;
   const origin = typeof location !== "undefined" ? location.origin : "";
   const curl = `curl ${origin}/api/quote \\\n  -H 'content-type: application/json' \\\n  -d '{"symbol":"NVDA","side":"buy","sizeUsd":100}'`;
-  const deskDown = !!market.error && !market.data;
+  const pill = "inline-flex h-12 items-center rounded-full px-7 text-[15px] font-bold no-underline";
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b bg-background">
-        <div className="flex h-11 items-center gap-5 px-3">
-          <a className="brand" {...linkProps("/")}><Logo /><span>ClosedBell</span></a>
-          <nav className="hidden h-full items-stretch text-[13px] md:flex" aria-label="Sections">
-            {[["#how", "How it works"], ["#earn", "Earn"], ["#agents", "For agents"]].map(([h, l]) => (
-              <a key={h} href={h} className="flex items-center px-3 text-muted-foreground no-underline hover:text-foreground">{l}</a>
-            ))}
-            <a {...linkProps("/books")} className="flex items-center px-3 text-muted-foreground no-underline hover:text-foreground">Books</a>
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-5">
+          <a className="flex items-center gap-2 text-[17px] font-bold no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
+          <nav className="hidden items-center gap-7 text-[15px] font-semibold text-muted-foreground md:flex" aria-label="Sections">
+            <a href="#how" className="no-underline hover:text-foreground">How it works</a>
+            <a href="#earn" className="no-underline hover:text-foreground">Earn</a>
+            <a href="#agents" className="no-underline hover:text-foreground">For agents</a>
           </nav>
-          <div className="ml-auto flex items-center gap-3">
-            <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums sm:flex">
-              <span className={`size-1.5 rounded-full ${open ? "bg-up" : "bg-primary"}`} />
-              {deskDown ? "Desk reconnecting" : `${open ? "Market open, closes in" : "After hours, opens in"} ${clock ?? "—"}`}
-            </span>
-            <PalettePicker />
+          <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
-            <a className="inline-flex h-7 items-center rounded-[4px] bg-primary px-3 text-[12px] font-semibold text-primary-foreground no-underline hover:bg-primary/90" {...linkProps("/trade")}>Open the desk</a>
+            <a className="inline-flex h-10 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground no-underline hover:opacity-90" {...linkProps("/trade")}>Open the app</a>
           </div>
         </div>
       </header>
 
-      <main className="min-w-0 flex-1 p-3">
-        <div className="grid gap-px border bg-border [&>*]:min-w-0">
-          {/* Hero: the pitch beside the live board */}
-          <div className="grid gap-px bg-border lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-            <section className="flex flex-col justify-between gap-8 bg-card p-6 sm:p-8">
-              <div>
-                <p className="mb-5 flex items-center gap-2 text-[12px] text-muted-foreground tabular-nums">
-                  <span className="rounded-[3px] border border-primary/50 px-1.5 py-0.5 text-brass">{open ? "Market open" : "After hours"}</span>
-                  {clock && <span>{open ? "closes" : "opens"} in {clock}</span>}
-                </p>
-                <h1 className="max-w-[14ch] text-[40px] font-semibold leading-[1.05] tracking-[-0.02em] sm:text-[52px]">The exchange closes. The desk keeps quoting.</h1>
-                <p className="mt-5 max-w-[46ch] text-[15px] leading-relaxed text-muted-foreground">
-                  A firm bid and ask on eight tokenized US stocks, nights and weekends, with the spread priced from how far each stock could move before the open. Every trade settles in one Hedera transaction.
-                </p>
-                <div className="mt-7 flex flex-wrap gap-2">
-                  <a className="inline-flex h-10 items-center rounded-[4px] bg-primary px-5 text-[14px] font-semibold text-primary-foreground no-underline hover:bg-primary/90" {...linkProps("/trade")}>Trade now</a>
-                  <a className="inline-flex h-10 items-center rounded-[4px] border px-5 text-[14px] no-underline hover:bg-accent" {...linkProps("/vault")}>Earn the spread</a>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 sm:grid-cols-4">
-                <Stat label="Trades settled">{p ? p.fills.length : "—"}</Stat>
-                <Stat label="Volume">{volume != null ? money(volume, 0) : "—"}</Stat>
-                <Stat label="Vault fee yield">{e?.fees.apr != null ? <span className={e.fees.apr >= 0 ? "text-up" : "text-down"}>{(e.fees.apr * 100).toFixed(1)}%</span> : "—"}</Stat>
-                <Stat label="Book value">{p ? money(p.bookValueUsd, 0) : "—"}</Stat>
-              </div>
-            </section>
-
-            <section className="flex min-w-0 flex-col bg-card">
-              <header className="flex h-9 items-center justify-between border-b px-3">
-                <h2 className="text-[12px] font-semibold">Live desk quotes</h2>
-                <span className="text-[11px] text-muted-foreground">click a stock to trade it</span>
-              </header>
-              <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
-                  <thead className="border-b">
-                    <tr className="text-[11px] text-muted-foreground">
-                      <th className="h-8 px-3 text-left font-normal">Stock</th>
-                      <th className="h-8 px-3 text-right font-normal">Last</th>
-                      <th className="h-8 px-3 text-right font-normal">Change</th>
-                      <th className="h-8 px-3 text-right font-normal">Desk bid</th>
-                      <th className="h-8 px-3 text-right font-normal">Desk ask</th>
-                      <th className="h-8 px-3 text-right font-normal">Spread</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {reports.length === 0 && Array.from({ length: 8 }, (_, i) => <tr key={i}><td colSpan={6} className="h-10 px-3"><div className="h-3 w-2/3 animate-pulse rounded-[2px] bg-muted" /></td></tr>)}
-                    {reports.map((r) => {
-                      const d = dealer.data?.symbols.find((s) => s.symbol === r.symbol);
-                      return (
-                        <tr key={r.symbol} className="cursor-pointer hover:bg-accent/60" onClick={() => navigate(`/trade/${r.symbol}`)}>
-                          <td className="h-10 px-3"><a {...linkProps(`/trade/${r.symbol}`)} className="font-semibold no-underline">m{r.symbol}</a> <span className="hidden text-muted-foreground sm:inline">{NAMES[r.symbol]}</span></td>
-                          <td className="h-10 px-3 text-right tabular-nums"><Tick value={r.reference.price}>${r.reference.price.toFixed(2)}</Tick></td>
-                          <td className="h-10 px-3 text-right"><Chg value={change(r)} /></td>
-                          <td className="h-10 px-3 text-right tabular-nums"><Tick value={d?.bid}>{d?.bid != null ? `$${d.bid.toFixed(2)}` : "—"}</Tick></td>
-                          <td className="h-10 px-3 text-right tabular-nums"><Tick value={d?.ask}>{d?.ask != null ? `$${d.ask.toFixed(2)}` : "—"}</Tick></td>
-                          <td className="h-10 px-3 text-right tabular-nums text-brass">{d?.halfSpreadBps != null ? `±${(d.halfSpreadBps / 100).toFixed(2)}%` : "—"}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <p className="mt-auto border-t px-3 py-2 text-[11px] text-muted-foreground">
-                {open ? "Exchange open: spreads are tight and prices live." : "Exchange closed: spreads are wider because the last real price is getting older."}
-              </p>
-            </section>
+      <main className="mx-auto max-w-[1200px] px-5">
+        <section className="grid items-center gap-12 py-16 lg:grid-cols-[minmax(0,1fr)_440px] lg:py-24">
+          <div>
+            <h1 className="max-w-[12ch] text-[48px] leading-[1.02] font-extrabold tracking-[-0.03em] sm:text-[68px]">Trade stocks after the bell.</h1>
+            <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
+              Firm prices on eight tokenized US stocks, nights and weekends. See your break-even before you buy. Every trade settles on Hedera in one transaction.
+            </p>
+            <div className="mt-9 flex flex-wrap gap-3">
+              <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading</a>
+              <a className={cn(pill, "border hover:bg-accent")} {...linkProps("/vault")}>Earn the spread</a>
+            </div>
+            <p className="mt-6 text-sm text-muted-foreground">{open ? "The exchange is open now." : next ? `The exchange is closed. It opens in ${duration(Date.parse(next.at) - now.getTime())}, and the desk is quoting now.` : "The desk quotes around the clock."}</p>
           </div>
 
-          {/* How it works */}
-          <section id="how" className="scroll-mt-14 bg-card">
-            <header className="flex h-9 items-center border-b px-3"><h2 className="text-[12px] font-semibold">How it works</h2></header>
-            <ol ref={stepsRef} className={`scenes grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-4${stepsIn ? " in" : ""}`}>
-              {STEPS.map(({ Scene, title, body }, i) => (
-                <li key={title} className="flex flex-col gap-3 bg-card p-4" style={{ "--i": i } as CSSProperties}>
-                  <Scene />
-                  <div>
-                    <h3 className="text-[13px] font-semibold"><span className="mr-2 text-brass tabular-nums">{i + 1}</span>{title}</h3>
-                    <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{body}</p>
-                  </div>
+          <a {...linkProps(sym ? `/trade/${sym}` : "/trade")} style={moveStyle(ch == null ? null : ch >= 0)} className="block rounded-3xl border p-7 no-underline shadow-[0_20px_60px_-20px_rgb(0_0_0/0.18)] transition-transform hover:-translate-y-0.5">
+            <p className="text-sm font-semibold text-muted-foreground">{sym ? `m${sym}, ${NAMES[sym]}` : "Loading"}</p>
+            <p className="mt-1 text-[36px] leading-none font-bold tracking-tight">{mover ? <Num value={mover.reference.price} /> : "—"}</p>
+            {mover && <Change className="mt-1.5" value={mover.reference.previousClose ? mover.reference.price - mover.reference.previousClose : null} pct={ch} label="last session" />}
+            <div className="mt-6"><LineChart points={points} height={170} reference={mover?.reference.previousClose ?? null} held={!open} label={sym ? `m${sym} price, last session` : "Price"} /></div>
+            <div className="mt-6 grid grid-cols-2 gap-4 border-t pt-4 text-sm">
+              <div><p className="text-muted-foreground">Desk sells at</p><p className="text-base font-semibold tabular-nums">{row?.ask != null ? `$${row.ask.toFixed(2)}` : "—"}</p></div>
+              <div><p className="text-muted-foreground">Desk buys at</p><p className="text-base font-semibold tabular-nums">{row?.bid != null ? `$${row.bid.toFixed(2)}` : "—"}</p></div>
+            </div>
+            <span className="mt-5 flex h-12 items-center justify-center rounded-full bg-move text-[15px] font-bold text-white dark:text-black">Buy m{sym ?? ""}</span>
+          </a>
+        </section>
+
+        <section className="border-t py-16">
+          <h2 className="text-[32px] font-bold tracking-tight">Eight stocks, quoted around the clock</h2>
+          <ul className="mt-6 grid gap-x-12 sm:grid-cols-2">
+            {reports.map((r) => {
+              const c = change(r);
+              return (
+                <li key={r.symbol} className="border-b">
+                  <button onClick={() => navigate(`/trade/${r.symbol}`)} className="flex w-full items-center justify-between gap-4 py-4 text-left hover:opacity-80">
+                    <span><span className="block font-bold">m{r.symbol}</span><span className="block text-sm text-muted-foreground">{NAMES[r.symbol]}</span></span>
+                    <span className={cn("min-w-[84px] rounded-lg px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums", c == null ? "bg-secondary" : c >= 0 ? "bg-up/12 text-up" : "bg-down/12 text-down")}>${r.reference.price.toFixed(2)}</span>
+                  </button>
                 </li>
-              ))}
-            </ol>
-          </section>
+              );
+            })}
+          </ul>
+        </section>
 
-          {/* Who earns */}
-          <div id="earn" className="grid scroll-mt-14 gap-px bg-border md:grid-cols-2">
-            <section className="bg-card p-4">
-              <h2 className="text-[13px] font-semibold">Traders</h2>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">Buy or sell when the exchange is shut. Connect a browser wallet, approve exactly the order amount, and see the price you get and your break-even before you confirm.</p>
-              <a className="mt-3 inline-block text-[12px] text-brass no-underline hover:underline" {...linkProps("/trade")}>Open the order ticket</a>
-            </section>
-            <section className="bg-card p-4">
-              <h2 className="text-[13px] font-semibold">Depositors</h2>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">The vault is the other side of every trade and keeps the spread. Deposit cbUSD for shares; withdraw any time.</p>
-              <div className="mt-3 flex gap-6">
-                <Stat label="Fee yield, a year">{e?.fees.apr != null ? `${(e.fees.apr * 100).toFixed(1)}%` : "—"}</Stat>
-                <Stat label="Share price">{e ? `$${e.navPerShare.toFixed(4)}` : "—"}</Stat>
-                <Stat label="Held in stock">{e?.exposure.stockShare != null ? `${(e.exposure.stockShare * 100).toFixed(0)}%` : "—"}</Stat>
-              </div>
-            </section>
+        <section id="how" className="scroll-mt-20 border-t py-16" style={moveStyle(true)}>
+          <h2 className="text-[32px] font-bold tracking-tight">How it works</h2>
+          <ol className="mt-10 grid gap-10 md:grid-cols-3">
+            {[
+              ["The exchange closes", "The desk keeps quoting from the last real price, with a spread that widens the longer the market has been shut."],
+              ["You see the outcome first", "Before you buy, drag the opening price and see what you'd make or lose, with your break-even and the odds of reaching it."],
+              ["One Hedera transaction", "Approve exactly the amount in your wallet. Your side and the desk's side settle together, or not at all."],
+            ].map(([t, d], i) => (
+              <li key={t}>
+                <p className="text-5xl font-extrabold text-move">{i + 1}</p>
+                <p className="mt-4 text-xl font-bold">{t}</p>
+                <p className="mt-2 leading-relaxed text-muted-foreground">{d}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section id="earn" className="grid scroll-mt-20 items-center gap-10 border-t py-16 md:grid-cols-2" style={moveStyle(true)}>
+          <div>
+            <h2 className="text-[32px] font-bold tracking-tight">Or be the other side</h2>
+            <p className="mt-3 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">The vault takes the other side of every trade and keeps the spread. Deposit cbUSD for shares and withdraw any time.</p>
+            <a className={cn(pill, "mt-7 border hover:bg-accent")} {...linkProps("/vault")}>See the vault</a>
           </div>
-
-          {/* For agents */}
-          <div id="agents" className="grid scroll-mt-14 gap-px bg-border md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [&>*]:min-w-0">
-            <section className="bg-card p-4">
-              <h2 className="text-[13px] font-semibold">For agents</h2>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">The same quotes over HTTP. {signalHbar != null && `The after-hours risk signal costs ${signalHbar} HBAR a call over x402.`}</p>
-              <p className="mt-3 flex gap-4 text-[12px]">
-                <ExtLink href="/llms.txt">llms.txt</ExtLink>
-                <ExtLink href="/.well-known/agent.json">Agent card</ExtLink>
-              </p>
-            </section>
-            <section className="relative bg-card">
-              <pre className="overflow-x-auto p-4 text-[12px] leading-relaxed text-foreground"><code>{curl}</code></pre>
-              <span className="absolute top-3 right-3"><CopyButton text={curl} /></span>
-            </section>
+          <div className="md:text-right">
+            <p className="text-[72px] leading-none font-extrabold tracking-tight text-up">{e?.fees.apr != null ? `${(e.fees.apr * 100).toFixed(1)}%` : "—"}</p>
+            <p className="mt-2 text-muted-foreground">fee yield a year, from what the vault has earned so far</p>
           </div>
+        </section>
 
-          {/* Proof */}
-          {net.data && (
-            <section className="flex flex-wrap items-center gap-x-6 gap-y-1.5 bg-card px-3 py-2.5 text-[12px] text-muted-foreground">
-              <span>On Hedera {network}:</span>
-              <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault {net.data.vault}</ExtLink>
-              {net.data.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Risk decisions {net.data.hcsTopic}</ExtLink>}
-              {net.data.ledgerTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.ledgerTopic}`}>Hourly ledger {net.data.ledgerTopic}</ExtLink>}
-            </section>
-          )}
-        </div>
+        <section id="agents" className="grid scroll-mt-20 gap-10 border-t py-16 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div>
+            <h2 className="text-[32px] font-bold tracking-tight">Built for agents too</h2>
+            <p className="mt-3 text-lg leading-relaxed text-muted-foreground">The same prices over HTTP.{signalHbar != null && ` The after-hours risk signal costs ${signalHbar} HBAR a call over x402.`}</p>
+            <p className="mt-5 flex gap-6"><ExtLink href="/llms.txt">llms.txt</ExtLink><ExtLink href="/.well-known/agent.json">Agent card</ExtLink></p>
+          </div>
+          <div className="relative min-w-0 rounded-2xl bg-secondary">
+            <pre className="overflow-x-auto p-6 text-sm leading-relaxed"><code>{curl}</code></pre>
+            <span className="absolute top-4 right-5"><CopyButton text={curl} /></span>
+          </div>
+        </section>
       </main>
 
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-[11px] text-muted-foreground">
-        <span>Hedera {network}. Test stock tokens priced from live markets. Not investment advice.</span>
-        <span className="flex gap-4">
-          {[["/trade", "Trade"], ["/vault", "Earn"], ["/activity", "Activity"], ["/books", "Books"]].map(([h, l]) => (
-            <a key={h} {...linkProps(h)} className="no-underline hover:text-foreground">{l}</a>
-          ))}
-        </span>
+      <footer className="border-t">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-muted-foreground">
+          <span>Hedera {network}. Test stock tokens priced from live markets. Not investment advice.</span>
+          <span className="flex gap-5">
+            {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault</ExtLink>}
+            {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Decision log</ExtLink>}
+            <a {...linkProps("/books")} className="font-semibold no-underline hover:underline">Books</a>
+          </span>
+        </div>
       </footer>
     </div>
   );

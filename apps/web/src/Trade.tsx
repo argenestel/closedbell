@@ -1,15 +1,14 @@
-import { ChevronDown } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Check, Loader2, Moon, Sun } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { NAMES } from "./names";
 import { api, type DealerQuote, type DealerStatus, type PricePoint, type SessionReport } from "./api";
-import { TimeChart } from "./charts";
+import { LineChart } from "./chart";
 import { age, etTime, localDateTime } from "./format";
-import { Chg, Empty, ExtLink, Num, Panel, Pnl, Row, short, Stat, Steps, Tag, td, th, Tick, USD } from "./kit";
-import { Outcome } from "./Outcome";
+import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Pnl, Row, Section, SPRING, Stats, TextTabs } from "./kit";
+import { useOutcome, WhatIf } from "./WhatIf";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
 import type { Wallet } from "./WalletButton";
@@ -30,6 +29,7 @@ function useHistory(symbol: string) {
   const [points, setPoints] = useState<PricePoint[]>([]);
   useEffect(() => {
     let live = true;
+    setPoints([]);
     const load = () => api.history(symbol).then((p) => live && setPoints(p)).catch(() => {});
     void load();
     const t = setInterval(load, 60_000);
@@ -38,56 +38,24 @@ function useHistory(symbol: string) {
   return points;
 }
 
-function TokenCommand({ open, onOpenChange, reports, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; reports: SessionReport[]; onPick: (s: string) => void }) {
-  return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Select a stock token" description="Search the stock tokens the desk quotes">
-      <CommandInput placeholder="Search stock tokens" />
-      <CommandList>
-        <CommandEmpty>No stock token matches that.</CommandEmpty>
-        <CommandGroup>
-          {reports.map((r) => {
-            const prev = r.reference.previousClose;
-            const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
-            return (
-              <CommandItem key={r.symbol} value={`${r.symbol} m${r.symbol} ${NAMES[r.symbol] ?? ""}`} onSelect={() => { onPick(r.symbol); onOpenChange(false); }} className="text-[13px]">
-                <span className="w-16 font-semibold">m{r.symbol}</span>
-                <span className="text-muted-foreground">{NAMES[r.symbol]}</span>
-                <span className="ml-auto tabular-nums">${r.reference.price.toFixed(2)}</span>
-                <Chg value={ch} className="w-14 text-right text-[12px]" />
-              </CommandItem>
-            );
-          })}
-        </CommandGroup>
-      </CommandList>
-    </CommandDialog>
-  );
+/** The last N trading sessions: a session ends wherever the price stops for more than two hours. */
+function lastSessions(points: PricePoint[], n: number) {
+  let cut = 0, seen = 0;
+  for (let i = points.length - 1; i > 0; i--) {
+    if (points[i]!.t - points[i - 1]!.t > 2 * 3_600_000 && ++seen === n) { cut = i; break; }
+  }
+  return points.slice(cut);
 }
 
-function useCountdown(expiresAt?: string) {
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    if (!expiresAt) return;
-    const tick = () => setLeft(Math.max(0, Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 250);
-    return () => clearInterval(t);
-  }, [expiresAt]);
-  return left;
-}
-
-const COMPONENTS: { key: "baseBps" | "stalenessBps" | "eventBps" | "sizeBps"; label: string }[] = [
-  { key: "baseBps", label: "Desk fee" },
-  { key: "stalenessBps", label: "Price may have moved since the close" },
-  { key: "eventBps", label: "Events ahead" },
-  { key: "sizeBps", label: "Order size" },
-];
-const PRESETS = [50, 100, 500, 1000];
 const RANGES = [
-  { value: "1d", label: "1D", sessions: 1 },
-  { value: "3d", label: "3D", sessions: 3 },
-  { value: "1w", label: "1W", sessions: 5 },
+  { v: "1d", l: "1D", n: 1 },
+  { v: "3d", l: "3D", n: 3 },
+  { v: "1w", l: "1W", n: 5 },
 ] as const;
-type Range = (typeof RANGES)[number]["value"];
+type RangeV = (typeof RANGES)[number]["v"];
+const PRESETS = [50, 100, 500, 1000];
+
+type Step = "edit" | "review" | "working" | "done";
 
 export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFilled, onOpenFill }: {
   symbol: string;
@@ -103,16 +71,17 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("100");
   const [unit, setUnit] = useState<"usd" | "tokens">("usd");
-  const [picking, setPicking] = useState(false);
-  const [receipt, setReceipt] = useState<{ res: Settled; side: "buy" | "sell" } | null>(null);
-  useEffect(() => setReceipt(null), [symbol, side, amount, unit]);
+  const [step, setStep] = useState<Step>("edit");
+  const [stage, setStage] = useState<null | "estimating" | "wallet" | "confirming" | "settling">(null);
+  const [result, setResult] = useState<Settled | null>(null);
   const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<null | "estimating" | "wallet" | "confirming" | "settling">(null);
-  const [range, setRange] = useState<Range>(() => (RANGES.some((r) => r.value === localStorage.getItem("cb-range")) ? (localStorage.getItem("cb-range") as Range) : "3d"));
+  const [range, setRange] = useState<RangeV>(() => (RANGES.some((r) => r.v === localStorage.getItem("cb-range")) ? (localStorage.getItem("cb-range") as RangeV) : "3d"));
   const [scrub, setScrub] = useState<PricePoint | null>(null);
-  const points = useHistory(symbol);
   const reqId = useRef(0);
+  const history = useHistory(symbol);
+  const points = useMemo(() => lastSessions(history, RANGES.find((r) => r.v === range)!.n), [history, range]);
+  useEffect(() => { if (step !== "working") { setStep("edit"); setResult(null); } }, [symbol, side]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const report = reports.find((r) => r.symbol === symbol);
   const deskRow = dealer?.symbols.find((s) => s.symbol === symbol);
@@ -120,24 +89,13 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   const entered = Number(amount);
   const size = unit === "usd" ? entered : unitPrice ? Math.round(entered * unitPrice * 100) / 100 : NaN;
   const valid = Number.isFinite(size) && size >= 1 && size <= 2_000;
-  const maxTokens = unitPrice ? 2_000 / unitPrice : null;
-  const switchUnit = (u: "usd" | "tokens") => {
-    if (u === unit || !unitPrice) return;
-    if (entered > 0) setAmount(u === "tokens" ? String(+(entered / unitPrice).toFixed(6)) : String(+(entered * unitPrice).toFixed(2)));
-    setUnit(u);
-  };
-
   const balance = wallet.me?.balances ?? null;
   const heldTokens = balance?.stocks[symbol] ?? 0;
-  const setMax = () => {
-    if (!balance || !unitPrice) return;
-    const usd = Math.min(2_000, side === "buy" ? balance.usd : heldTokens * unitPrice);
-    if (usd <= 0) return;
-    setAmount(unit === "usd" ? String(Math.floor(usd * 100) / 100) : String(Math.floor((usd / unitPrice) * 1e6) / 1e6));
-  };
+  const limit = side === "buy" ? deskRow?.maxBuyUsd : deskRow?.maxSellUsd;
+  const overLimit = limit != null && valid && size > limit;
+
   const input = useMemo(() => ({ symbol, side, size }), [symbol, side, size]);
   const debounced = useDebounced(input, 300);
-
   const refresh = useCallback(async () => {
     if (!(debounced.size >= 1 && debounced.size <= 2_000)) return;
     const id = ++reqId.current;
@@ -153,23 +111,31 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   }, [debounced]);
   useEffect(() => void refresh(), [refresh]);
   useEffect(() => {
-    if (!quote?.ok || !quote.expiresAt || busy) return;
+    if (!quote?.ok || !quote.expiresAt || step === "working") return;
     const t = setTimeout(() => void refresh(), Math.max(500, Date.parse(quote.expiresAt) - Date.now()));
     return () => clearTimeout(t);
-  }, [quote, busy, refresh]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPicking((p) => !p); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [quote, step, refresh]);
 
-  async function trade() {
+  const pending = valid && (debounced.size !== size || debounced.side !== side || debounced.symbol !== symbol);
+  const q = valid ? quote : null;
+  const outcome = useOutcome(q?.ok ? q : null, side);
+  const open = !!report?.cashOpen;
+  const prev = report?.reference.previousClose ?? null;
+  const last = q?.ok && q.fairValue ? q.fairValue : report?.reference.price ?? null;
+  const shown = scrub?.p ?? last;
+  const dayPct = shown != null && prev ? ((shown - prev) / prev) * 100 : null;
+  const dayUsd = shown != null && prev ? shown - prev : null;
+  const up = dayPct == null ? null : dayPct >= 0;
+  const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
+  const price = q?.ok ? (side === "buy" ? q.ask : q.bid) : null;
+  const spreadCost = q?.ok && q.tokens && q.fairValue && price != null ? Math.abs(price - q.fairValue) * q.tokens : null;
+
+  async function submit() {
     const cfg = wallet.cfg;
     if (!q?.ok || !wallet.token || !wallet.address || !cfg) return;
     const stock = cfg.tokens.stocks[symbol];
     if (!stock) return;
+    setStep("working");
     try {
       const p = await wallet.getProvider();
       await ensureChain(p, cfg);
@@ -186,249 +152,222 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
         token = stock.evm;
         body = { symbol, side, units: units.toString(), minOut: tokens * (q.price ?? 0) * 0.99 };
       }
-      await approve(p, wallet.address, token, cfg.vaultEvm, units, setBusy);
-      setBusy("settling");
+      await approve(p, wallet.address, token, cfg.vaultEvm, units, setStage);
+      setStage("settling");
       const res = await walletApi.trade(wallet.token, body);
       if (!res.ok) throw new Error(res.reason ?? "The trade didn't settle.");
-      setReceipt({ res, side });
-      toast.success(`${side === "buy" ? "Bought" : "Sold"} ${res.fill?.tokens.toFixed(6)} m${symbol} at $${res.fill?.price.toFixed(2)}`, {
-        action: res.hashscan ? { label: "HashScan", onClick: () => window.open(res.hashscan, "_blank", "noopener") } : undefined,
-      });
+      setResult(res);
+      setStep("done");
       onFilled();
       void refresh();
     } catch (e) {
-      if (!isUserRejection(e)) toast.error("Trade not completed", { description: e instanceof Error ? e.message : String(e) });
+      setStep("review");
+      if (!isUserRejection(e)) toast.error("Order not completed", { description: e instanceof Error ? e.message : String(e) });
       void refresh();
     } finally {
-      setBusy(null);
+      setStage(null);
       void wallet.refresh(true);
     }
   }
 
-  const pending = valid && (debounced.size !== size || debounced.side !== side || debounced.symbol !== symbol);
-  const quoting = loading || pending;
-  const q = valid ? quote : null;
-  const left = useCountdown(q?.ok ? q.expiresAt : undefined);
-  const spreadPct = q?.ok && q.components ? q.components.halfSpreadBps / 100 : null;
-  const totalBps = q?.ok && q.components ? q.components.halfSpreadBps : 0;
-  const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
-  const spreadCost = q?.ok && q.tokens && q.fairValue && q.bid != null && q.ask != null ? Math.abs((side === "buy" ? q.ask : q.bid) - q.fairValue) * q.tokens : null;
-  const open = report?.cashOpen;
-  const prev = report?.reference.previousClose ?? null;
-  const last = q?.ok && q.fairValue ? q.fairValue : report?.reference.price ?? null;
-  const shownPrice = scrub?.p ?? last;
-  const ch = shownPrice != null && prev ? ((shownPrice - prev) / prev) * 100 : null;
-  const band = q?.ok && q.symbol === symbol && q.bid != null && q.ask != null ? { lo: q.bid, hi: q.ask } : deskRow?.bid != null && deskRow?.ask != null ? { lo: deskRow.bid, hi: deskRow.ask } : undefined;
-  const sessions = RANGES.find((r) => r.value === range)!.sessions;
-
-  // What the desk can fill on this side right now (stock left to sell you, or cash to pay you).
-  const limit = side === "buy" ? deskRow?.maxBuyUsd : deskRow?.maxSellUsd;
-  const overLimit = limit != null && valid && size > limit;
-  const short_ = balance && q?.ok && (side === "buy" ? balance.usd < size : heldTokens < (unit === "tokens" ? entered : q.tokens ?? 0));
+  // The order card's single button: what the next step is, in plain words.
   let cta: { label: string; onClick?: () => void; disabled: boolean };
-  if (busy === "estimating" || busy === "wallet") cta = { label: "Approve in your wallet", disabled: true };
-  else if (busy === "confirming") cta = { label: "Confirming approval", disabled: true };
-  else if (busy === "settling") cta = { label: "Settling on Hedera", disabled: true };
-  else if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
+  if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
   else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`, onClick: () => void wallet.fund(), disabled: wallet.funding };
-  else if (!valid) cta = { label: unit === "usd" || !maxTokens ? "Enter $1 to $2,000" : `Enter up to ${maxTokens.toFixed(4)} m${symbol}`, disabled: true };
-  else if (overLimit && limit! >= 1) cta = { label: `Use the desk's max, $${Math.floor(limit!)}`, onClick: () => { setUnit("usd"); setAmount(String(Math.floor(limit!))); }, disabled: false };
-  else if (overLimit) cta = { label: side === "buy" ? `No m${symbol} left until the open` : "Desk can't buy right now", disabled: true };
-  else if (!q?.ok) cta = { label: q?.mode === "paused" ? "Desk paused" : "No quote", disabled: true };
-  else if (short_) cta = { label: side === "buy" ? "Not enough cbUSD" : `Not enough m${symbol}`, disabled: true };
-  else cta = { label: `${side === "buy" ? "Buy" : "Sell"} m${symbol}`, onClick: () => void trade(), disabled: false };
-  const ready = !cta.disabled && !!wallet.address && !wallet.needsFunds && !overLimit;
+  else if (!valid) cta = { label: "Enter $1 to $2,000", disabled: true };
+  else if (overLimit && limit! >= 1) cta = { label: `Use $${Math.floor(limit!)}, the most available`, onClick: () => { setUnit("usd"); setAmount(String(Math.floor(limit!))); }, disabled: false };
+  else if (overLimit) cta = { label: side === "buy" ? "None left until the open" : "Desk can't buy right now", disabled: true };
+  else if (!q?.ok) cta = { label: pending || loading ? "Getting a price" : q?.mode === "paused" ? "Desk paused" : "No price right now", disabled: true };
+  else if (balance && (side === "buy" ? balance.usd < size : heldTokens < (unit === "tokens" ? entered : q.tokens ?? 0))) cta = { label: side === "buy" ? "Not enough buying power" : `Not enough m${symbol}`, disabled: true };
+  else cta = { label: "Review order", onClick: () => setStep("review"), disabled: false };
 
-  const pos = wallet.me?.positions?.find((p) => p.symbol === symbol);
+  const mine = wallet.me?.positions?.find((p) => p.symbol === symbol);
   const worth = deskRow?.bid != null ? heldTokens * deskRow.bid : null;
-  const paid = pos && pos.tokens > 0 ? pos.costUsd * Math.min(1, heldTokens / pos.tokens) : null;
+  const paid = mine && mine.tokens > 0 ? mine.costUsd * Math.min(1, heldTokens / mine.tokens) : null;
+  const recent = fills.filter((f) => f.symbol === symbol).slice(0, 6);
 
   return (
-    <div className="grid gap-px border bg-border lg:grid-cols-[minmax(0,1fr)_320px]">
-      {/* Symbol header */}
-      <section className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-card px-3 py-2.5 lg:col-start-1 lg:row-start-1">
-        <button onClick={() => setPicking(true)} className="flex items-baseline gap-2 rounded-[4px] text-left hover:text-brass" aria-label="Change stock">
-          <span className="text-[17px] font-semibold">m{symbol}</span>
-          <span className="text-muted-foreground">{NAMES[symbol]}</span>
-          <ChevronDown className="size-3.5 self-center text-muted-foreground" />
-        </button>
-        <div className="flex items-baseline gap-2">
-          <Tick value={last} className="text-[22px] font-semibold">{shownPrice != null ? `$${shownPrice.toFixed(2)}` : "—"}</Tick>
-          <Chg value={ch} />
-        </div>
-        <Stat label="Desk bid" className="border-l pl-4"><Tick value={band?.lo}>{band ? `$${band.lo.toFixed(2)}` : "—"}</Tick></Stat>
-        <Stat label="Desk ask"><Tick value={band?.hi}>{band ? `$${band.hi.toFixed(2)}` : "—"}</Tick></Stat>
-        <Stat label="Spread">{spreadPct != null ? `±${spreadPct.toFixed(2)}%` : deskRow?.halfSpreadBps != null ? `±${(deskRow.halfSpreadBps / 100).toFixed(2)}%` : "—"}</Stat>
-        <Stat label="Prev close">{prev ? `$${prev.toFixed(2)}` : "—"}</Stat>
-        <Stat label="Desk can sell">{deskRow?.maxBuyUsd != null ? `$${deskRow.maxBuyUsd.toFixed(0)}` : deskRow ? `$${deskRow.inventoryValueUsd.toFixed(0)}` : "—"}</Stat>
-        <div className="ml-auto">
-          {report && (open ? <Tag tone="up">Market open</Tag> : <Tag tone="desk">After hours, last print {age(report.reference.ageSec)} ago</Tag>)}
-        </div>
-      </section>
+    <div style={moveStyle(up)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-muted-foreground">{NAMES[symbol]}</p>
+        <h1 className="mt-1 text-[44px] leading-none font-bold tracking-tight">{shown != null ? <Num value={shown} /> : "—"}</h1>
+        <Change className="mt-2" value={dayUsd} pct={dayPct} label={scrub ? etTime(new Date(scrub.t).toISOString()) : open ? "Today" : "Last session"} />
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+          {open ? <Sun className="size-3.5" /> : <Moon className="size-3.5 text-night" />}
+          {open ? "Market open, live price" : <>After hours. Last real price {report ? `${age(report.reference.ageSec)} ago` : ""}{nextOpen ? `, opens ${etTime(nextOpen)}` : ""}</>}
+        </p>
 
-      {/* Chart */}
-      <Panel
-        className="lg:col-start-1 lg:row-start-2"
-        title={scrub ? etTime(new Date(scrub.t).toISOString()) : "Price"}
-        right={
-          <div className="flex" role="radiogroup" aria-label="Chart range">
-            {RANGES.map((r) => (
-              <button key={r.value} role="radio" aria-checked={range === r.value} onClick={() => { setRange(r.value); localStorage.setItem("cb-range", r.value); }} className={cn("h-6 px-2 text-[11px]", range === r.value ? "text-foreground shadow-[inset_0_-2px_0_var(--primary)]" : "text-muted-foreground hover:text-foreground")}>{r.label}</button>
-            ))}
-          </div>
-        }
-      >
-        <TimeChart
-          points={points}
-          maxSessions={sessions}
-          height={280}
-          gapMs={2 * 3_600_000}
-          now={Date.now()}
-          band={band}
-          reference={prev ? { value: prev, label: "prev close" } : undefined}
-          onHover={setScrub}
-          format={(n) => `$${n.toFixed(2)}`}
-          timeLabel={(t) => etTime(new Date(t).toISOString())}
-          tickLabel={(t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" })}
-          label={`m${symbol} price over the last ${sessions === 1 ? "session" : `${sessions} sessions`}, closed hours shaded, the desk's bid and ask at the right edge`}
-        />
-      </Panel>
+        <div className="mt-8">
+          <LineChart points={points} height={280} reference={prev} held={!open} onHover={setScrub} timeLabel={(t) => etTime(new Date(t).toISOString())} label={`m${symbol} price, last ${range}`} />
+        </div>
+        <div className="mt-4 border-b">
+          <TextTabs label="Chart range" value={range} onChange={(v) => { setRange(v); localStorage.setItem("cb-range", v); }} options={RANGES.map((r) => ({ v: r.v, l: r.l }))} />
+        </div>
 
-      {/* Order ticket */}
-      <Panel className="lg:col-start-2 lg:row-span-2 lg:row-start-1" title="Order" right={q?.ok && !busy ? <span className="tabular-nums">price held {left}s</span> : quoting ? "pricing…" : null} bodyClassName="flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Side">
+        {wallet.address && (heldTokens > 0 || paid != null) && (
+          <Section title="Your position">
+            <Stats cols={2} items={[
+              { k: "Market value", v: worth != null ? <Num value={worth} /> : "—" },
+              { k: "Shares", v: heldTokens.toFixed(6) },
+              { k: "Average cost", v: mine?.avgPrice ? `$${mine.avgPrice.toFixed(2)}` : "—" },
+              { k: "Total return", v: worth != null && paid != null ? <Pnl value={worth - paid} /> : "—" },
+            ]} />
+          </Section>
+        )}
+
+        {q?.ok && (
+          <Section title={side === "buy" ? "Before you buy" : "Before you sell"} right={outcome ? `Break-even $${outcome.breakEven.toFixed(2)}` : undefined}>
+            <WhatIf q={q} symbol={symbol} side={side} closed={!open} />
+          </Section>
+        )}
+
+        <Section title="About this price">
+          <Stats items={[
+            { k: "Desk buys at", v: deskRow?.bid != null ? `$${deskRow.bid.toFixed(2)}` : "—" },
+            { k: "Desk sells at", v: deskRow?.ask != null ? `$${deskRow.ask.toFixed(2)}` : "—" },
+            { k: "Spread", v: deskRow?.halfSpreadBps != null ? `±${(deskRow.halfSpreadBps / 100).toFixed(2)}%` : "—" },
+            { k: "Previous close", v: prev ? `$${prev.toFixed(2)}` : "—" },
+            { k: "Last real price", v: report ? `${age(report.reference.ageSec)} ago` : "—" },
+            { k: "Desk can sell", v: deskRow?.maxBuyUsd != null ? `$${deskRow.maxBuyUsd.toFixed(0)}` : "—" },
+          ]} />
+          <p className="mt-5 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
+            {open
+              ? "The exchange is open, so the price is live and the spread is small."
+              : `The exchange is closed. The desk keeps quoting from the last real price, and the spread widens the longer it has been, because m${symbol} could open somewhere else.`}
+          </p>
+        </Section>
+
+        <Section title="Recent trades">
+          {recent.length === 0 ? <Empty>No trades in m{symbol} yet.</Empty> : (
+            <ul className="divide-y">
+              {recent.map((f) => (
+                <li key={f.txId}>
+                  <button onClick={() => onOpenFill(f)} className="flex w-full items-center justify-between gap-4 py-3.5 text-left hover:opacity-80">
+                    <span>
+                      <span className="block font-semibold">{f.side === "buy" ? "Market buy" : "Market sell"}</span>
+                      <span className="block text-sm text-muted-foreground">{localDateTime(f.at ?? f.consensusAt ?? "")}</span>
+                    </span>
+                    <span className="text-right">
+                      <span className="block font-semibold tabular-nums">${f.notionalUsd.toFixed(2)}</span>
+                      <span className="block text-sm text-muted-foreground tabular-nums">{f.tokens.toFixed(4)} at ${f.price.toFixed(2)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+
+      {/* Phones: the order card sits below the chart, so a Buy/Sell bar stays within thumb reach. */}
+      {step === "edit" && (
+        <div className="fixed inset-x-4 bottom-[64px] z-30 flex gap-2 lg:hidden">
           {(["buy", "sell"] as const).map((s) => (
-            <button key={s} role="radio" aria-checked={side === s} onClick={() => setSide(s)} className={cn("h-8 rounded-[4px] border text-[13px] font-semibold transition-colors", side === s ? (s === "buy" ? "border-up/60 bg-up/15 text-up" : "border-down/60 bg-down/15 text-down") : "text-muted-foreground hover:text-foreground")}>
+            <button key={s} onClick={() => { setSide(s); document.getElementById("order")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className={cn("h-12 flex-1 rounded-full text-[15px] font-bold shadow-lg", s === "buy" ? "bg-move text-white dark:text-black" : "border bg-background")}>
               {s === "buy" ? "Buy" : "Sell"}
             </button>
           ))}
         </div>
+      )}
 
-        <div>
-          <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
-            <label htmlFor="order-size">{side === "sell" ? "You sell" : "You pay"}</label>
-            <span className="flex">
-              {(["usd", "tokens"] as const).map((u) => (
-                <button key={u} onClick={() => switchUnit(u)} className={cn("px-1.5", unit === u ? "text-foreground underline underline-offset-2" : "hover:text-foreground")}>{u === "usd" ? "USD" : `m${symbol}`}</button>
-              ))}
-            </span>
-          </div>
-          <div className="flex h-10 items-center rounded-[4px] border bg-background px-2.5 focus-within:border-primary">
-            {unit === "usd" && <span className="mr-1 text-muted-foreground">$</span>}
-            <input id="order-size" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} className="w-full min-w-0 bg-transparent text-[17px] font-medium tabular-nums outline-none" aria-label={unit === "usd" ? "Order size in US dollars" : `Order size in m${symbol} tokens`} />
-            <span className="text-muted-foreground">{unit === "usd" ? "cbUSD" : `m${symbol}`}</span>
-          </div>
-          <div className="mt-1.5 flex items-center gap-1">
-            {PRESETS.map((p) => (
-              <button key={p} onClick={() => { setUnit("usd"); setAmount(String(p)); }} className={cn("h-6 flex-1 rounded-[3px] border text-[11px] tabular-nums", unit === "usd" && entered === p ? "border-primary/60 text-brass" : "text-muted-foreground hover:text-foreground")}>{p >= 1000 ? `${p / 1000}k` : p}</button>
-            ))}
-            {wallet.address && balance && <button onClick={setMax} className="h-6 flex-1 rounded-[3px] border text-[11px] text-muted-foreground hover:text-foreground">Max</button>}
-          </div>
+      {/* Order card */}
+      <aside id="order" className="scroll-mt-20 lg:sticky lg:top-24 lg:self-start">
+        <div className="rounded-2xl border p-6 shadow-[0_8px_30px_rgb(0_0_0/0.06)]">
+          <AnimatePresence mode="wait" initial={false}>
+            {step === "edit" && (
+              <motion.div key="edit" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={SPRING.panel}>
+                <TextTabs className="border-b" label="Order side" value={side} onChange={setSide} options={[{ v: "buy", l: `Buy m${symbol}` }, { v: "sell", l: `Sell m${symbol}` }]} />
+                <Row k="Order type" className="mt-4">Market</Row>
+                <Row k="Buy in">
+                  <select value={unit} onChange={(e) => { const u = e.target.value as "usd" | "tokens"; if (unitPrice && entered > 0) setAmount(u === "tokens" ? String(+(entered / unitPrice).toFixed(6)) : String(+(entered * unitPrice).toFixed(2))); setUnit(u); }} className="rounded-lg bg-secondary px-2 py-1 text-sm font-semibold">
+                    <option value="usd">Dollars</option>
+                    <option value="tokens">Shares</option>
+                  </select>
+                </Row>
+                <div className="flex items-center justify-between gap-4 py-2">
+                  <label htmlFor="order-size" className="text-muted-foreground">{unit === "usd" ? "Amount" : "Shares"}</label>
+                  <div className="flex w-40 items-center rounded-lg bg-secondary px-3 py-2 focus-within:ring-2 focus-within:ring-move">
+                    {unit === "usd" && <span className="text-muted-foreground">$</span>}
+                    <input id="order-size" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} className="w-full min-w-0 bg-transparent text-right text-lg font-semibold tabular-nums outline-none" />
+                  </div>
+                </div>
+                {unit === "usd" && (
+                  <div className="flex justify-end gap-1.5 pb-2">
+                    {PRESETS.map((p) => <button key={p} onClick={() => setAmount(String(p))} className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", entered === p ? "bg-move text-white dark:text-black" : "bg-secondary text-muted-foreground hover:text-foreground")}>${p.toLocaleString("en-US")}</button>)}
+                  </div>
+                )}
+                <div className="mt-2 border-t pt-2">
+                  <Row k={side === "buy" ? "Est. shares" : "Est. credit"} strong>{q?.ok ? (side === "buy" && unit === "usd" ? (q.tokens ?? 0).toFixed(6) : `$${(q.notionalUsd ?? 0).toFixed(2)}`) : "—"}</Row>
+                  <Row k="Price per share">{price != null ? `$${price.toFixed(2)}` : "—"}</Row>
+                </div>
+                {overLimit && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{side === "buy" ? `Only $${limit!.toFixed(2)} of m${symbol} is left until the desk restocks at the open.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}</p>}
+                {!overLimit && q && !q.ok && !pending && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>}
+                <MoveButton className="mt-5" disabled={cta.disabled} onClick={cta.onClick}>{cta.label}</MoveButton>
+                {wallet.address && balance && (
+                  <p className="mt-4 text-center text-sm text-muted-foreground">
+                    {side === "buy" ? <><b className="text-foreground tabular-nums">${balance.usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b> buying power available</> : <><b className="text-foreground tabular-nums">{heldTokens.toFixed(6)}</b> shares available</>}
+                  </p>
+                )}
+              </motion.div>
+            )}
+
+            {step === "review" && q?.ok && (
+              <motion.div key="review" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={SPRING.panel}>
+                <p className="text-lg font-bold">Review your order</p>
+                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
+                  You're {side === "buy" ? "buying" : "selling"} <b className="text-foreground">{(q.tokens ?? 0).toFixed(6)} m{symbol}</b> for <b className="text-foreground">${(q.notionalUsd ?? 0).toFixed(2)}</b> at ${price?.toFixed(2)} a share.
+                </p>
+                <div className="mt-4 border-t pt-2">
+                  <Row k="Fair value">${q.fairValue?.toFixed(2)}</Row>
+                  <Row k="Spread you pay">{spreadCost != null ? `$${spreadCost.toFixed(2)}` : "—"}</Row>
+                  {outcome && <Row k="Break-even at the open">${outcome.breakEven.toFixed(2)}</Row>}
+                  {outcome?.chance != null && <Row k="Chance of reaching it">{Math.round(outcome.chance * 100)}%</Row>}
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${(Math.round(size * 100) / 100).toFixed(2)} cbUSD` : `${(q.tokens ?? 0).toFixed(6)} m${symbol}`}. Then both sides settle in one Hedera transaction.</p>
+                <MoveButton className="mt-5" onClick={() => void submit()}>{side === "buy" ? "Buy" : "Sell"} m{symbol}</MoveButton>
+                <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit order</button>
+              </motion.div>
+            )}
+
+            {step === "working" && (
+              <motion.div key="working" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-center">
+                <Loader2 className="mx-auto size-9 animate-spin text-move" />
+                <p className="mt-4 text-lg font-bold">{stage === "settling" ? "Settling on Hedera" : stage === "confirming" ? "Confirming approval" : "Approve in your wallet"}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{stage === "settling" ? "Both sides move in one transaction." : "Approve exactly this amount; nothing else can be taken."}</p>
+              </motion.div>
+            )}
+
+            {step === "done" && result?.fill && (
+              <motion.div key="done" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING.panel} className="py-4 text-center">
+                <span className="mx-auto grid size-14 place-items-center rounded-full bg-move text-white dark:text-black"><Check className="size-7" strokeWidth={3} /></span>
+                <p className="mt-4 text-lg font-bold">{result.fill.side === "buy" || side === "buy" ? "Bought" : "Sold"} {result.fill.tokens.toFixed(6)} m{symbol}</p>
+                <p className="mt-1 text-sm text-muted-foreground">at ${result.fill.price.toFixed(2)} a share, ${result.fill.notionalUsd.toFixed(2)} in total</p>
+                {result.hashscan && <ExtLink href={result.hashscan} className="mt-3 text-sm">View on HashScan</ExtLink>}
+                <MoveButton className="mt-6" onClick={() => { setStep("edit"); setResult(null); }}>Done</MoveButton>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        <div className={cn("flex flex-col text-[12px] transition-opacity", quoting && "opacity-50")}>
-          <Row k="You get">{q?.ok ? (side === "buy" && unit === "usd" ? <><Num value={q.tokens ?? 0} format={{ minimumFractionDigits: 6, maximumFractionDigits: 6 }} /> m{symbol}</> : <Num value={q.notionalUsd ?? 0} format={USD} />) : "—"}</Row>
-          <Row k="Price">{q?.ok ? `$${(side === "buy" ? q.ask : q.bid)?.toFixed(2)}` : "—"}</Row>
-          <Row k="Fair value">{q?.ok ? `$${q.fairValue?.toFixed(2)}` : "—"}</Row>
-          <Row k={
-            <Popover>
-              <PopoverTrigger className="underline decoration-dotted underline-offset-2 hover:text-foreground">Spread cost</PopoverTrigger>
-              <PopoverContent className="w-72 rounded-[4px] p-3 text-[12px]">
-                <p className="mb-2 font-semibold">±{spreadPct?.toFixed(2)}% from fair value</p>
-                {q?.ok && q.components && COMPONENTS.filter((c) => c.key === "baseBps" || (q.components?.[c.key] ?? 0) >= 0.05).map((c) => {
-                  const v = q.components![c.key];
-                  return (
-                    <div key={c.key} className="py-1">
-                      <div className="flex justify-between"><span className="text-muted-foreground">{c.label}</span><span className="tabular-nums">{(v / 100).toFixed(2)}%</span></div>
-                      <div className="mt-1 h-[3px] bg-muted"><div className="h-full bg-primary" style={{ width: `${totalBps ? (v / totalBps) * 100 : 0}%` }} /></div>
-                    </div>
-                  );
-                })}
-                {q?.ok && q.mode !== "open" && <p className="mt-2 text-muted-foreground">Last real price {age(q.referenceAgeSec ?? 0)} ago. The width covers how far it could move before the open.</p>}
-              </PopoverContent>
-            </Popover>
-          }>{spreadCost != null ? `$${spreadCost.toFixed(2)}` : "—"}</Row>
-          {q?.ok && q.mode !== "open" && nextOpen && <Row k="Exchange opens">{etTime(nextOpen)}</Row>}
+        <div className="mt-6 rounded-2xl border">
+          <p className="border-b px-5 py-3.5 font-bold">Stocks</p>
+          <ul>
+            {reports.map((r) => {
+              const pc = r.reference.previousClose ? ((r.reference.price - r.reference.previousClose) / r.reference.previousClose) * 100 : null;
+              return (
+                <li key={r.symbol}>
+                  <button onClick={() => onSymbol(r.symbol)} className={cn("flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-accent", r.symbol === symbol && "bg-accent")}>
+                    <span><span className="block font-semibold">m{r.symbol}</span><span className="block text-xs text-muted-foreground">{NAMES[r.symbol]}</span></span>
+                    <span className={cn("min-w-[76px] rounded-lg px-2 py-1 text-center text-sm font-semibold tabular-nums", pc == null ? "bg-secondary" : pc >= 0 ? "bg-up/12 text-up" : "bg-down/12 text-down")}>
+                      ${r.reference.price.toFixed(2)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-
-        {overLimit ? (
-          <p className="rounded-[4px] border border-warn/40 bg-warn/10 px-2.5 py-2 text-[12px] text-warn" role="status">
-            {side === "buy" ? `The desk has $${limit!.toFixed(2)} of m${symbol} left. It restocks from the issuer when the exchange opens.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}
-          </p>
-        ) : q && !q.ok ? (
-          <p className="rounded-[4px] border border-warn/40 bg-warn/10 px-2.5 py-2 text-[12px] text-warn" role="status">{q.mode === "paused" ? "Desk paused: " : ""}{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>
-        ) : null}
-
-        <button
-          disabled={cta.disabled}
-          onClick={cta.onClick}
-          className={cn(
-            "h-10 rounded-[4px] text-[14px] font-semibold transition-colors disabled:cursor-not-allowed",
-            ready ? (side === "buy" ? "bg-up text-background hover:bg-up/90" : "bg-down text-background hover:bg-down/90") : cta.disabled ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground hover:bg-primary/90",
-          )}
-        >
-          {busy && <span className="mr-2 inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent align-[-1px]" />}
-          {cta.label}
-        </button>
-        <Steps steps={["Connect", "Approve amount", "Settled on Hedera"]} active={!wallet.address ? 0 : busy === "settling" ? 2 : 1} done={receipt ? 3 : !wallet.address ? 0 : busy === "settling" ? 2 : 1} />
-        {receipt?.res.fill && (
-          <p className="border-t pt-2 text-[12px]" role="status">
-            <span className="text-up">{receipt.side === "buy" ? "Bought" : "Sold"} {receipt.res.fill.tokens.toFixed(6)} at ${receipt.res.fill.price.toFixed(2)}</span>
-            {receipt.res.hashscan && <> <ExtLink href={receipt.res.hashscan} className="text-muted-foreground">HashScan</ExtLink></>}
-          </p>
-        )}
-      </Panel>
-
-      {/* Profit or loss at the open */}
-      <Panel className="lg:col-start-1 lg:row-start-3" title={side === "buy" ? `Buy now, sell back ${open ? "later" : "at the open"}: profit or loss` : `Sell now vs at the ${open ? "later" : "open"}`} right={`$${size >= 1 ? size.toFixed(0) : "—"} order`}>
-        {q?.ok ? <Outcome q={q} symbol={symbol} side={side} closed={q.mode !== "open"} /> : <Empty>{valid ? "No price for this order size." : "Enter an order size to see the outcome."}</Empty>}
-      </Panel>
-
-      {/* Account */}
-      <Panel className="lg:col-start-2 lg:row-start-3" title="Your account" bodyClassName="flex flex-col text-[12px]">
-        {!wallet.address ? (
-          <Empty>Connect a wallet to see balances and positions.</Empty>
-        ) : (
-          <>
-            <Row k="cbUSD">{balance ? balance.usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</Row>
-            <Row k="HBAR for fees">{balance ? balance.hbar.toFixed(2) : "—"}</Row>
-            <div className="my-1.5 border-t" />
-            <Row k={`m${symbol} held`}>{heldTokens.toFixed(6)}</Row>
-            <Row k="Worth at desk bid">{worth != null ? `$${worth.toFixed(2)}` : "—"}</Row>
-            <Row k="You paid">{paid != null ? `$${paid.toFixed(2)}` : "—"}{pos?.avgPrice ? <span className="text-muted-foreground"> @ ${pos.avgPrice.toFixed(2)}</span> : null}</Row>
-            <Row k="P&L if sold now"><Pnl value={worth != null && paid != null ? worth - paid : null} /></Row>
-            {pos && Math.abs(pos.realizedUsd) >= 0.005 && <Row k="Realised"><Pnl value={pos.realizedUsd} /></Row>}
-            {heldTokens > 0 && <button onClick={() => { setSide("sell"); setUnit("tokens"); setAmount(String(Math.floor(heldTokens * 1e6) / 1e6)); }} className="mt-2 h-7 rounded-[4px] border text-[12px] text-muted-foreground hover:text-foreground">Sell all m{symbol}</button>}
-          </>
-        )}
-      </Panel>
-
-      {/* Trades tape */}
-      <Panel className="lg:col-span-2 lg:row-start-4" title="Recent trades" right={<span>all stocks, newest first</span>} flush>
-        {fills.length === 0 ? <div className="px-3"><Empty>No trades yet.</Empty></div> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead className="border-b"><tr><th className={th}>Time</th><th className={th}>Stock</th><th className={th}>Side</th><th className={cn(th, "text-right")}>Tokens</th><th className={cn(th, "text-right")}>Price</th><th className={cn(th, "text-right")}>Fair</th><th className={cn(th, "text-right")}>Size</th><th className={th}>Trader</th></tr></thead>
-              <tbody className="divide-y">
-                {fills.slice(0, 10).map((f) => (
-                  <tr key={f.txId} onClick={() => onOpenFill(f)} className={cn("cursor-pointer hover:bg-accent/60", f.symbol === symbol && "bg-primary/[0.04]")}>
-                    <td className={cn(td, "text-muted-foreground")}>{localDateTime(f.at ?? f.consensusAt ?? "")}</td>
-                    <td className={cn(td, "font-medium")}>m{f.symbol}</td>
-                    <td className={cn(td, f.side === "buy" ? "text-up" : "text-down")}>{f.side === "buy" ? "Buy" : "Sell"}</td>
-                    <td className={cn(td, "text-right")}>{f.tokens.toFixed(4)}</td>
-                    <td className={cn(td, "text-right")}>${f.price.toFixed(2)}</td>
-                    <td className={cn(td, "text-right text-muted-foreground")}>${f.fairValue.toFixed(2)}</td>
-                    <td className={cn(td, "text-right")}>${f.notionalUsd.toFixed(2)}</td>
-                    <td className={cn(td, "text-muted-foreground")}>{short(f.taker)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-
-      <TokenCommand open={picking} onOpenChange={setPicking} reports={reports} onPick={onSymbol} />
+      </aside>
     </div>
   );
 }
