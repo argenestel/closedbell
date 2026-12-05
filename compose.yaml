@@ -1,3 +1,4 @@
+name: closedbell
 # The desk in one isolated container, published only through Tailscale Funnel.
 #   cp the two .env files into place (repo root .env and apps/agent/.env), then:
 #   TS_AUTHKEY=tskey-... docker compose up -d      (or leave TS_AUTHKEY unset and open the login link in `docker compose logs tailscale`)
