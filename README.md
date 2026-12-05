@@ -77,6 +77,8 @@ x402: `X402_FACILITATOR_URL`, `X402_SIGNAL_TINYBARS`, `X402_HBAR_ORACLE_URL` (`o
 ## Deploy
 `DEPLOY_HOST=user@host DEPLOY_KEY=~/.ssh/key ./deploy/deploy.sh` builds the web app, syncs to `/opt/closedbell`, and runs it under systemd (`deploy/closedbell.service`); the agent serves the web app and API on one port, with Caddy (`deploy/Caddyfile`) for HTTPS. The first run also installs Node 22 and Caddy from their official releases and sets the SELinux label Node needs under systemd. Run exactly one desk process per vault.
 
+No sudo on the host (a Raspberry Pi, a home server)? `DEPLOY_HOST=ubuntu@<pi> DEPLOY_KEY=~/.ssh/key ./deploy/deploy-rootless.sh` installs Node and Tailscale in the user's home, runs the desk as a systemd user service that starts at boot, and publishes it over HTTPS with Tailscale Funnel. The first run prints a Tailscale login link; run it again after logging in to turn on Funnel.
+
 ## Checks
 ```bash
 cd apps/agent
