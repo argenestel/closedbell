@@ -7,18 +7,19 @@ export function NotFound() {
     document.title = "Page not found | ClosedBell";
   }, []);
   return (
-    <div className="landing">
-      <header className="l-top">
+    <div className="flex min-h-screen flex-col">
+      <header className="flex h-11 items-center border-b px-3">
         <a className="brand" {...linkProps("/")}><Logo /><span>ClosedBell</span></a>
-        <a className="btn-primary l-cta" {...linkProps("/trade")}>Open the desk</a>
       </header>
-      <main className="l-404">
-        <h1>There's nothing at this address.</h1>
-        <p>The desk trades eight stock tokens: mAAPL, mNVDA, mTSLA, mSPY, mQQQ, mMSFT, mGOOGL and mAMZN.</p>
-        <p className="l-actions">
-          <a className="btn-primary" {...linkProps("/trade")}>Go to the desk</a>
-          <a className="btn-secondary" {...linkProps("/")}>Home</a>
-        </p>
+      <main className="flex-1 p-3">
+        <section className="border bg-card p-6">
+          <h1 className="text-[22px] font-semibold">Nothing at this address</h1>
+          <p className="mt-2 text-muted-foreground">The desk trades mAAPL, mNVDA, mTSLA, mSPY, mQQQ, mMSFT, mGOOGL and mAMZN.</p>
+          <p className="mt-5 flex gap-2">
+            <a className="inline-flex h-9 items-center rounded-[4px] bg-primary px-4 font-semibold text-primary-foreground no-underline" {...linkProps("/trade")}>Open the desk</a>
+            <a className="inline-flex h-9 items-center rounded-[4px] border px-4 no-underline hover:bg-accent" {...linkProps("/")}>Home</a>
+          </p>
+        </section>
       </main>
     </div>
   );
