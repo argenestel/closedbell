@@ -386,7 +386,8 @@ if (existsSync(webDist)) {
   app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.json({ error: "not found" }, 404) : c.html(indexHtml)));
 }
 
-serve({ fetch: app.fetch, port: env.PORT }, (info) => {
+// HOST=127.0.0.1 in production: only the local proxy (Caddy or Tailscale Funnel) should reach the agent.
+serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefined }, (info) => {
   console.log(`ClosedBell desk on http://localhost:${info.port} (${env.HEDERA_NETWORK})`);
   const blocked = executionBlocked();
   if (blocked) console.log(`risk loop off: ${blocked}`);
