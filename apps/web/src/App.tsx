@@ -235,7 +235,7 @@ export function App() {
                 </div>
 
                 <section className="section">
-                  <div className="section-head"><h2>Trades</h2><span className="muted small">Select one for the settlement details</span></div>
+                  <div className="section-head"><h2>Trades</h2></div>
                   <div className="filters" role="group" aria-label="Filter trades">
                     <label className="select">
                       <span className="sr-only">Stock</span>
@@ -281,7 +281,7 @@ export function App() {
                 </section>
 
                 <section className="section">
-                  <div className="section-head"><h2>Risk agent</h2><span className="muted small">Checks the book every 30 seconds; changes are logged to HCS</span></div>
+                  <div className="section-head"><h2>Risk agent</h2>{net.data?.hcsTopic && <a className="small" href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} target="_blank" rel="noreferrer">Decision log on HCS</a>}</div>
                   {riskRows.length > 0 && (
                     <div className="filters" role="group" aria-label="Filter risk events">
                       <Segmented size="sm" label="Event kind" value={riskKind} onChange={setRiskKind} options={[{ value: "all", label: "All" }, { value: "state", label: "Mode changes" }, { value: "rebalance", label: "Rebalances" }, { value: "error", label: "Errors" }]} />

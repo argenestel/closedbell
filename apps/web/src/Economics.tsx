@@ -145,7 +145,6 @@ export function Payments({ network }: { network: string }) {
     <section className="section">
       <div className="section-head">
         <h2>Paid over x402</h2>
-        <span className="muted small">Signal sales to other agents and the desk's own data purchases, settled in HBAR</span>
       </div>
       {rows.length === 0 ? (
         <Empty>No x402 payments since the desk started. Agents pay per call at {x.data.signal.path}.</Empty>
