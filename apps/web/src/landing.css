@@ -1,0 +1,122 @@
+/* Landing page. Same tokens as the desk: it should read as one product, the front door of the same room. */
+.landing { --rail: max(24px, calc((100% - 1132px) / 2)); min-height: 100vh; display: flex; flex-direction: column; }
+.landing main { flex: 1; }
+.landing a.btn-primary, .landing a.btn-secondary { display: inline-flex; align-items: center; justify-content: center; width: auto; margin: 0; text-decoration: none; }
+.landing a.btn-primary { padding: 12px 20px; }
+.landing a.btn-secondary { padding: 11px 18px; font-size: var(--fs-md); }
+
+.l-top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 28px;
+  padding: 12px var(--rail);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.l-nav { display: flex; gap: 22px; margin-right: auto; }
+.l-nav a { color: var(--text-2); text-decoration: none; font-size: var(--fs-sm); font-weight: 550; }
+.l-nav a:hover { color: var(--text); }
+.landing .l-cta { padding: 9px 16px; font-size: var(--fs-sm); }
+
+/* Hero: copy on the left, the live board on the right. The clock is the loud element; the rest stays quiet. */
+.l-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 56px; align-items: start;
+  padding: 72px var(--rail) 64px;
+}
+.l-hero h1 { margin: 0; font-family: var(--display); font-size: clamp(34px, 4.4vw, 54px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 650; text-wrap: balance; }
+.l-lede { margin: 22px 0 0; max-width: 52ch; color: var(--text-2); font-size: var(--fs-lg); line-height: 1.55; }
+.l-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 30px 0 0; }
+.l-note { margin: 18px 0 0; max-width: 50ch; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.55; }
+
+.l-hero-board { padding: 22px 22px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
+.l-clock { display: flex; flex-direction: column; gap: 6px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.l-clock-label { color: var(--text-2); font-size: var(--fs-sm); }
+.l-clock-time { font-family: var(--display); font-size: clamp(40px, 5vw, 60px); font-weight: 600; letter-spacing: -0.04em; line-height: 1; color: var(--desk); font-variant-numeric: tabular-nums; }
+.l-clock-time b { font-weight: 600; }
+.l-clock-time i { font-style: normal; font-size: 0.55em; margin-left: 2px; color: var(--text-2); letter-spacing: 0; }
+
+.board { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: var(--fs-sm); }
+.board th { padding: 10px 0 8px; color: var(--text-3); font-weight: 550; font-size: var(--fs-xs); text-align: left; }
+.board td { padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); color: var(--text); white-space: nowrap; }
+.board .r { text-align: right; padding-left: 14px; }
+.board-sym { display: inline-flex; align-items: baseline; gap: 8px; text-decoration: none; }
+.board-sym b { font-weight: 650; }
+.board-sym span { color: var(--text-2); font-size: var(--fs-xs); }
+.board-sym:hover b { color: var(--desk); }
+.board-ch { display: inline-block; min-width: 58px; margin-left: 8px; font-size: var(--fs-xs); }
+.board-spread { color: var(--desk) !important; font-weight: 600; }
+.board-skeleton td { padding: 13px 0; }
+.l-board-foot { margin: 10px 0 0; color: var(--text-3); font-size: var(--fs-xs); }
+
+/* Sections */
+.l-section { padding: 64px var(--rail); border-top: 1px solid var(--line); }
+.l-section h2, .l-final h2 { margin: 0; font-family: var(--display); font-size: clamp(26px, 2.6vw, 34px); font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+.l-sub { margin: 12px 0 0; max-width: 62ch; color: var(--text-2); font-size: var(--fs-md); line-height: 1.6; }
+
+.l-how { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; margin-top: 32px; align-items: start; }
+.l-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 26px; }
+.l-steps li { counter-increment: step; display: grid; grid-template-columns: 36px 1fr; column-gap: 8px; }
+.l-steps li::before { content: counter(step); grid-row: span 2; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--desk-soft); color: var(--desk); font-size: var(--fs-xs); font-weight: 700; }
+.l-steps h3 { margin: 2px 0 4px; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -0.01em; }
+.l-steps p { margin: 0; color: var(--text-2); line-height: 1.6; max-width: 58ch; }
+.l-rails { margin: 36px 0 0; max-width: 70ch; color: var(--text-2); line-height: 1.6; }
+
+.cone { margin: 0; position: sticky; top: 90px; }
+.cone svg { width: 100%; height: auto; display: block; }
+.cone-closed { fill: color-mix(in srgb, var(--text-3) 8%, transparent); }
+.cone-band { fill: var(--desk-soft); }
+.cone-edge { fill: none; stroke: var(--desk); stroke-width: 1.5; }
+.cone-price { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; }
+.cone-held { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 4 5; }
+.cone-dot { fill: var(--text); }
+.cone-label { fill: var(--text-2); font-size: 12px; font-family: var(--font); }
+
+.l-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; }
+.l-three > div { display: flex; flex-direction: column; align-items: flex-start; }
+.l-three h2 { font-size: 24px; }
+.l-three p { margin: 12px 0 0; color: var(--text-2); line-height: 1.6; }
+.l-three p b { color: var(--text); font-weight: 600; }
+.l-link { margin-top: 16px; font-weight: 600; }
+.l-code { position: relative; width: 100%; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--bg); }
+.l-code pre { margin: 0; padding: 14px 64px 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; color: var(--text-2); }
+.l-code .copy { position: absolute; top: 8px; right: 8px; background: var(--surface); }
+.l-links { display: flex; gap: 18px; }
+
+.l-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 32px 0 0; }
+.l-stats div { padding-top: 14px; border-top: 2px solid var(--line-strong); }
+.l-stats dt { color: var(--text-2); font-size: var(--fs-sm); }
+.l-stats dd { margin: 6px 0 0; font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: -0.03em; }
+.l-proof { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
+.l-proof li { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+.l-proof span { color: var(--text-2); }
+.l-proof .link { padding: 0; border: 0; background: none; color: var(--text); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
+
+.l-final { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; padding: 56px var(--rail); border-top: 1px solid var(--line); background: var(--surface); }
+
+.l-foot { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px var(--rail); border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-xs); }
+.l-foot-links { display: flex; gap: 18px; }
+.l-foot a { color: var(--text-2); }
+
+.l-404 { padding: 96px var(--rail); }
+.l-404 h1 { margin: 0; font-family: var(--display); font-size: 40px; letter-spacing: -0.03em; }
+.l-404 p { color: var(--text-2); max-width: 56ch; line-height: 1.6; }
+
+@media (max-width: 960px) {
+  .l-hero, .l-how { grid-template-columns: 1fr; gap: 36px; }
+  .l-three { grid-template-columns: 1fr; gap: 40px; }
+  .l-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .l-proof { grid-template-columns: 1fr; }
+  .cone { position: static; }
+}
+@media (max-width: 720px) {
+  .landing { --rail: 16px; }
+  .l-nav { display: none; }
+  .l-top { justify-content: space-between; }
+  .l-hero { padding-top: 40px; }
+  .l-hero-board { padding: 16px 14px 10px; margin-inline: -4px; }
+  .board-sym span, .board-ch { display: none; }
+  .board .r { padding-left: 8px; }
+  .l-section { padding: 48px var(--rail); }
+}
+/* The desk's mobile topbar reorders .brand; the landing header keeps logo first. */
+.landing .brand { order: 0; margin-right: 0; }
