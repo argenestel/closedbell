@@ -28,6 +28,16 @@ const hashscanTx = (network: string, txId: string) => {
   return rest ? `https://hashscan.io/${network}/transaction/${acct}-${rest.replace(".", "-")}` : `https://hashscan.io/${network}/transaction/${txId}`;
 };
 const fillTime = (f: Fill) => f.at ?? f.consensusAt ?? "";
+// Raw Node network errors ("fetch failed") mean nothing to a reader; say what happened instead.
+const plainError = (r: string) =>
+  /fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|network/i.test(r)
+    ? "The risk check couldn't reach a price or Hedera service and tried again on the next check."
+    : `${r.charAt(0).toUpperCase()}${r.slice(1)}${/[.!?]$/.test(r) ? "" : "."}`;
+const MODE_NOTE: Record<string, string> = {
+  quoting: "All quoting normally",
+  widened: "All quoting wider while the exchange is closed",
+  paused: "All paused",
+};
 const fillEdge = (f: Fill) => f.spreadUsd ?? Math.abs(f.price - f.fairValue) * f.tokens;
 
 function FillsList({ pnl, onOpen, limit }: { pnl: PnlSummary | null; onOpen: (f: Fill) => void; limit?: number }) {
@@ -134,12 +144,16 @@ export function App() {
   const flagged = a?.views.filter((v) => v.live && (v.extraBps > 0 || v.pause)) ?? [];
   const book = p?.bookValueUsd ?? dealer.data?.bookValueUsd ?? 0;
   // The risk loop announces every symbol at once on boot; fold identical simultaneous states into one row.
-  const riskRows: (RiskEvent & { symbols: string[] })[] = [];
+  // A retried error repeats every 30 s; fold a run of the same error into one row with a count.
+  const riskRows: (RiskEvent & { symbols: string[]; count: number; earliest: string })[] = [];
   for (const e of risk.data ?? []) {
     const prev = riskRows[riskRows.length - 1];
     if (prev && e.kind === "state" && prev.kind === "state" && prev.at === e.at && prev.mode === e.mode && prev.reason === e.reason) prev.symbols.push(e.symbol ?? "Desk");
-    else riskRows.push({ ...e, symbols: [e.symbol ?? "Desk"] });
+    else if (prev && e.kind === "error" && prev.kind === "error" && prev.reason === e.reason && prev.symbol === e.symbol) { prev.count++; prev.earliest = e.at; }
+    else riskRows.push({ ...e, symbols: [e.symbol ?? "Desk"], count: 1, earliest: e.at });
   }
+  const modes = new Set(dealer.data?.symbols.map((s) => s.riskMode));
+  const oneMode = modes.size === 1 ? [...modes][0] : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -249,14 +263,19 @@ export function App() {
                   <div className="section-head"><h2>Risk agent</h2><span className="muted small">Checks the book every 30 seconds; changes are logged to HCS</span></div>
                   {riskRows.length > 0 ? (
                     <ul className="risk-list">
-                      {riskRows.slice(0, 20).map((e, i) => (
+                      {riskRows.slice(0, 12).map((e, i) => (
                         <li key={i}>
                           <span className="muted small num">{localDateTime(e.at)}</span>
                           <b>{e.symbols.length > 3 ? `${e.symbols.length} stocks` : e.symbols.join(", ")}</b>
                           <span>
                             {e.kind === "state" && (e.mode === "quoting" ? <>Quoting, {e.reason}</> : <><Pill tone={e.mode === "paused" ? "stop" : "hold"}>{e.mode}</Pill> {e.reason}</>)}
                             {e.kind === "rebalance" && <>Rebalanced through the issuer: {e.side} {e.tokens?.toFixed(4)} tokens for ${e.cashUsd?.toFixed(2)}</>}
-                            {e.kind === "error" && <span className="down">{e.reason}</span>}
+                            {e.kind === "error" && (
+                              <>
+                                <Pill tone="stop">error</Pill> {plainError(e.reason ?? "")}
+                                {e.count > 1 && <span className="muted"> {e.count} times since {localDateTime(e.earliest)}.</span>}
+                              </>
+                            )}
                           </span>
                         </li>
                       ))}
@@ -296,11 +315,11 @@ export function App() {
                 </section>
 
                 <section className="section">
-                  <div className="section-head"><h2>Inventory by stock</h2><button className="link" onClick={() => go("activity")}>All trades</button></div>
+                  <div className="section-head"><h2>Inventory by stock</h2>{oneMode ? <span className="muted small">{MODE_NOTE[oneMode]}</span> : <button className="link" onClick={() => go("activity")}>All trades</button>}</div>
                   {dealer.data ? (
                     <div className="table-scroll">
                       <table className="table">
-                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Holding</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th><th scope="col">Mode</th></tr></thead>
+                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Holding</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th>{!oneMode && <th scope="col">Mode</th>}</tr></thead>
                         <tbody>
                           {dealer.data.symbols.map((s) => (
                             <tr key={s.symbol}>
@@ -309,7 +328,7 @@ export function App() {
                               <td className="r num">${s.inventoryValueUsd.toFixed(2)}</td>
                               <td className="r num">{book ? ((s.inventoryValueUsd / book) * 100).toFixed(1) : "0.0"}%</td>
                               <td className="r num">{s.bid != null ? `$${s.bid.toFixed(2)}` : "—"} / {s.ask != null ? `$${s.ask.toFixed(2)}` : "—"}</td>
-                              <td>{s.riskMode === "quoting" ? <span className="muted">quoting</span> : <Pill tone={s.riskMode === "paused" ? "stop" : "hold"}>{s.riskMode}</Pill>}</td>
+                              {!oneMode && <td>{s.riskMode === "quoting" ? <span className="muted">quoting</span> : <Pill tone={s.riskMode === "paused" ? "stop" : "hold"}>{s.riskMode}</Pill>}</td>}
                             </tr>
                           ))}
                         </tbody>

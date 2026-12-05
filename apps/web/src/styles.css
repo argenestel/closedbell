@@ -141,14 +141,17 @@ number-flow-react { font-variant-numeric: tabular-nums; }
 .chart svg { display: block; touch-action: pan-y; }
 .chart-grid { stroke: var(--line); stroke-width: 1; }
 .chart-axis { fill: var(--text-3); font-size: 11px; font-family: var(--font); font-variant-numeric: tabular-nums; }
-.chart-closed { fill: var(--surface-2); }
-.chart-stale { fill: var(--surface-2); }
+/* closed: hatched, like a shuttered window; stale: left open so the desk band reads */
+.chart-hatch { stroke: var(--line-strong); stroke-width: 1; }
+.chart-stale { fill: none; }
 .chart-stale-line { stroke: var(--text-3); stroke-width: 1.5; stroke-dasharray: 3 4; }
 .chart-band { fill: var(--desk-soft); }
 .chart-band-edge { stroke: var(--desk); stroke-width: 1.5; }
 .chart-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart-cross { stroke: var(--text-3); stroke-width: 1; }
 .chart-dot { fill: var(--text); stroke: var(--bg); stroke-width: 2; }
+.chart-last-dot { fill: var(--text); stroke: var(--bg); stroke-width: 2; }
+.chart-last { position: absolute; right: 0; height: 20px; display: grid; place-items: center; border-radius: 4px; background: var(--text); color: var(--bg); font-size: 11px; font-weight: 650; pointer-events: none; }
 .chart-tip { position: absolute; transform: translateX(-50%); display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; pointer-events: none; }
 .chart-tip b { color: var(--text); font-size: var(--fs-sm); }
 .chart-band-label { position: absolute; right: 68px; display: inline-flex; align-items: center; gap: 6px; padding: 1px 6px; border-radius: 4px; background: var(--bg); font-size: var(--fs-xs); color: var(--text); font-weight: 600; pointer-events: none; }
@@ -404,3 +407,4 @@ button.token-chip:hover { border-color: var(--line-strong); }
 .looks button:hover { color: var(--text); }
 .looks button.is-on { color: var(--text); border-color: var(--line-strong); }
 .num, .amount, .context-price > span, .summary dd, .ticker-item span { font-family: var(--num, inherit); }
+.status-stop-text { color: var(--stop); }

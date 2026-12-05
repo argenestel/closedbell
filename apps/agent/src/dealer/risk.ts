@@ -42,7 +42,13 @@ export function riskEvents(): RiskEvent[] {
   return events.slice().reverse();
 }
 
-const errorReason = (err: unknown) => err instanceof Error ? err.message : "Risk operation failed";
+// Node's fetch throws a bare "fetch failed"; the cause names the code and host that actually failed.
+const errorReason = (err: unknown) => {
+  if (!(err instanceof Error)) return "Risk operation failed";
+  const cause = err.cause as { code?: string; hostname?: string; message?: string } | undefined;
+  const detail = [cause?.code ?? cause?.message, cause?.hostname].filter(Boolean).join(" ");
+  return detail && !err.message.includes(detail) ? `${err.message} (${detail})` : err.message;
+};
 
 async function announce(event: StateChange | Rebalance) {
   // The envelope must fit in one HCS message including multibyte UTF-8 characters.

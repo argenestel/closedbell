@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type DealerQuote, type DealerStatus, type FillResult, type PnlSummary, type PricePoint, type SessionReport } from "./api";
 import { TimeChart } from "./charts";
-import { age, duration, etTime, localDateTime } from "./format";
+import { age, etTime, localDateTime } from "./format";
 import { Num, press, Segmented, Shimmer, SPRING, USD } from "./motion";
 import { signPrepared, WC_PROJECT_ID } from "./wallet";
 
@@ -101,6 +101,7 @@ const COMPONENTS: { key: "baseBps" | "stalenessBps" | "eventBps" | "sizeBps"; la
 ];
 
 const PRESETS = [50, 100, 500, 1000];
+const MODE_LABEL = { quoting: "Quoting", widened: "Wider while closed", paused: "Paused" } as const;
 
 const TokenChip = ({ symbol, onClick }: { symbol: string; onClick: () => void }) => (
   <motion.button className="token-chip" onClick={onClick} {...press} aria-label={`m${symbol}, change stock`}>
@@ -135,14 +136,15 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
           <h1>m{symbol} <span className="context-name">{NAMES[symbol]}</span></h1>
           <p className="context-session">
             <i className={`live-dot${report?.cashOpen ? " is-live" : ""}`} />
+            {/* The top bar already counts down to the open; this line says how old the price is. */}
             {report ? (report.cashOpen
               ? `Exchange open${next ? `, closes ${etTime(next.at)}` : ""}`
-              : `Exchange closed${next ? `, opens ${etTime(next.at)} (in ${duration(Date.parse(next.at) - Date.now())})` : ""}`) : "Loading session"}
+              : `Last real price ${etTime(new Date(Date.now() - report.reference.ageSec * 1000).toISOString())}, ${age(report.reference.ageSec)} ago`) : "Loading session"}
           </p>
         </div>
         <div className="context-price">
           <span className="num">{price != null ? <Num value={price} format={USD} /> : "—"}</span>
-          {ch != null && <small className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}% today</small>}
+          {ch != null && <small className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}% {report?.cashOpen ? "today" : "last session"}</small>}
         </div>
       </header>
 
@@ -161,8 +163,8 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
       <dl className="facts">
         <div><dt>Desk spread</dt><dd className="num">{row?.halfSpreadBps != null ? `±${(row.halfSpreadBps / 100).toFixed(2)}%` : row ? "not quoting" : "—"}</dd></div>
         <div><dt>Desk holds</dt><dd className="num">{row ? `${row.inventoryTokens.toFixed(4)} m${symbol}` : "—"}</dd></div>
-        <div><dt>Last real price</dt><dd className="num">{report ? `${age(report.reference.ageSec)} ago` : "—"}</dd></div>
-        <div><dt>Desk mode</dt><dd>{row ? row.riskMode : "—"}</dd></div>
+        <div><dt>Trades settled</dt><dd className="num">{fills.filter((f) => f.symbol === symbol).length}</dd></div>
+        <div><dt>Desk mode</dt><dd className={row?.riskMode === "paused" ? "status-stop-text" : undefined}>{row ? MODE_LABEL[row.riskMode] : "—"}</dd></div>
       </dl>
 
       <div className="section-head"><h2>Recent m{symbol} trades</h2></div>
