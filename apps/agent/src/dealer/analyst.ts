@@ -211,13 +211,15 @@ async function callProvider(p: Provider, user: string): Promise<{ json: unknown;
     body: JSON.stringify({
       model: p.model,
       temperature: 0.1,
-      max_tokens: 2000,
+      // Reasoning models spend part of this on hidden thinking; eight stocks' views need the rest.
+      max_tokens: 8000,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }],
     }),
   });
-  const body = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; usage?: Usage; error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: Usage; error?: { message?: string } };
   if (!res.ok || body.error) throw new Error(`LLM ${res.status}: ${body.error?.message ?? "request failed"}`.slice(0, 200));
+  if (body.choices?.[0]?.finish_reason === "length") throw new Error(`${p.model} ran out of output tokens before finishing`);
   const text = body.choices?.[0]?.message?.content ?? "";
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -238,6 +240,7 @@ async function callModel(user: string): Promise<{ json: unknown; model: string }
       return { json, model: p.model };
     } catch (err) {
       lastErr = err;
+      console.warn(`analyst: ${p.model} failed (${err instanceof Error ? err.message : String(err)})${list.indexOf(p) < list.length - 1 ? ", trying the fallback" : ""}`);
     }
   }
   throw lastErr;
