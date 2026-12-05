@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-/** The bell. Kept out of ui.tsx so the landing page loads without the animation library. */
+/** The bell. Kept out of the desk bundle so the landing page loads light. */
 export function Logo() {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className="logo">
@@ -13,6 +13,19 @@ export function Logo() {
 type Theme = "dark" | "light";
 const listeners = new Set<(t: Theme) => void>();
 const current = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const META = { dark: "#0d1013", light: "#f2f3f1" } as const;
+
+function apply(t: Theme) {
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", META[t]);
+  listeners.forEach((l) => l(t));
+}
+
+// Until someone picks a theme, follow the system setting, including when it changes.
+if (typeof window !== "undefined") {
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
+  mq.addEventListener("change", (e) => { if (!localStorage.getItem("cb-theme")) apply(e.matches ? "light" : "dark"); });
+}
 
 /** One theme for the whole app: every caller sees the same value and a toggle anywhere updates all of them. */
 export function useTheme() {
@@ -23,9 +36,22 @@ export function useTheme() {
   }, []);
   const toggle = () => {
     const next: Theme = current() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
     localStorage.setItem("cb-theme", next);
-    listeners.forEach((l) => l(next));
+    apply(next);
   };
   return { theme, toggle };
+}
+
+/** Sun in the dark theme, moon in the light one; plain inline SVG so the landing page needs no icon library. */
+export function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  return (
+    <button className="grid size-7 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground" onClick={toggle} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
+      {theme === "dark" ? (
+        <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="currentColor" /><g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4" /></g></svg>
+      ) : (
+        <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M16.5 12.5A7 7 0 017.5 3.5a7 7 0 109 9z" fill="currentColor" /></svg>
+      )}
+    </button>
+  );
 }

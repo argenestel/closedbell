@@ -220,3 +220,12 @@
 @keyframes flash-down { from { background: rgb(229 83 75 / 0.28); } to { background: transparent; } }
 .flash-up { animation: flash-up 0.9s ease-out; }
 .flash-down { animation: flash-down 0.9s ease-out; }
+
+/* Overlays follow the terminal: square-ish corners, a hairline, no soft drop shadow. */
+[data-slot="popover-content"], [data-slot="dialog-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"],
+[data-slot="select-content"], [data-slot="sheet-content"], [data-slot="tooltip-content"], [data-slot="command"] {
+  border-radius: 4px !important;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 12px 32px rgb(0 0 0 / 0.28) !important;
+}
+[data-slot="tooltip-content"] { background: var(--popover) !important; color: var(--popover-foreground) !important; font-size: 12px; }
+[data-slot="dialog-overlay"], [data-slot="sheet-overlay"] { background: rgb(0 0 0 / 0.55) !important; backdrop-filter: none !important; }

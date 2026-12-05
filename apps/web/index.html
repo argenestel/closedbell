@@ -23,7 +23,10 @@
     <script>
       (function () {
         var d = document.documentElement;
-        d.dataset.theme = localStorage.getItem("cb-theme") === "light" ? "light" : "dark";
+        var saved = localStorage.getItem("cb-theme");
+        var t = saved === "light" || saved === "dark" ? saved : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        d.dataset.theme = t;
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", t === "light" ? "#f2f3f1" : "#0d1013");
       })();
     </script>
   </head>

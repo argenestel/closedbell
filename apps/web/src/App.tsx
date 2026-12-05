@@ -18,7 +18,14 @@ export function App() {
           <Desk page={route.page} routeSymbol={route.symbol} />
         </Suspense>
       )}
-      <Toaster position="bottom-right" theme={theme} richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)", borderRadius: 14 } }} />
+      <Toaster
+        position="bottom-right"
+        theme={theme}
+        toastOptions={{
+          style: { fontFamily: "var(--font-sans)", fontSize: 13, borderRadius: 4, background: "var(--popover)", color: "var(--popover-foreground)", border: "1px solid var(--line-strong)", boxShadow: "none" },
+          classNames: { success: "[&_[data-icon]]:text-up", error: "[&_[data-icon]]:text-down", description: "!text-muted-foreground", actionButton: "!rounded-[3px] !bg-primary !text-primary-foreground" },
+        }}
+      />
     </>
   );
 }

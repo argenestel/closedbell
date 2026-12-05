@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Logo } from "./brand";
+import { Logo, ThemeToggle } from "./brand";
 import { linkProps } from "./route";
 
 export function NotFound() {
@@ -10,6 +10,7 @@ export function NotFound() {
     <div className="flex min-h-screen flex-col">
       <header className="flex h-11 items-center border-b px-3">
         <a className="brand" {...linkProps("/")}><Logo /><span>ClosedBell</span></a>
+        <span className="ml-auto"><ThemeToggle /></span>
       </header>
       <main className="flex-1 p-3">
         <section className="border bg-card p-6">

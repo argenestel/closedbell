@@ -1,5 +1,4 @@
 import { MotionConfig } from "motion/react";
-import { Moon, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -11,7 +10,7 @@ import { Earn } from "./Earn";
 import { NAMES, Trade } from "./Trade";
 import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
-import { Logo, useTheme } from "./brand";
+import { Logo, ThemeToggle } from "./brand";
 import { compactUsd, duration, localDateTime, price } from "./format";
 import { Chg, CopyButton, ExtLink, Grid, money, Panel, Row, RowsSkeleton, td, th, Tick } from "./kit";
 import { useLive, useNow } from "./useLive";
@@ -87,7 +86,6 @@ function MarketStrip({ reports, dealer, symbol, onPick }: { reports: SessionRepo
 }
 
 export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: string }) {
-  const { theme, toggle } = useTheme();
   const now = useNow(30_000);
   const wallet = useWallet();
   const [lastSymbol, setLastSymbol] = useState(() => localStorage.getItem("cb-symbol") ?? "AAPL");
@@ -146,9 +144,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
                   <span className={cn("size-1.5 rounded-full", anyOpen ? "bg-up" : "bg-primary")} />
                   <span className="tabular-nums">{anyOpen ? "Market open" : "After hours"}{nextChange ? `, ${anyOpen ? "closes" : "opens"} in ${duration(Date.parse(nextChange.at) - now.getTime())}` : ""}</span>
                 </span>
-                <button className="grid size-7 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground" onClick={toggle} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
-                  {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-                </button>
+                <ThemeToggle />
                 <WalletButton wallet={wallet} network={network} />
               </div>
             </div>
