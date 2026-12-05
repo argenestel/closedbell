@@ -183,8 +183,11 @@ export async function deskStatus() {
   const ctx = await markedBook();
   const { book, bookValueUsd } = ctx;
   const symbols = SYMBOLS.map(symbol => {
-    const bid = bookQuote(ctx, symbol, "sell", 100);
-    const ask = bookQuote(ctx, symbol, "buy", 100);
+    // The largest order each side can fill right now, so a nearly empty side still shows a price.
+    const maxBuyUsd = Math.floor((book.tokens[symbol] ?? 0) * ctx.prices[symbol] * 100) / 100;
+    const maxSellUsd = Math.floor(book.cashUsd * 100) / 100;
+    const bid = bookQuote(ctx, symbol, "sell", Math.max(1, Math.min(100, maxSellUsd)));
+    const ask = bookQuote(ctx, symbol, "buy", Math.max(1, Math.min(100, maxBuyUsd)));
     const state = symbolRiskState(ctx, symbol);
     const indicative = ask.ok ? ask : bid.ok ? bid : ask;
     return {
@@ -195,6 +198,7 @@ export async function deskStatus() {
       reasons: [...new Set([...ask.reasons, ...bid.reasons])],
       inventoryTokens: book.tokens[symbol] ?? 0,
       inventoryValueUsd: (book.tokens[symbol] ?? 0) * ctx.prices[symbol],
+      maxBuyUsd, maxSellUsd,
     };
   });
   return { bookSource: book.source, bookValueUsd, cashUsd: book.cashUsd, dailyPnlUsd: book.dailyPnlUsd, dailyLossLimitUsd: book.dailyLossLimitUsd, symbols };

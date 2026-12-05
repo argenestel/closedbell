@@ -196,10 +196,10 @@ export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cf
   // Inventory: can the desk actually deliver this, and how lopsided is it?
   const tokensWanted = req.sizeUsd / fair;
   if (req.side === "buy" && tokensWanted > inv.tokens) {
-    return { ok: false, symbol, mode: "refused", reasons: [`the desk holds ${round(inv.tokens, 4)} tokens; asked for ${round(tokensWanted, 4)}`] };
+    return { ok: false, symbol, mode: "refused", reasons: [`only $${(Math.floor(inv.tokens * fair * 100) / 100).toFixed(2)} of this stock is available until the desk restocks at the next open; try a smaller order`] };
   }
   if (req.side === "sell" && req.sizeUsd > inv.cashUsd) {
-    return { ok: false, symbol, mode: "refused", reasons: [`the desk has $${round(inv.cashUsd, 2)} to pay; asked for $${round(req.sizeUsd, 2)}`] };
+    return { ok: false, symbol, mode: "refused", reasons: [`the desk can pay up to $${(Math.floor(inv.cashUsd * 100) / 100).toFixed(2)} right now; try a smaller order`] };
   }
   const tokenValue = inv.tokens * fair;
   const positionAfter = req.side === "sell" ? tokenValue + req.sizeUsd : tokenValue - req.sizeUsd;

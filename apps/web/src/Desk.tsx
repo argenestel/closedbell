@@ -1,12 +1,10 @@
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { Activity as ActivityIcon, BookOpen, CandlestickChart, ExternalLink, Moon, PiggyBank, Sun, SunMoon, WifiOff } from "lucide-react";
+import { MotionConfig } from "motion/react";
+import { Moon, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { api, type SessionReport } from "./api";
+import { api, type DealerStatus, type SessionReport } from "./api";
 import { Activity } from "./Activity";
 import { Books } from "./Books";
 import { Earn } from "./Earn";
@@ -15,63 +13,43 @@ import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
 import { Logo, useTheme } from "./brand";
 import { compactUsd, duration, localDateTime, price } from "./format";
-import { CopyButton, Delta, ExtLink, money, PageHeader, RowsSkeleton, SPRING, StockAvatar } from "./kit";
+import { Chg, CopyButton, ExtLink, Grid, money, Panel, Row, RowsSkeleton, td, th, Tick } from "./kit";
 import { useLive, useNow } from "./useLive";
 import { linkProps, navigate, pathFor, type Page } from "./route";
 
-const PAGES: { id: Page; label: string; icon: typeof CandlestickChart }[] = [
-  { id: "trade", label: "Trade", icon: CandlestickChart },
-  { id: "vault", label: "Earn", icon: PiggyBank },
-  { id: "activity", label: "Activity", icon: ActivityIcon },
-  { id: "books", label: "Books", icon: BookOpen },
+const PAGES: { id: Page; label: string }[] = [
+  { id: "trade", label: "Trade" },
+  { id: "vault", label: "Earn" },
+  { id: "activity", label: "Activity" },
+  { id: "books", label: "Books" },
 ];
 const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools" };
-// Mainnet pools are read for price checks; show the liquid reference pairs, not every meme pool.
 const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
-
 
 function FillSheet({ fill, network, onClose }: { fill: Fill | null; network: string; onClose: () => void }) {
   const [narrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
   const last = useRef<Fill | null>(null);
   if (fill) last.current = fill;
   const f = fill ?? last.current;
-  const edge = f ? fillEdge(f) : 0;
   return (
     <Sheet open={fill != null} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side={narrow ? "bottom" : "right"} className="gap-0 sm:max-w-md">
+      <SheetContent side={narrow ? "bottom" : "right"} className="gap-0 text-[13px] sm:max-w-sm">
         {f && (
           <>
-            <SheetHeader className="border-b pb-4">
-              <div className="flex items-center gap-3">
-                <StockAvatar symbol={f.symbol} size={44} />
-                <div>
-                  <SheetTitle className="text-lg">{f.side === "buy" ? "Desk sold" : "Desk bought"} m{f.symbol}</SheetTitle>
-                  <SheetDescription>{NAMES[f.symbol]}, {localDateTime(f.at ?? f.consensusAt ?? "")}</SheetDescription>
-                </div>
-              </div>
+            <SheetHeader className="border-b p-4">
+              <SheetTitle className="text-[15px]">{f.side === "buy" ? "Trader bought" : "Trader sold"} m{f.symbol}</SheetTitle>
+              <SheetDescription className="text-[12px]">{NAMES[f.symbol]}, {localDateTime(f.at ?? f.consensusAt ?? "")}</SheetDescription>
             </SheetHeader>
-            <div className="flex flex-col gap-5 overflow-y-auto p-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-muted p-3"><div className="text-xs font-semibold text-muted-foreground">Trade size</div><div className="text-xl font-extrabold tabular-nums">${f.notionalUsd.toFixed(2)}</div></div>
-                <div className="rounded-2xl border border-up/25 bg-up/10 p-3"><div className="text-xs font-semibold text-muted-foreground">Vault earned</div><div className="text-xl font-extrabold text-up tabular-nums">{money(edge, 2)}</div></div>
-              </div>
-              <div>
-                <div className="mb-2 flex justify-between text-xs font-semibold text-muted-foreground"><span>Fair ${f.fairValue.toFixed(2)}</span><span>Filled ${f.price.toFixed(2)}</span></div>
-                <div className="relative h-2 rounded-full bg-muted">
-                  <motion.span className="absolute inset-y-0 rounded-full bg-primary" initial={{ width: 0 }} animate={{ width: `${Math.min(100, (Math.abs(f.price - f.fairValue) / f.fairValue) * 100 * 25)}%` }} transition={SPRING.soft} />
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">{((Math.abs(f.price - f.fairValue) / f.fairValue) * 100).toFixed(2)}% from fair value, kept by the vault.</p>
-              </div>
-              <dl className="flex flex-col divide-y rounded-2xl border text-sm">
-                {[
-                  ["Tokens", `${f.tokens.toFixed(8)} m${f.symbol}`],
-                  ["Counterparty", <ExtLink key="c" href={`https://hashscan.io/${network}/account/${f.taker}`}>{f.taker}</ExtLink>],
-                  ["Transaction", <span key="t" className="flex items-center gap-2"><code className="truncate text-xs">{f.txId}</code><CopyButton text={f.txId} /></span>],
-                ].map(([k, v]) => (
-                  <div key={String(k)} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 text-right font-semibold tabular-nums">{v}</dd></div>
-                ))}
-              </dl>
-              <Button asChild variant="outline" className="rounded-full"><a href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer">Open on HashScan <ExternalLink /></a></Button>
+            <div className="flex flex-col p-4">
+              <Row k="Tokens">{f.tokens.toFixed(8)}</Row>
+              <Row k="Price">${f.price.toFixed(4)}</Row>
+              <Row k="Fair value then">${f.fairValue.toFixed(4)}</Row>
+              <Row k="Distance from fair">{((Math.abs(f.price - f.fairValue) / f.fairValue) * 100).toFixed(2)}%</Row>
+              <Row k="Size">${f.notionalUsd.toFixed(2)}</Row>
+              <Row k="Vault kept"><span className="text-up">{money(fillEdge(f), 3)}</span></Row>
+              <Row k="Counterparty"><ExtLink href={`https://hashscan.io/${network}/account/${f.taker}`}>{f.taker}</ExtLink></Row>
+              <Row k="Transaction"><span className="flex items-center justify-end gap-2"><span className="truncate">{f.txId}</span><CopyButton text={f.txId} /></span></Row>
+              <a className="mt-4 inline-flex h-8 items-center justify-center rounded-[4px] border text-[12px] font-medium hover:bg-accent" href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer">Open on HashScan</a>
             </div>
           </>
         )}
@@ -80,33 +58,30 @@ function FillSheet({ fill, network, onClose }: { fill: Fill | null; network: str
   );
 }
 
-function Ticker({ reports, symbol, onPick }: { reports: SessionReport[]; symbol: string; onPick: (s: string) => void }) {
+/** All eight stocks in one strip: last price, change, the desk's current spread. */
+function MarketStrip({ reports, dealer, symbol, onPick }: { reports: SessionReport[]; dealer: DealerStatus | null; symbol: string; onPick: (s: string) => void }) {
   return (
-    <nav className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 [mask-image:linear-gradient(to_right,transparent,black_16px,black_calc(100%-32px),transparent)] sm:-mx-6 sm:px-6" aria-label="Stock tokens">
-      {reports.map((r, i) => {
-        const prev = r.reference.previousClose;
-        const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
-        const on = symbol === r.symbol;
-        return (
-          <motion.button
-            key={r.symbol}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...SPRING.soft, delay: i * 0.03 }}
-            aria-pressed={on}
-            onClick={() => onPick(r.symbol)}
-            className={cn("relative flex shrink-0 items-center gap-2.5 rounded-2xl border bg-card px-3 py-2 text-left transition-colors hover:border-[var(--line-strong)]", on && "border-primary/50")}
-          >
-            {on && <motion.span layoutId="ticker-on" className="absolute inset-0 rounded-2xl bg-primary/8 ring-1 ring-primary/40" transition={SPRING.snappy} />}
-            <StockAvatar symbol={r.symbol} size={28} />
-            <span className="relative flex flex-col">
-              <span className="text-xs font-bold">m{r.symbol}</span>
-              <span className="text-sm font-extrabold tabular-nums">${r.reference.price.toFixed(2)}</span>
-            </span>
-            <Delta value={ch} className="relative" />
-          </motion.button>
-        );
-      })}
+    <nav className="no-scrollbar overflow-x-auto border-b" aria-label="Stock tokens">
+      <div className="grid min-w-[880px] grid-cols-8 gap-px bg-border">
+        {reports.map((r) => {
+          const prev = r.reference.previousClose;
+          const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
+          const row = dealer?.symbols.find((s) => s.symbol === r.symbol);
+          const on = symbol === r.symbol;
+          return (
+            <button key={r.symbol} aria-pressed={on} onClick={() => onPick(r.symbol)} className={cn("flex flex-col gap-0.5 bg-background px-3 py-2 text-left transition-colors hover:bg-card", on && "bg-card shadow-[inset_0_2px_0_var(--primary)]")}>
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="font-semibold">m{r.symbol}</span>
+                <Chg value={ch} className="text-[11px]" />
+              </span>
+              <span className="flex items-baseline justify-between gap-2">
+                <Tick value={r.reference.price} className="text-[13px] font-medium">${r.reference.price.toFixed(2)}</Tick>
+                <span className="text-[11px] text-muted-foreground tabular-nums">{row?.halfSpreadBps != null ? `±${(row.halfSpreadBps / 100).toFixed(2)}%` : ""}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }
@@ -121,7 +96,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
     if (routeSymbol) { setLastSymbol(routeSymbol); localStorage.setItem("cb-symbol", routeSymbol); }
   }, [routeSymbol]);
   useEffect(() => {
-    document.title = page === "trade" ? `m${symbol} after hours | ClosedBell` : `${TITLES[page]} | ClosedBell`;
+    document.title = page === "trade" ? `m${symbol} | ClosedBell` : `${TITLES[page]} | ClosedBell`;
   }, [page, symbol]);
   const setSymbol = (s: string) => navigate(pathFor("trade", s), { replace: page === "trade" });
   const [openFill, setOpenFill] = useState<Fill | null>(null);
@@ -153,105 +128,84 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={150}>
         <div className="flex min-h-screen flex-col">
-          <header className="sticky top-0 z-30 border-b bg-background/75 backdrop-blur-xl">
-            <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-3 px-4 sm:px-6">
-              <a className="brand mr-2" {...linkProps("/")}><Logo /><span className="hidden sm:inline">ClosedBell</span></a>
-              <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
+          <header className="sticky top-0 z-30 border-b bg-background">
+            <div className="flex h-11 items-center gap-5 px-3">
+              <a className="brand" {...linkProps("/")}><Logo /><span>ClosedBell</span></a>
+              <nav className="hidden h-full items-stretch md:flex" aria-label="Main">
                 {PAGES.map((pg) => {
                   const on = page === pg.id;
                   return (
-                    <a key={pg.id} aria-current={on ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("relative flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-bold no-underline transition-colors", on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
-                      {on && <motion.span layoutId="nav-on" className="absolute inset-0 rounded-full bg-secondary ring-1 ring-border" transition={SPRING.snappy} />}
-                      <pg.icon className={cn("relative size-4", on && "text-primary")} />
-                      <span className="relative">{pg.label}</span>
+                    <a key={pg.id} aria-current={on ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("flex items-center px-3 text-[13px] no-underline transition-colors", on ? "text-foreground shadow-[inset_0_-2px_0_var(--primary)]" : "text-muted-foreground hover:text-foreground")}>
+                      {pg.label}
                     </a>
                   );
                 })}
               </nav>
-              <div className="ml-auto flex items-center gap-2">
-                <span className={cn("hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold sm:flex", anyOpen ? "border-up/30 bg-up/10 text-up" : "border-moon/30 bg-moon/10 text-moon")}>
-                  {anyOpen ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-                  {anyOpen
-                    ? nextChange ? `Market open, closes in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "Market open"
-                    : nextChange ? `After hours, opens in ${duration(Date.parse(nextChange.at) - now.getTime())}` : "After hours"}
+              <div className="ml-auto flex items-center gap-3">
+                <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:flex">
+                  <span className={cn("size-1.5 rounded-full", anyOpen ? "bg-up" : "bg-primary")} />
+                  <span className="tabular-nums">{anyOpen ? "Market open" : "After hours"}{nextChange ? `, ${anyOpen ? "closes" : "opens"} in ${duration(Date.parse(nextChange.at) - now.getTime())}` : ""}</span>
                 </span>
-                <Button variant="ghost" size="icon" className="rounded-full" onClick={toggle} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span key={theme} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={SPRING.snappy}>
-                      {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-                    </motion.span>
-                  </AnimatePresence>
-                </Button>
+                <button className="grid size-7 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground" onClick={toggle} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
+                  {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+                </button>
                 <WalletButton wallet={wallet} network={network} />
               </div>
             </div>
+            {(page === "trade" || page === "books") && reports.length > 0 && <MarketStrip reports={reports} dealer={dealer.data} symbol={page === "trade" ? symbol : ""} onPick={(s) => go("trade", s)} />}
           </header>
 
           {[market, dealer, net].some((x) => x.error && !x.data) && (
-            <div className="border-b border-warn/30 bg-warn/10 px-4 py-2 text-center text-sm font-semibold text-warn" role="status">
-              <WifiOff className="mr-2 inline size-4" />The desk isn't answering right now. This page retries on its own.
-            </div>
+            <div className="border-b border-warn/40 bg-warn/10 px-3 py-1.5 text-[12px] text-warn" role="status">The desk isn't answering. This page retries on its own.</div>
           )}
 
-          <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 pt-6 pb-28 sm:px-6 md:pb-12">
-            {page === "trade" && <Ticker reports={reports} symbol={symbol} onPick={setSymbol} />}
-            <AnimatePresence mode="wait">
-              <motion.div key={page} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}>
-                {page === "trade" && (
-                  <Trade symbol={symbol} onSymbol={setSymbol} reports={reports} dealer={dealer.data} fills={pnl.data?.fills ?? []} network={network} wallet={wallet} onFilled={refreshAll} onOpenFill={setOpenFill} />
-                )}
-                {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}
-                {page === "activity" && <Activity pnl={pnl.data} net={net.data} network={network} onOpenFill={setOpenFill} />}
-                {page === "books" && <Books pnl={pnl.data} dealer={dealer.data} dealerError={dealer.error} net={net.data} network={network} onTrade={(s) => go("trade", s)} />}
-                {page === "pools" && (
-                  <section>
-                    <PageHeader title="Mainnet pools" icon={SunMoon} sub="SaucerSwap V2 liquidity on Hedera mainnet, read for price checks." />
-                    {pools.data && pools.data.length > 0 ? (
-                      <div className="rounded-2xl border bg-card">
-                        <Table>
-                          <TableHeader><TableRow><TableHead>Pool</TableHead><TableHead>Fee</TableHead><TableHead className="text-right">Price</TableHead><TableHead className="text-right">TVL</TableHead></TableRow></TableHeader>
-                          <TableBody>
-                            {pools.data.filter((pl) => BENCHMARK.has(pl.token0.symbol) && BENCHMARK.has(pl.token1.symbol)).slice(0, 12).map((pl) => (
-                              <TableRow key={String(pl.id)}>
-                                <TableCell className="font-bold">{pl.token0.symbol} / {pl.token1.symbol}</TableCell>
-                                <TableCell className="text-muted-foreground tabular-nums">{(pl.fee / 10_000).toFixed(2)}%</TableCell>
-                                <TableCell className="text-right tabular-nums">{price(pl.price)} <span className="text-xs text-muted-foreground">{pl.token1.symbol}</span></TableCell>
-                                <TableCell className="text-right tabular-nums">{compactUsd(pl.tvlUsd)}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    ) : <RowsSkeleton rows={6} />}
-                  </section>
-                )}
-              </motion.div>
-            </AnimatePresence>
+          <main className="w-full flex-1 p-3 pb-20 md:pb-3">
+            {page === "trade" && <Trade symbol={symbol} onSymbol={setSymbol} reports={reports} dealer={dealer.data} fills={pnl.data?.fills ?? []} network={network} wallet={wallet} onFilled={refreshAll} onOpenFill={setOpenFill} />}
+            {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}
+            {page === "activity" && <Activity pnl={pnl.data} net={net.data} network={network} onOpenFill={setOpenFill} />}
+            {page === "books" && <Books pnl={pnl.data} dealer={dealer.data} dealerError={dealer.error} net={net.data} network={network} onTrade={(s) => go("trade", s)} />}
+            {page === "pools" && (
+              <Grid>
+                <Panel title="SaucerSwap V2 pools on Hedera mainnet" right="read for price checks" flush>
+                  {pools.data && pools.data.length > 0 ? (
+                    <table className="w-full">
+                      <thead className="border-b"><tr><th className={th}>Pool</th><th className={th}>Fee</th><th className={cn(th, "text-right")}>Price</th><th className={cn(th, "text-right")}>TVL</th></tr></thead>
+                      <tbody className="divide-y">
+                        {pools.data.filter((pl) => BENCHMARK.has(pl.token0.symbol) && BENCHMARK.has(pl.token1.symbol)).slice(0, 12).map((pl) => (
+                          <tr key={String(pl.id)} className="hover:bg-accent/50">
+                            <td className={cn(td, "font-medium")}>{pl.token0.symbol} / {pl.token1.symbol}</td>
+                            <td className={cn(td, "text-muted-foreground")}>{(pl.fee / 10_000).toFixed(2)}%</td>
+                            <td className={cn(td, "text-right")}>{price(pl.price)} <span className="text-muted-foreground">{pl.token1.symbol}</span></td>
+                            <td className={cn(td, "text-right")}>{compactUsd(pl.tvlUsd)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : <div className="p-3"><RowsSkeleton rows={6} /></div>}
+                </Panel>
+              </Grid>
+            )}
           </main>
 
-          <nav className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-4 rounded-2xl border bg-popover/90 p-1 shadow-2xl backdrop-blur-xl md:hidden" aria-label="Main">
+          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-background md:hidden" aria-label="Main">
             {PAGES.map((pg) => {
               const on = page === pg.id;
               return (
-                <a key={pg.id} aria-current={on ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("relative flex flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-bold no-underline", on ? "text-foreground" : "text-muted-foreground")}>
-                  {on && <motion.span layoutId="mnav-on" className="absolute inset-0 rounded-xl bg-secondary" transition={SPRING.snappy} />}
-                  <pg.icon className={cn("relative size-5", on && "text-primary")} />
-                  <span className="relative">{pg.label}</span>
+                <a key={pg.id} aria-current={on ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("py-3 text-center text-[13px] no-underline", on ? "text-foreground shadow-[inset_0_2px_0_var(--primary)]" : "text-muted-foreground")}>
+                  {pg.label}
                 </a>
               );
             })}
           </nav>
 
-          <footer className="border-t">
-            <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-muted-foreground sm:px-6">
-              <span>{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet. Test stock tokens priced from live markets."}</span>
-              <span className="flex flex-wrap gap-4">
-                {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`} className="text-muted-foreground">Vault {net.data.vault}</ExtLink>}
-                {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`} className="text-muted-foreground">Decision log</ExtLink>}
-                <ExtLink href="/llms.txt" className="text-muted-foreground">For agents</ExtLink>
-                <button className="font-semibold hover:text-foreground" onClick={() => go("pools")}>Mainnet pools</button>
-              </span>
-            </div>
+          <footer className="hidden border-t px-3 py-2 text-[11px] text-muted-foreground md:flex md:items-center md:justify-between">
+            <span>{network === "mainnet" ? "Hedera mainnet" : "Hedera testnet, test stock tokens priced from live markets"}</span>
+            <span className="flex gap-4">
+              {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault {net.data.vault}</ExtLink>}
+              {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Decision log</ExtLink>}
+              <ExtLink href="/llms.txt">For agents</ExtLink>
+              <button className="hover:text-foreground" onClick={() => go("pools")}>Mainnet pools</button>
+            </span>
           </footer>
           <FillSheet fill={openFill} network={network} onClose={() => setOpenFill(null)} />
         </div>
