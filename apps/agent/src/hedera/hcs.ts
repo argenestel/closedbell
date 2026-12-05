@@ -32,6 +32,30 @@ export async function publish(kind: string, payload: Record<string, unknown>): P
   return { topicId, sequence: Number(rec.topicSequenceNumber), txId: tx.transactionId.toString(), offline: false };
 }
 
+/** Publishes to a specific topic (the ledger and identity topics); throws when the desk can't sign. */
+export async function publishTo(topicId: string, kind: string, payload: Record<string, unknown>): Promise<Published> {
+  const c = deskClient();
+  if (!c) throw new Error("desk account not configured");
+  const msg = JSON.stringify({ v: 1, kind, ...payload });
+  if (msg.length > MAX) throw new Error(`HCS message too long (${msg.length} bytes)`);
+  const tx = await new TopicMessageSubmitTransaction().setTopicId(topicId).setMessage(msg).execute(c);
+  const rec = await tx.getReceipt(c);
+  return { topicId, sequence: Number(rec.topicSequenceNumber), txId: tx.transactionId.toString(), offline: false };
+}
+
+/** Latest messages on any topic, newest first, parsed as JSON when possible. */
+export async function readTopic(topicId: string, limit = 50): Promise<{ sequence: number; at: string; message: unknown }[]> {
+  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/topics/${topicId}/messages?order=desc&limit=${limit}`, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) return [];
+  const body = (await res.json()) as { messages: { sequence_number: number; consensus_timestamp: string; message: string }[] };
+  return body.messages.map((m) => {
+    const text = Buffer.from(m.message, "base64").toString("utf8");
+    let message: unknown = text;
+    try { message = JSON.parse(text); } catch {}
+    return { sequence: m.sequence_number, at: new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString(), message };
+  });
+}
+
 function pick(p: Record<string, unknown>) {
   const { mandateId, action, fraction, premiumBps, fair } = p as Record<string, unknown>;
   return { mandateId, action, fraction, premiumBps, fair };

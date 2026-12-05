@@ -63,6 +63,10 @@ export interface NetworkConfig {
   issuer: string;
   vault: string;
   hcsTopic?: string;
+  /** Hourly revenue and cost ledger. */
+  ledgerTopic?: string;
+  /** The desk's agent profile (HCS-14 UAID). */
+  identityTopic?: string;
   tokens: {
     usd: { id: string; symbol: string; decimals: number };
     lp: { id: string; symbol: string; decimals: number };

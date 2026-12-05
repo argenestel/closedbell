@@ -81,6 +81,7 @@ export interface PnlSummary {
   dailyPnlUsd: number;
   flowsUsd: number;
   serviceRevenueUsd: number;
+  serviceSales: number;
   costsByKind: Record<CostKind, number>;
   revenue: RevenueRecord[];
   costs: CostRecord[];
@@ -329,6 +330,7 @@ export class PnlLedger {
       dailyPnlUsd: r6(daily),
       flowsUsd: r6(s.totals.flowsUsd),
       serviceRevenueUsd: r6(s.totals.serviceUsd ?? 0),
+      serviceSales: (s.revenue ?? []).length,
       costsByKind: s.costs.reduce((m, c) => ({ ...m, [c.kind]: r6(m[c.kind] + c.usd) }), { hedera: 0, "issuer-fee": 0, data: 0, inference: 0 } as Record<CostKind, number>),
       revenue: (s.revenue ?? []).slice(-50).reverse(),
       costs: s.costs.filter(c => c.kind !== "hedera").slice(-50).reverse(),

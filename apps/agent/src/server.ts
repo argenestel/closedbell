@@ -35,6 +35,9 @@ import { signalPaywall, recentSales } from "./x402/sell.js";
 import { recentSpends, spentToday } from "./x402/spend.js";
 import { hbarUsd, lastHbarPrice } from "./x402/hbar.js";
 import { x402Settings, X402_NETWORK } from "./x402/config.js";
+import { deskProfile } from "./identity.js";
+import { lastLedgerEntry, startLedgerLoop } from "./dealer/ledger-hcs.js";
+import { readTopic } from "./hedera/hcs.js";
 
 const app = new Hono();
 app.use("/api/*", cors());
@@ -295,6 +298,37 @@ app.get("/api/x402", async (c) => {
   });
 });
 
+// ---- identity (HCS-14 UAID) and the HCS revenue/cost ledger ----
+const origin = (url: string) => new URL(url).origin;
+
+app.get("/api/identity", (c) => {
+  const p = deskProfile(process.env.PUBLIC_URL ?? origin(c.req.url));
+  return p ? c.json(p) : c.json({ error: "desk account not configured" }, 503);
+});
+
+/** Agent card for A2A-style discovery; `did` carries the HCS-14 UAID. */
+app.get("/.well-known/agent.json", (c) => {
+  const base = process.env.PUBLIC_URL ?? origin(c.req.url);
+  const p = deskProfile(base);
+  if (!p) return c.json({ error: "desk account not configured" }, 503);
+  return c.json({
+    name: p.display_name,
+    description: p.bio,
+    did: p.uaid,
+    url: base,
+    version: "1.0.0",
+    provider: { organization: "ClosedBell" },
+    capabilities: { streaming: false },
+    skills: p.services.map((s) => ({ id: s.name, name: s.name, description: `${s.description} (${s.payment})` })),
+    hedera: { account: p.account, nativeId: p.nativeId, topics: p.topics },
+  });
+});
+
+app.get("/api/ledger", async (c) => {
+  const topic = networkConfig()?.ledgerTopic;
+  return c.json({ topic: topic ?? null, last: lastLedgerEntry(), entries: topic ? await readTopic(topic, 48) : [] });
+});
+
 /** Agent discovery: a plain-text description of the desk for LLM agents. */
 app.get("/llms.txt", (c) => c.text(LLMS_TXT));
 
@@ -315,6 +349,8 @@ serve({ fetch: app.fetch, port: env.PORT }, (info) => {
     const refresh = () => void hbarUsd().then((p) => p && console.log(`HBAR-USD ${p.usd} (${p.source})`)).catch(() => {});
     refresh();
     setInterval(refresh, x402Settings().oracleRefreshMin * 60_000).unref();
+    const account = deskAccountId();
+    if (account && networkConfig()?.ledgerTopic) startLedgerLoop(account);
   }
   if (env.LLM_API_KEY && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();
