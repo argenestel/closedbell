@@ -7,6 +7,7 @@ import { publish } from "../hedera/hcs.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { markedBook, symbolRiskState, type MarkedBook, type SymbolRiskState } from "./desk.js";
 import { issuerSwap, ISSUER_FEE_BPS } from "./issuer.js";
+import { clearOrder, recordExecution, targetMultiplier } from "./position-agent.js";
 import {
   dailyRiskLimits, pnlSummary, recordPnlCost, refreshPnlCosts, releaseRiskTick,
   riskCheckpoint, snapshotPnl, subscribePnl, tryAcquireRiskTick, updateRiskCheckpoint,
@@ -65,11 +66,13 @@ async function announce(event: StateChange | Rebalance) {
 export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd) {
   const m = ctx.markets[symbol];
   if (ctx.book.source !== "onchain" || !m.cashOpen || m.unitAnomaly) return null;
-  const targetUsd = ctx.bookValueUsd / (2 * SYMBOLS.length);
+  // The position agent scales the usual target: flat 0, light 0.5, normal 1, heavy 1.5.
+  const base = ctx.bookValueUsd / (2 * SYMBOLS.length);
+  const targetUsd = base * targetMultiplier(symbol);
   const fair = ctx.prices[symbol];
   const expectedTokens = ctx.book.tokens[symbol] ?? 0;
   const differenceUsd = targetUsd - expectedTokens * fair;
-  if (!(targetUsd > 0 && fair > 0) || Math.abs(differenceUsd) <= targetUsd * 0.35) return null;
+  if (!(base > 0 && fair > 0) || Math.abs(differenceUsd) <= base * 0.35) return null;
   const side = differenceUsd > 0 ? "mint" as const : "redeem" as const;
   const notional = side === "mint"
     ? Math.min(differenceUsd, cashUsd / (1 + ISSUER_FEE_BPS / 10_000))
@@ -123,10 +126,14 @@ async function tick({ now }: RiskTickOptions = {}) {
     // Free up cash before sizing purchases. Each atomic swap rechecks the live issuer window.
     for (const side of ["redeem", "mint"] as const) {
       for (const symbol of SYMBOLS) {
-        const order = rebalanceOrder(ctx, symbol, cashUsd);
-        if (!order || order.side !== side) continue;
+        const wanted = rebalanceOrder(ctx, symbol, cashUsd);
+        if (!wanted || wanted.side !== side) continue;
+        const cleared = clearOrder(wanted, ctx.prices[symbol]!);
+        if (!cleared.ok) continue;
+        const order = { ...wanted, tokens: cleared.tokens };
         try {
           const result = await issuerSwap(order);
+          if (targetMultiplier(symbol) !== 1) recordExecution({ at: new Date().toISOString(), symbol, side, tokens: result.tokens, usd: result.cashUsd, txId: result.txId, hashscan: result.hashscan, approvalId: cleared.approvalId });
           if (result.feeUsd > 0) recordPnlCost(result.txId, "issuer-fee", result.feeUsd);
           cashUsd += side === "mint" ? -result.cashUsd : result.cashUsd;
           const event: Rebalance = { kind: "rebalance", at: new Date().toISOString(), symbol, side, ...result };

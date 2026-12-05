@@ -188,7 +188,7 @@ type Usage = { prompt_tokens?: number; completion_tokens?: number };
 type Provider = { baseUrl: string; apiKey: string; model: string; inPerM: number; outPerM: number };
 
 /** Primary provider first, then the fallback if one is configured. */
-function providers(): Provider[] {
+export function providers(): Provider[] {
   const list: Provider[] = [];
   if (env.LLM_API_KEY) list.push({ baseUrl: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, model: env.LLM_MODEL, inPerM: env.LLM_USD_PER_MTOK_IN, outPerM: env.LLM_USD_PER_MTOK_OUT });
   if (env.LLM_FALLBACK_API_KEY && env.LLM_FALLBACK_BASE_URL && env.LLM_FALLBACK_MODEL) {
@@ -200,7 +200,7 @@ function providers(): Provider[] {
 export const llmCostUsd = (usage: Usage | undefined, p: Pick<Provider, "inPerM" | "outPerM">) =>
   ((usage?.prompt_tokens ?? 0) * p.inPerM + (usage?.completion_tokens ?? 0) * p.outPerM) / 1e6;
 
-async function callProvider(p: Provider, user: string): Promise<{ json: unknown; usage?: Usage }> {
+async function callProvider(p: Provider, user: string, system: string): Promise<{ json: unknown; usage?: Usage }> {
   const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` };
   if (p.baseUrl.includes("opencode.ai")) headers["x-opencode-session"] = `closedbell-analyst-${randomUUID()}`;
   if (p.baseUrl.includes("openrouter.ai")) headers["x-title"] = "ClosedBell";
@@ -214,7 +214,7 @@ async function callProvider(p: Provider, user: string): Promise<{ json: unknown;
       // Reasoning models spend part of this on hidden thinking; eight stocks' views need the rest.
       max_tokens: 8000,
       response_format: { type: "json_object" },
-      messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }],
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
     }),
   });
   const body = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: Usage; error?: { message?: string } };
@@ -228,13 +228,13 @@ async function callProvider(p: Provider, user: string): Promise<{ json: unknown;
 }
 
 /** Calls the primary provider, falling back to the second; books the call's token cost as inference. */
-async function callModel(user: string): Promise<{ json: unknown; model: string }> {
+export async function callModel(user: string, system = SYSTEM): Promise<{ json: unknown; model: string }> {
   const list = providers();
   if (!list.length) throw new Error("LLM_API_KEY is not set");
   let lastErr: unknown;
   for (const p of list) {
     try {
-      const { json, usage } = await callProvider(p, user);
+      const { json, usage } = await callProvider(p, user, system);
       const usd = llmCostUsd(usage, p);
       if (usd > 0) recordPnlCost(`llm:${randomUUID()}`, "inference", usd);
       return { json, model: p.model };

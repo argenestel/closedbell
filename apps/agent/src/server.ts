@@ -21,7 +21,7 @@ import { sessionReport } from "./market/clocks.js";
 import { hederaStocks } from "./market/hedera-stocks.js";
 import { priceHistory, referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
 import { listPools } from "./saucerswap/index.js";
-import { deskStatus, liveQuote } from "./dealer/desk.js";
+import { deskStatus, liveQuote, markedBook } from "./dealer/desk.js";
 import { pnlSummary } from "./dealer/pnl.js";
 import { confirmFill, prepareFill, submitFill } from "./dealer/fill.js";
 import { walletRoutes } from "./wallet/routes.js";
@@ -29,6 +29,7 @@ import { startNavHistory, vaultEarnings } from "./vault/earnings.js";
 import { confirmDeposit, confirmWithdraw, depositInstructions, vaultSummary, withdrawInstructions } from "./vault/index.js";
 import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { analystSummary, runAnalyst, startAnalystLoop } from "./dealer/analyst.js";
+import { decideApproval, positionSummary, startPositionAgent } from "./dealer/position-agent.js";
 import { LLMS_TXT } from "./llms.js";
 import { balancesOf } from "./chain/balances.js";
 import { drip } from "./faucet.js";
@@ -300,6 +301,18 @@ app.get("/api/pools", async (c) => {
   }
 });
 
+/** The position agent: per-stock stance, approvals waiting for a human, and the trades it made. */
+app.get("/api/agent", (c) => c.json(positionSummary()));
+app.post("/api/agent/approvals/:id", async (c) => {
+  if (!env.ADMIN_TOKEN || c.req.header("x-admin-token") !== env.ADMIN_TOKEN) return c.json({ error: "operator token required" }, 401);
+  const body = (await c.req.json().catch(() => ({}))) as { approve?: boolean };
+  try {
+    return c.json(await decideApproval(c.req.param("id"), body.approve === true));
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+  }
+});
+
 /** The AI event-risk analyst: per-symbol view the quote engine applies, and recent runs. */
 app.get("/api/analyst", (c) => c.json(analystSummary()));
 
@@ -414,6 +427,7 @@ serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefine
   }
   if ((env.LLM_API_KEY || env.LLM_FALLBACK_API_KEY) && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();
+    startPositionAgent(() => markedBook({ fresh: true }));
     console.log(`AI analyst started (${env.LLM_MODEL}, every ${env.ANALYST_INTERVAL_MIN} min)`);
   }
 });
