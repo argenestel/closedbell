@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type SessionReport } from "./api";
-import { Logo, ThemeToggle } from "./brand";
+import { Logo, PalettePicker, ThemeToggle } from "./brand";
 import { Chg, CopyButton, ExtLink, money, Stat, Tick } from "./kit";
 import { NAMES } from "./names";
 import { linkProps, navigate } from "./route";
@@ -126,6 +126,7 @@ export function Landing() {
               <span className={`size-1.5 rounded-full ${open ? "bg-up" : "bg-primary"}`} />
               {deskDown ? "Desk reconnecting" : `${open ? "Market open, closes in" : "After hours, opens in"} ${clock ?? "—"}`}
             </span>
+            <PalettePicker />
             <ThemeToggle />
             <a className="inline-flex h-7 items-center rounded-[4px] bg-primary px-3 text-[12px] font-semibold text-primary-foreground no-underline hover:bg-primary/90" {...linkProps("/trade")}>Open the desk</a>
           </div>

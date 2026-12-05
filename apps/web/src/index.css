@@ -229,3 +229,45 @@
 }
 [data-slot="tooltip-content"] { background: var(--popover) !important; color: var(--popover-foreground) !important; font-size: 12px; }
 [data-slot="dialog-overlay"], [data-slot="sheet-overlay"] { background: rgb(0 0 0 / 0.55) !important; backdrop-filter: none !important; }
+
+/* ---------- Palettes. Each sets every colour for dark and light; data-palette on <html> picks one. ---------- */
+
+/* Blue: navy desk, the dealer's quote in signal blue. */
+[data-palette="blue"][data-theme="dark"] {
+  --background: #0a1220; --foreground: #dfe7f3; --card: #0e192a; --card-foreground: #dfe7f3;
+  --popover: #122036; --popover-foreground: #dfe7f3; --secondary: #15223a; --secondary-foreground: #dfe7f3;
+  --muted: #13203a; --muted-foreground: #8b9bb4; --accent: #18284a; --accent-foreground: #dfe7f3;
+  --border: #1d2b44; --input: #283a5a; --ring: #3d9df5; --line-strong: #2c3d5c; --surface-3: #1d2c48; --text-3: #71819b;
+  --primary: #3d9df5; --primary-foreground: #04101f; --accent-hover: #62b1f8; --brass-text: #6db7f8; --desk-soft: rgb(61 157 245 / 0.14);
+  --up: #2fbf8f; --down: #f05468; --destructive: #f05468; --moon: #a3aefc; --warn: #e2b04b;
+  --chart-1: #3d9df5; --chart-2: #a3aefc; --chart-3: #2fbf8f; --chart-4: #f05468; --chart-5: #5ec8d8;
+}
+[data-palette="blue"][data-theme="light"] {
+  --background: #f2f5f9; --foreground: #0e1a2b; --card: #ffffff; --card-foreground: #0e1a2b;
+  --popover: #ffffff; --popover-foreground: #0e1a2b; --secondary: #e8edf4; --secondary-foreground: #0e1a2b;
+  --muted: #edf1f6; --muted-foreground: #4f5d75; --accent: #e3e9f2; --accent-foreground: #0e1a2b;
+  --border: #d6deea; --input: #c3cddc; --ring: #1c6bd0; --line-strong: #bfc9d8; --surface-3: #dbe3ee; --text-3: #5f6d85;
+  --primary: #1c6bd0; --primary-foreground: #ffffff; --accent-hover: #175cb4; --brass-text: #1a5fb6; --desk-soft: rgb(28 107 208 / 0.12);
+  --up: #0b7a52; --down: #c42b3f; --destructive: #c42b3f; --moon: #4a55c8; --warn: #96660b;
+  --chart-1: #1c6bd0; --chart-2: #4a55c8; --chart-3: #0b7a52; --chart-4: #c42b3f; --chart-5: #1a8aa0;
+}
+
+/* Mono: black and white; colour only for gains and losses. */
+[data-palette="mono"][data-theme="dark"] {
+  --background: #000000; --foreground: #f0f0f0; --card: #050505; --card-foreground: #f0f0f0;
+  --popover: #121212; --popover-foreground: #f0f0f0; --secondary: #161616; --secondary-foreground: #f0f0f0;
+  --muted: #141414; --muted-foreground: #9b9b9b; --accent: #1c1c1c; --accent-foreground: #f0f0f0;
+  --border: #242424; --input: #333333; --ring: #f0f0f0; --line-strong: #3a3a3a; --surface-3: #262626; --text-3: #7d7d7d;
+  --primary: #f0f0f0; --primary-foreground: #000000; --accent-hover: #ffffff; --brass-text: #ffffff; --desk-soft: rgb(240 240 240 / 0.10);
+  --up: #34c77b; --down: #f2545b; --destructive: #f2545b; --moon: #a8a8a8; --warn: #d6b04c;
+  --chart-1: #e8e8e8; --chart-2: #8f8f8f; --chart-3: #34c77b; --chart-4: #f2545b; --chart-5: #bdbdbd;
+}
+[data-palette="mono"][data-theme="light"] {
+  --background: #ffffff; --foreground: #0a0a0a; --card: #ffffff; --card-foreground: #0a0a0a;
+  --popover: #ffffff; --popover-foreground: #0a0a0a; --secondary: #f1f1f1; --secondary-foreground: #0a0a0a;
+  --muted: #f3f3f3; --muted-foreground: #5c5c5c; --accent: #ececec; --accent-foreground: #0a0a0a;
+  --border: #e2e2e2; --input: #cfcfcf; --ring: #0a0a0a; --line-strong: #c9c9c9; --surface-3: #e6e6e6; --text-3: #6a6a6a;
+  --primary: #0a0a0a; --primary-foreground: #ffffff; --accent-hover: #262626; --brass-text: #0a0a0a; --desk-soft: rgb(10 10 10 / 0.07);
+  --up: #13803f; --down: #d0262d; --destructive: #d0262d; --moon: #555555; --warn: #8a6100;
+  --chart-1: #1a1a1a; --chart-2: #7a7a7a; --chart-3: #13803f; --chart-4: #d0262d; --chart-5: #4d4d4d;
+}

@@ -13,12 +13,46 @@ export function Logo() {
 type Theme = "dark" | "light";
 const listeners = new Set<(t: Theme) => void>();
 const current = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
-const META = { dark: "#0d1013", light: "#f2f3f1" } as const;
+const syncMeta = () => document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--background").trim());
 
 function apply(t: Theme) {
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", META[t]);
+  syncMeta();
   listeners.forEach((l) => l(t));
+}
+
+export const PALETTES = [
+  { id: "blue", label: "Blue" },
+  { id: "amber", label: "Amber" },
+  { id: "mono", label: "Mono" },
+] as const;
+type Palette = (typeof PALETTES)[number]["id"];
+const paletteListeners = new Set<(p: Palette) => void>();
+const currentPalette = (): Palette => (document.documentElement.dataset.palette as Palette) ?? "blue";
+
+/** Colour theme picker, beside the light/dark switch. */
+export function PalettePicker() {
+  const [p, setP] = useState<Palette>(currentPalette);
+  useEffect(() => {
+    paletteListeners.add(setP);
+    return () => void paletteListeners.delete(setP);
+  }, []);
+  return (
+    <select
+      value={p}
+      aria-label="Colour theme"
+      onChange={(e) => {
+        const next = e.target.value as Palette;
+        document.documentElement.dataset.palette = next;
+        localStorage.setItem("cb-palette", next);
+        syncMeta();
+        paletteListeners.forEach((l) => l(next));
+      }}
+      className="h-7 rounded-[4px] border bg-background px-1.5 text-[12px] text-muted-foreground hover:text-foreground"
+    >
+      {PALETTES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+    </select>
+  );
 }
 
 // Until someone picks a theme, follow the system setting, including when it changes.

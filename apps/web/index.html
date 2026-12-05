@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-palette="blue">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ClosedBell</title>
     <meta name="description" content="ClosedBell quotes a firm bid and ask on tokenized US stocks around the clock, widens honestly when the exchange is closed, and settles every trade in one Hedera transaction." />
-    <meta name="theme-color" content="#0d1013" />
+    <meta name="theme-color" content="#0a1220" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ClosedBell" />
     <meta property="og:title" content="ClosedBell: a dealer for tokenized stocks when the exchange is closed" />
@@ -26,7 +26,8 @@
         var saved = localStorage.getItem("cb-theme");
         var t = saved === "light" || saved === "dark" ? saved : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         d.dataset.theme = t;
-        document.querySelector('meta[name="theme-color"]').setAttribute("content", t === "light" ? "#f2f3f1" : "#0d1013");
+        var pal = new URLSearchParams(location.search).get("palette") || localStorage.getItem("cb-palette");
+        d.dataset.palette = pal === "amber" || pal === "mono" || pal === "blue" ? pal : "blue";
       })();
     </script>
   </head>

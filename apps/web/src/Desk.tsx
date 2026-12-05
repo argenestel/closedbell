@@ -10,7 +10,7 @@ import { Earn } from "./Earn";
 import { NAMES, Trade } from "./Trade";
 import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
-import { Logo, ThemeToggle } from "./brand";
+import { Logo, PalettePicker, ThemeToggle } from "./brand";
 import { compactUsd, duration, localDateTime, price } from "./format";
 import { Chg, CopyButton, ExtLink, Grid, money, Panel, Row, RowsSkeleton, td, th, Tick } from "./kit";
 import { useLive, useNow } from "./useLive";
@@ -144,6 +144,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
                   <span className={cn("size-1.5 rounded-full", anyOpen ? "bg-up" : "bg-primary")} />
                   <span className="tabular-nums">{anyOpen ? "Market open" : "After hours"}{nextChange ? `, ${anyOpen ? "closes" : "opens"} in ${duration(Date.parse(nextChange.at) - now.getTime())}` : ""}</span>
                 </span>
+                <PalettePicker />
                 <ThemeToggle />
                 <WalletButton wallet={wallet} network={network} />
               </div>
