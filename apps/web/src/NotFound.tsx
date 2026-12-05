@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Logo } from "./ui";
+import { Logo } from "./brand";
 import { linkProps } from "./route";
 
 export function NotFound() {

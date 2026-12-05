@@ -517,3 +517,4 @@ button.token-chip:hover { border-color: var(--line-strong); }
 .receipt-line b { font-weight: 650; }
 .receipt-sub { margin-top: 4px; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.5; }
 .desk-down { margin: 0; padding: 10px max(24px, calc((100% - 1132px) / 2)); background: color-mix(in srgb, var(--down) 12%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--down) 35%, var(--line)); color: var(--text); font-size: var(--fs-sm); }
+.desk-loading { min-height: 100vh; }

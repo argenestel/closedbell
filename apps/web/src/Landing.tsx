@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api, type DealerStatus, type SessionReport } from "./api";
-import { NAMES } from "./Trade";
-import { Logo } from "./ui";
+import { NAMES } from "./names";
+import { Logo } from "./brand";
 import { useLive, useNow } from "./useLive";
 import { linkProps } from "./route";
 

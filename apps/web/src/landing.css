@@ -120,3 +120,4 @@
 }
 /* The desk's mobile topbar reorders .brand; the landing header keeps logo first. */
 .landing .brand { order: 0; margin-right: 0; }
+.l-top > .l-cta:last-child { margin-left: auto; }

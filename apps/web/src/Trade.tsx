@@ -2,6 +2,7 @@ import { Command } from "cmdk";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { NAMES } from "./names";
 import { api, type AccountView, type DealerQuote, type DealerStatus, type FillResult, type PnlSummary, type PricePoint, type SessionReport } from "./api";
 import { TimeChart } from "./charts";
 import { age, etTime, localDateTime } from "./format";
@@ -10,9 +11,7 @@ import { signPrepared, WC_PROJECT_ID } from "./wallet";
 
 export type Fill = PnlSummary["fills"][number];
 
-export const NAMES: Record<string, string> = {
-  AAPL: "Apple", NVDA: "Nvidia", TSLA: "Tesla", SPY: "S&P 500 ETF", QQQ: "Nasdaq-100 ETF", MSFT: "Microsoft", GOOGL: "Alphabet", AMZN: "Amazon",
-};
+export { NAMES };
 
 function useDebounced<T>(value: T, ms: number) {
   const [v, setV] = useState(value);

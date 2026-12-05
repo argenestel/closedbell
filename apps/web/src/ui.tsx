@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Tone } from "./format";
 import { SPRING } from "./motion";
+export { Logo, useTheme } from "./brand";
 
 export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`pill pill-${tone}`}>{children}</span>;
@@ -44,14 +45,6 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: string; size?: number
   );
 }
 
-export function useTheme() {
-  const [theme, setTheme] = useState<"dark" | "light">(() => (document.documentElement.dataset.theme as "dark" | "light") ?? "dark");
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("cb-theme", theme);
-  }, [theme]);
-  return { theme, toggle: () => setTheme((t) => (t === "dark" ? "light" : "dark")) };
-}
 
 export function ThemeToggle({ theme, onToggle }: { theme: "dark" | "light"; onToggle: () => void }) {
   return (
@@ -82,11 +75,3 @@ export function ThemeToggle({ theme, onToggle }: { theme: "dark" | "light"; onTo
 }
 
 /** Bell in ink; the clapper takes the desk colour. */
-export function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className="logo">
-      <path d="M16 4.5c-4.6 0-7.5 3.6-7.5 8.1v5.3l-2.7 3.6h20.4l-2.7-3.6v-5.3c0-4.5-2.9-8.1-7.5-8.1z" fill="var(--text)" />
-      <circle cx="16" cy="26" r="2.6" fill="var(--desk)" />
-    </svg>
-  );
-}
