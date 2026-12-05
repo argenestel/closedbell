@@ -91,7 +91,7 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
       <div className="vault-grid">
         <div>
           <dl className="summary">
-            <div><dt>Value per share</dt><dd>{nav ? <Num value={nav.navPerShare} format={{ minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "…"}</dd></div>
+            <div><dt>Value per share</dt><dd>{nav ? <Num value={nav.navPerShare} format={{ style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 }} /> : "…"}</dd></div>
             <div><dt>Book value</dt><dd>{nav ? <Num value={nav.bookValueUsd} format={USD} /> : "…"}</dd></div>
             <div><dt>Shares</dt><dd>{nav ? <Num value={nav.sharesOutstanding} format={{ maximumFractionDigits: 0 }} /> : "…"}</dd></div>
           </dl>
@@ -100,7 +100,7 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
           <section className="section">
             <div className="section-head"><h2>Holdings</h2><button className="link" onClick={onBooks}>Book value and P&L</button></div>
             {nav ? (
-              <table className="table">
+              <div className="table-scroll"><table className="table">
                 <thead><tr><th scope="col">Asset</th><th scope="col" className="r">Tokens</th><th scope="col" className="r">Fair value</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th></tr></thead>
                 <tbody>
                   <tr><td><b>cbUSD</b> <span className="muted">cash</span></td><td className="r num">{nav.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="r num">$1.00</td><td className="r num">${nav.cashUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="r num">{((nav.cashUsd / (book || 1)) * 100).toFixed(1)}%</td></tr>
@@ -114,7 +114,7 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             ) : <SkeletonRows rows={5} />}
           </section>
         </div>
@@ -132,8 +132,8 @@ export function Vault({ nav, net, account, onConnect, onChanged, onBooks }: {
             <p className="leg-foot"><span>{mode === "deposit" ? "Minimum 10 cbUSD" : "A 10 bps exit fee stays in the vault"}</span></p>
           </div>
           <dl className="details">
-            <div><dt>You get about</dt><dd className="num">{mode === "deposit" ? (estShares != null ? `${estShares.toFixed(4)} cbLP` : "—") : estUsd != null ? `${estUsd.toFixed(2)} cbUSD` : "—"}</dd></div>
-            <div><dt>Price per share</dt><dd className="num">{nav ? nav.navPerShare.toFixed(4) : "—"}</dd></div>
+            <div><dt>{mode === "deposit" ? "Estimated shares" : "Estimated payout"}</dt><dd className="num">{mode === "deposit" ? (estShares != null ? `${estShares.toFixed(4)} cbLP` : "—") : estUsd != null ? `${estUsd.toFixed(2)} cbUSD` : "—"}</dd></div>
+            <div><dt>Price per share</dt><dd className="num">{nav ? `$${nav.navPerShare.toFixed(4)}` : "—"}</dd></div>
           </dl>
 
           {account ? (

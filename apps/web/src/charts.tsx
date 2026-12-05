@@ -31,6 +31,16 @@ const hoursLabel = (ms: number) => {
 
 type Seg = { kind: "session"; t0: number; t1: number; x0: number; x1: number } | { kind: "gap"; t0: number; t1: number; x0: number; x1: number; stale: boolean };
 
+/** Round tick step: 1, 2, 2.5 or 5 times a power of ten, so the axis reads $345, $350 rather than $345.12. */
+function niceStep(range: number, count: number) {
+  const raw = range / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const f = raw / mag;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+}
+
+type Tag = { y: number; text: string; kind: "last" | "desk"; title: string };
+
 export function TimeChart({
   points,
   height = 220,
@@ -40,9 +50,11 @@ export function TimeChart({
   gapMs,
   now,
   band,
+  reference,
   maxSessions = 3,
   gapLabel = "closed",
   label,
+  onHover,
 }: {
   points: PricePoint[];
   height?: number;
@@ -52,14 +64,17 @@ export function TimeChart({
   gapMs?: number;
   now?: number;
   band?: { lo: number; hi: number };
+  /** A horizontal reference, e.g. the previous close. */
+  reference?: { value: number; label: string };
   maxSessions?: number;
   gapLabel?: string;
   label: string;
+  onHover?: (p: PricePoint | null) => void;
 }) {
   const [wrap, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const hatch = `hatch-${useId().replace(/:/g, "")}`;
-  const PAD = { l: 0, r: 64, t: 22, b: 24 };
+  const PAD = { l: 0, r: 70, t: 22, b: 24 };
 
   const model = useMemo(() => {
     if (points.length < 2 || width < 120) return null;
@@ -110,7 +125,7 @@ export function TimeChart({
       return t < segs[0].t0 ? segs[0].x0 : segs[segs.length - 1].x1;
     };
 
-    const vals = pts.map((p) => p.p).concat(band ? [band.lo, band.hi] : []);
+    const vals = pts.map((p) => p.p).concat(band ? [band.lo, band.hi] : [], reference ? [reference.value] : []);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
     const pad = (hi - lo || hi * 0.01) * 0.12;
@@ -123,9 +138,28 @@ export function TimeChart({
     const ys = pts.map((p) => ty(p.p));
     // One path per session so closures aren't bridged by a fake straight line.
     const paths = sessions.map((s) => s.map((p, i) => `${i ? "L" : "M"}${tx(p.t).toFixed(1)},${ty(p.p).toFixed(1)}`).join(""));
-    const ticks = [0, 1, 2, 3].map((i) => lo + ((hi - lo) * (i + 0.5)) / 4);
-    return { segs, pts, xs, ys, paths, ticks, ty, last, tail, plotRight: x, sessions };
-  }, [points, width, height, gapMs, now, band, maxSessions, gapLabel]);
+    const step = niceStep(hi - lo, 4);
+    const ticks: number[] = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+
+    // Price tags on the axis: ask above, last, bid below. Pushed apart so they never overlap.
+    const tags: Tag[] = [{ y: ty(last.p), text: format(last.p), kind: "last", title: "Last real price" }];
+    if (band) {
+      tags.push({ y: ty(band.hi), text: format(band.hi), kind: "desk", title: "Desk ask, live" });
+      tags.push({ y: ty(band.lo), text: format(band.lo), kind: "desk", title: "Desk bid, live" });
+    }
+    tags.sort((a, b) => a.y - b.y);
+    const H = 20;
+    for (let i = 1; i < tags.length; i++) tags[i].y = Math.max(tags[i].y, tags[i - 1].y + H);
+    const over = tags[tags.length - 1].y + H / 2 - (height - 4);
+    if (over > 0) for (const t of tags) t.y -= over;
+    return { segs, pts, xs, ys, paths, ticks, ty, last, tail, plotRight: x, tags };
+  }, [points, width, height, gapMs, now, band, reference, maxSessions, format]);
+
+  function pick(i: number | null) {
+    setHover(i);
+    onHover?.(i == null || !model ? null : model.pts[i]);
+  }
 
   function onMove(e: React.PointerEvent<SVGSVGElement>) {
     if (!model) return;
@@ -133,77 +167,89 @@ export function TimeChart({
     const px = e.clientX - r.left;
     let best = 0;
     for (let i = 1; i < model.xs.length; i++) if (Math.abs(model.xs[i] - px) < Math.abs(model.xs[best] - px)) best = i;
-    setHover(best);
+    if (best !== hover) pick(best);
   }
 
-  const lastY = model ? model.ys[model.ys.length - 1] : 0;
   const h = hover != null && model ? { x: model.xs[hover], y: model.ys[hover], p: model.pts[hover] } : null;
+  const hasClosed = model?.segs.some((s) => s.kind === "gap" && !s.stale);
 
   return (
-    <div ref={wrap} className="chart" style={{ height }}>
-      {model ? (
-        <>
-          <svg width={width} height={height} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
-            <defs>
-              <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="6" className="chart-hatch" />
-              </pattern>
-            </defs>
-            {model.ticks.map((v) => (
-              <g key={v}>
-                <line x1={0} x2={model.plotRight} y1={model.ty(v)} y2={model.ty(v)} className="chart-grid" />
-                {/* The last-price tag owns the axis where it sits. */}
-                {Math.abs(model.ty(v) - lastY) > 14 && <text x={width - 4} y={model.ty(v) + 4} textAnchor="end" className="chart-axis">{format(v)}</text>}
-              </g>
-            ))}
-            {model.segs.map((s, i) =>
-              s.kind === "gap" ? (
-                <g key={i}>
-                  <rect x={s.x0} y={PAD.t} width={s.x1 - s.x0} height={height - PAD.t - PAD.b} className={s.stale ? "chart-stale" : "chart-closed"} fill={s.stale ? undefined : `url(#${hatch})`} />
-                  <text x={(s.x0 + s.x1) / 2} y={PAD.t - 8} textAnchor="middle" className="chart-axis">{s.stale ? `${hoursLabel(s.t1 - s.t0)} stale` : `${gapLabel} ${hoursLabel(s.t1 - s.t0)}`}</text>
+    <figure className="chart-figure">
+      <div ref={wrap} className="chart" style={{ height }}>
+        {model ? (
+          <>
+            <svg width={width} height={height} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => pick(null)}>
+              <defs>
+                <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="6" className="chart-hatch" />
+                </pattern>
+              </defs>
+              {/* Closures sit under the grid, so price levels read straight across them. */}
+              {model.segs.map((s, i) =>
+                s.kind === "gap" ? (
+                  <g key={i}>
+                    <rect x={s.x0} y={PAD.t} width={s.x1 - s.x0} height={height - PAD.t - PAD.b} className={s.stale ? "chart-stale" : "chart-closed"} fill={s.stale ? undefined : `url(#${hatch})`} />
+                    <text x={(s.x0 + s.x1) / 2} y={PAD.t - 8} textAnchor="middle" className="chart-axis">{s.stale ? `${hoursLabel(s.t1 - s.t0)} stale` : `${gapLabel} ${hoursLabel(s.t1 - s.t0)}`}</text>
+                  </g>
+                ) : (
+                  <text key={i} x={s.x0 + 2} y={height - 8} className="chart-axis">{tickLabel(s.t0)}</text>
+                ),
+              )}
+              {model.ticks.map((v) => (
+                <g key={v}>
+                  <line x1={0} x2={model.plotRight} y1={model.ty(v)} y2={model.ty(v)} className="chart-grid" />
+                  {/* A price tag owns the axis where it sits. */}
+                  {model.tags.every((t) => Math.abs(model.ty(v) - t.y) > 14) && <text x={width - 4} y={model.ty(v) + 4} textAnchor="end" className="chart-axis">{format(v)}</text>}
                 </g>
-              ) : (
-                <text key={i} x={s.x0 + 2} y={height - 8} className="chart-axis">{tickLabel(s.t0)}</text>
-              ),
-            )}
-            {model.tail && (
-              <line x1={model.xs[model.xs.length - 1]} x2={model.plotRight} y1={model.ys[model.ys.length - 1]} y2={model.ys[model.ys.length - 1]} className="chart-stale-line" />
-            )}
-            {band && (() => {
-              const x0 = model.tail ? model.xs[model.xs.length - 1] : Math.max(0, model.plotRight - 28);
-              return (
+              ))}
+              {reference && (
+                <line x1={0} x2={model.plotRight} y1={model.ty(reference.value)} y2={model.ty(reference.value)} className="chart-ref" />
+              )}
+              {model.tail && (
+                <line x1={model.xs[model.xs.length - 1]} x2={model.plotRight} y1={model.ys[model.ys.length - 1]} y2={model.ys[model.ys.length - 1]} className="chart-stale-line" />
+              )}
+              {band && (() => {
+                const x0 = model.tail ? model.xs[model.xs.length - 1] : Math.max(0, model.plotRight - 28);
+                return (
+                  <g>
+                    <rect x={x0} y={model.ty(band.hi)} width={model.plotRight - x0} height={Math.max(2, model.ty(band.lo) - model.ty(band.hi))} className="chart-band" />
+                    <line x1={x0} x2={model.plotRight} y1={model.ty(band.hi)} y2={model.ty(band.hi)} className="chart-band-edge" />
+                    <line x1={x0} x2={model.plotRight} y1={model.ty(band.lo)} y2={model.ty(band.lo)} className="chart-band-edge" />
+                  </g>
+                );
+              })()}
+              {model.paths.map((d, i) => <path key={i} d={d} className="chart-line" />)}
+              <circle cx={model.xs[model.xs.length - 1]} cy={model.ys[model.ys.length - 1]} r={3.5} className="chart-last-dot" />
+              {h && (
                 <g>
-                  <rect x={x0} y={model.ty(band.hi)} width={model.plotRight - x0} height={Math.max(2, model.ty(band.lo) - model.ty(band.hi))} className="chart-band" />
-                  <line x1={x0} x2={model.plotRight} y1={model.ty(band.hi)} y2={model.ty(band.hi)} className="chart-band-edge" />
-                  <line x1={x0} x2={model.plotRight} y1={model.ty(band.lo)} y2={model.ty(band.lo)} className="chart-band-edge" />
+                  <line x1={h.x} x2={h.x} y1={PAD.t} y2={height - PAD.b} className="chart-cross" />
+                  <circle cx={h.x} cy={h.y} r={4} className="chart-dot" />
                 </g>
-              );
-            })()}
-            {model.paths.map((d, i) => <path key={i} d={d} className="chart-line" />)}
-            <circle cx={model.xs[model.xs.length - 1]} cy={lastY} r={3.5} className="chart-last-dot" />
+              )}
+            </svg>
+            {model.tags.map((t) => (
+              <div key={t.title} className={`chart-tag chart-tag-${t.kind} num`} style={{ top: t.y - 10, width: PAD.r - 6 }} title={t.title}>{t.text}</div>
+            ))}
             {h && (
-              <g>
-                <line x1={h.x} x2={h.x} y1={PAD.t} y2={height - PAD.b} className="chart-cross" />
-                <circle cx={h.x} cy={h.y} r={4} className="chart-dot" />
-              </g>
+              <div className="chart-tip" style={{ left: Math.min(Math.max(h.x, 70), width - 140), top: 0 }}>
+                <b className="num">{format(h.p.p)}</b>
+                <span>{timeLabel(h.p.t)}</span>
+              </div>
             )}
-          </svg>
-          {h && (
-            <div className="chart-tip" style={{ left: Math.min(Math.max(h.x, 70), width - 140), top: 0 }}>
-              <b className="num">{format(h.p.p)}</b>
-              <span>{timeLabel(h.p.t)}</span>
-            </div>
-          )}
-          <div className="chart-last num" style={{ top: lastY - 10, width: PAD.r - 6 }}>{format(model.last.p)}</div>
-          {band && !h && (
-            <div className="chart-band-label" style={{ top: model.ty(band.lo) + 26 > height - PAD.b ? Math.max(PAD.t, model.ty(band.hi) - 24) : model.ty(band.lo) + 6 }}>
-              desk {format(band.lo)} / {format(band.hi)}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="chart-empty">{points.length < 2 ? "Price history is loading." : ""}</div>
+          </>
+        ) : (
+          <div className="chart-empty">{points.length < 2 ? "Price history is loading." : ""}</div>
+        )}
+      </div>
+      {model && (band || hasClosed || model.tail) && (
+        <figcaption className="chart-legend">
+          <span><i className="lg-line" />Price</span>
+          {model.tail && <span><i className="lg-held" />Last price, held</span>}
+          {band && <span><i className="lg-desk" />Desk bid and ask, live</span>}
+          {hasClosed && <span><i className="lg-closed" />{gapLabel === "closed" ? "Exchange closed" : gapLabel[0].toUpperCase() + gapLabel.slice(1)}</span>}
+          {reference && <span><i className="lg-ref" />{reference.label[0].toUpperCase() + reference.label.slice(1)}</span>}
+        </figcaption>
       )}
-    </div>
+    </figure>
   );
 }

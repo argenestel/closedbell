@@ -101,7 +101,7 @@ const COMPONENTS: { key: "baseBps" | "stalenessBps" | "eventBps" | "sizeBps"; la
 ];
 
 const PRESETS = [50, 100, 500, 1000];
-const MODE_LABEL = { quoting: "Quoting", widened: "Wider while closed", paused: "Paused" } as const;
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const TokenChip = ({ symbol, onClick }: { symbol: string; onClick: () => void }) => (
   <motion.button className="token-chip" onClick={onClick} {...press} aria-label={`m${symbol}, change stock`}>
@@ -120,10 +120,12 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
   onOpenFill: (f: Fill) => void;
 }) {
   const points = useHistory(symbol);
+  const [scrub, setScrub] = useState<PricePoint | null>(null);
   const row = dealer?.symbols.find((s) => s.symbol === symbol);
   const price = quote?.ok && quote.fairValue ? quote.fairValue : report?.reference.price ?? null;
   const prev = report?.reference.previousClose ?? null;
-  const ch = price != null && prev ? ((price - prev) / prev) * 100 : null;
+  const shown = scrub?.p ?? price;
+  const ch = shown != null && prev ? ((shown - prev) / prev) * 100 : null;
   const next = report?.nextCashChange;
   // Match the ticket: prefer the live quote for this stock, fall back to the desk's posted bid/ask.
   const band = quote?.ok && quote.symbol === symbol && quote.bid != null && quote.ask != null ? { lo: quote.bid, hi: quote.ask } : row?.bid != null && row?.ask != null ? { lo: row.bid, hi: row.ask } : undefined;
@@ -143,8 +145,8 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
           </p>
         </div>
         <div className="context-price">
-          <span className="num">{price != null ? <Num value={price} format={USD} /> : "—"}</span>
-          {ch != null && <small className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}% {report?.cashOpen ? "today" : "last session"}</small>}
+          <span className="num">{shown != null ? <Num value={shown} format={USD} /> : "—"}</span>
+          {ch != null && <small className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}% {scrub ? `vs prev close, ${etTime(new Date(scrub.t).toISOString())}` : report?.cashOpen ? "today" : "last session"}</small>}
         </div>
       </header>
 
@@ -154,6 +156,8 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
         gapMs={2 * 3_600_000}
         now={Date.now()}
         band={band}
+        reference={prev ? { value: prev, label: "prev close" } : undefined}
+        onHover={setScrub}
         format={(n) => `$${n.toFixed(2)}`}
         timeLabel={(t) => etTime(new Date(t).toISOString())}
         tickLabel={(t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" })}
@@ -162,9 +166,9 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
 
       <dl className="facts">
         <div><dt>Desk spread</dt><dd className="num">{row?.halfSpreadBps != null ? `±${(row.halfSpreadBps / 100).toFixed(2)}%` : row ? "not quoting" : "—"}</dd></div>
-        <div><dt>Desk holds</dt><dd className="num">{row ? `${row.inventoryTokens.toFixed(4)} m${symbol}` : "—"}</dd></div>
+        <div><dt>Desk holds</dt><dd className="num">{row ? <>{row.inventoryTokens.toFixed(4)} m{symbol} <span className="muted">${row.inventoryValueUsd.toFixed(0)}</span></> : "—"}</dd></div>
         <div><dt>Trades settled</dt><dd className="num">{fills.filter((f) => f.symbol === symbol).length}</dd></div>
-        <div><dt>Desk mode</dt><dd className={row?.riskMode === "paused" ? "status-stop-text" : undefined}>{row ? MODE_LABEL[row.riskMode] : "—"}</dd></div>
+        <div><dt>Previous close</dt><dd className="num">{prev ? `$${prev.toFixed(2)}` : "—"}</dd></div>
       </dl>
 
       <div className="section-head"><h2>Recent m{symbol} trades</h2></div>
@@ -173,7 +177,7 @@ function MarketContext({ symbol, report, quote, dealer, fills, onOpenFill }: {
           {mine.map((f) => (
             <li key={f.txId}>
               <button onClick={() => onOpenFill(f)}>
-                <span>{f.side === "buy" ? "Taker bought" : "Taker sold"}</span>
+                <span>{f.side === "buy" ? "Desk sold" : "Desk bought"}</span>
                 <span className="num">{f.tokens.toFixed(4)} at ${f.price.toFixed(2)}</span>
                 <span className="muted num">{localDateTime(f.at ?? f.consensusAt ?? "")}</span>
               </button>
@@ -211,6 +215,21 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   const [busy, setBusy] = useState<null | "signing" | "settling" | "demo">(null);
   const [showWhy, setShowWhy] = useState(false);
   const reqId = useRef(0);
+  // Phones: the ticket sits below the chart, so a bar at thumb reach brings it up while it's off screen.
+  const ticketRef = useRef<HTMLElement>(null);
+  const [ticketInView, setTicketInView] = useState(true);
+  useEffect(() => {
+    const el = ticketRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setTicketInView(e.isIntersecting), { threshold: 0.15 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const toTicket = (s: "buy" | "sell") => {
+    if (s !== side) flip();
+    ticketRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => document.getElementById("order-size")?.focus({ preventScroll: true }), 400);
+  };
 
   const size = Number(amount);
   const valid = Number.isFinite(size) && size >= 1 && size <= 2_000;
@@ -307,6 +326,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
   const totalBps = q?.ok && q.components ? q.components.halfSpreadBps : 0;
   const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
   const ttl = q?.ok && q.mode === "open" ? 15 : 30;
+  // What the spread costs this order in dollars: distance from fair value times the tokens traded.
+  const spreadCost = q?.ok && q.tokens && q.fairValue && q.bid != null && q.ask != null ? Math.abs((side === "buy" ? q.ask : q.bid) - q.fairValue) * q.tokens : null;
   const skew = q?.ok && q.components ? q.components.skewBps : 0;
 
   let cta: { label: string; onClick?: () => void; disabled: boolean };
@@ -323,7 +344,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
     <div className="workspace">
       <MarketContext symbol={symbol} report={report} quote={q} dealer={dealer} fills={fills} onOpenFill={onOpenFill} />
 
-      <aside className="ticket" aria-label="Order ticket">
+      <aside className="ticket" aria-label="Order ticket" ref={ticketRef}>
         <header className="ticket-head">
           <Segmented label="Order side" value={side} onChange={(v) => { if (v !== side) flip(); }} options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} />
           {q?.ok && q.expiresAt && !busy ? <ExpiryRing key={q.quoteId} expiresAt={q.expiresAt} ttlSec={ttl} /> : <span className="expiry muted small">{loading ? <Shimmer>Quoting</Shimmer> : null}</span>}
@@ -360,12 +381,12 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
             </span>
             {side === "buy" ? <TokenChip symbol={symbol} onClick={() => setPicking(true)} /> : <UsdChip />}
           </div>
-          <p className="leg-foot"><span>{side === "buy" ? "Stock token, settled to your account" : "Test dollars, settled to your account"}</span><kbd className="kbd-hint">⌘K</kbd></p>
+          <p className="leg-foot"><span>{side === "buy" ? "Stock token, settled to your account" : "Test dollars, settled to your account"}</span><button className="kbd-hint" onClick={() => setPicking(true)} aria-label="Search stock tokens"><kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd></button></p>
         </div>
 
-        <div aria-live="polite">
+        <div>
           {q && !q.ok ? (
-            <div className={`status status-${q.mode === "paused" ? "hold" : "stop"}`}>
+            <div className={`status status-${q.mode === "paused" ? "hold" : "stop"}`} role="status">
               <p className="status-line"><b>{q.mode === "paused" ? "Desk paused" : "No quote"}</b></p>
               <p className="status-why">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>
             </div>
@@ -376,7 +397,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
                 {q.mode !== "open" && <span className="num">±{spreadPct?.toFixed(2)}%</span>}
               </p>
               {q.mode !== "open" && (
-                <p className="status-why">Last real price is {age(q.referenceAgeSec ?? 0)} old{nextOpen ? `; opens ${etTime(nextOpen)}` : ""}.</p>
+                <p className="status-why">The extra width covers how far the price could move in the {age(q.referenceAgeSec ?? 0)} since the last real print{nextOpen ? `. Opens ${etTime(nextOpen)}` : ""}.</p>
               )}
             </div>
           ) : null}
@@ -392,7 +413,10 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
                   <span className={side === "sell" ? "strong" : "muted"}>${q.bid?.toFixed(2)}</span> / <span className={side === "buy" ? "strong" : "muted"}>${q.ask?.toFixed(2)}</span>
                 </dd>
               </div>
-              <div><dt>Spread</dt><dd><button className="link" onClick={() => setShowWhy((s) => !s)} aria-expanded={showWhy}>{showWhy ? "Hide breakdown" : "Why this spread"}</button></dd></div>
+              <div>
+                <dt>Spread cost <button className="link" onClick={() => setShowWhy((s) => !s)} aria-expanded={showWhy}>{showWhy ? "hide" : "why"}</button></dt>
+                <dd className="num">{spreadCost != null ? `$${spreadCost.toFixed(2)}` : "—"} <span className="muted">±{spreadPct?.toFixed(2)}%</span></dd>
+              </div>
             </dl>
             <AnimatePresence initial={false}>
               {showWhy && q.components && (
@@ -432,6 +456,14 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, accou
               : `Settles on Hedera ${network} from a test agent account.`}
         </p>
       </aside>
+
+      {!ticketInView && (
+        <div className="mobile-dock">
+          <span className="num small">{q?.ok ? <>bid <b>${q.bid?.toFixed(2)}</b> ask <b>${q.ask?.toFixed(2)}</b></> : `m${symbol}`}</span>
+          <button className="btn-dock" onClick={() => toTicket("sell")}>Sell</button>
+          <button className="btn-dock is-primary" onClick={() => toTicket("buy")}>Buy</button>
+        </div>
+      )}
 
       <TokenCommand open={picking} onOpenChange={setPicking} reports={reports} onPick={onSymbol} />
     </div>

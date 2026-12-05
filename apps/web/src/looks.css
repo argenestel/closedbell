@@ -122,3 +122,8 @@
 @media (max-width: 720px) {
   [data-look="harbor"] .amount, [data-look="harbor"] .amount-prefix { font-size: 34px; }
 }
+
+/* chart legend follows each look's closed-period treatment */
+[data-look="tape"] .lg-closed { background: none; border: 1px dashed var(--line-strong); }
+[data-look="note"] .lg-closed, [data-look="mono"] .lg-closed { background: var(--surface-2); }
+[data-look="mono"] .lg-desk { background: none; box-shadow: none; border-top: 1.5px dashed var(--desk); border-bottom: 1.5px dashed var(--desk); }

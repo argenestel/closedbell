@@ -1,6 +1,6 @@
 import { MotionConfig, motion } from "motion/react";
 import { useState } from "react";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import { api, type PnlSummary, type RiskEvent } from "./api";
 import { TimeChart } from "./charts";
@@ -31,7 +31,7 @@ const fillTime = (f: Fill) => f.at ?? f.consensusAt ?? "";
 // Raw Node network errors ("fetch failed") mean nothing to a reader; say what happened instead.
 const plainError = (r: string) =>
   /fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|network/i.test(r)
-    ? "The risk check couldn't reach a price or Hedera service and tried again on the next check."
+    ? "Couldn't reach a price or Hedera service; retried on the next check."
     : `${r.charAt(0).toUpperCase()}${r.slice(1)}${/[.!?]$/.test(r) ? "" : "."}`;
 const MODE_NOTE: Record<string, string> = {
   quoting: "All quoting normally",
@@ -51,7 +51,7 @@ function FillsList({ pnl, onOpen, limit }: { pnl: PnlSummary | null; onOpen: (f:
           <motion.li key={f.txId} layout="position" initial={i === 0 ? { opacity: 0, y: -6 } : false} animate={{ opacity: 1, y: 0 }} transition={SPRING.panel}>
             <button className="activity-row" onClick={() => onOpen(f)}>
               <span className="activity-main">
-                <span className="activity-title">{f.side === "buy" ? "Sold" : "Bought"} {f.tokens.toFixed(6)} m{f.symbol} {f.side === "buy" ? "to" : "from"} {f.taker}</span>
+                <span className="activity-title">Desk {f.side === "buy" ? "sold" : "bought"} {f.tokens.toFixed(6)} m{f.symbol} {f.side === "buy" ? "to" : "from"} {f.taker}</span>
                 <span className="activity-why num">At ${f.price.toFixed(2)} vs fair ${f.fairValue.toFixed(2)}, ${f.notionalUsd.toFixed(2)}</span>
               </span>
               <span className="activity-side">
@@ -93,7 +93,7 @@ function FillDrawer({ fill, network, onClose }: { fill: Fill | null; network: st
                 <div><dt>Notional</dt><dd className="num">${fill.notionalUsd.toFixed(2)}</dd></div>
                 <div><dt>Spread captured</dt><dd className={`num ${fillEdge(fill) >= 0 ? "up" : "down"}`}>${fillEdge(fill).toFixed(4)}</dd></div>
                 <div><dt>Counterparty</dt><dd><a href={`https://hashscan.io/${network}/account/${fill.taker}`} target="_blank" rel="noreferrer">{fill.taker}</a></dd></div>
-                <div><dt>Transaction</dt><dd><code>{fill.txId}</code></dd></div>
+                <div><dt>Transaction</dt><dd><code>{fill.txId}</code> <button className="copy" onClick={() => { void navigator.clipboard?.writeText(fill.txId); toast("Copied", { description: fill.txId }); }}>Copy</button></dd></div>
               </dl>
               <p className="muted small drawer-note">Both legs, the taker's payment and the vault's delivery, settled in this one Hedera transaction.</p>
               <a className="btn-secondary block" href={hashscanTx(network, fill.txId)} target="_blank" rel="noreferrer">Open on HashScan</a>
@@ -186,19 +186,19 @@ export function App() {
         </header>
 
         {page === "trade" && (
-          <div className="ticker" role="tablist" aria-label="Stock tokens">
+          <nav className="ticker" aria-label="Stock tokens">
             {reports.map((r) => {
               const prev = r.reference.previousClose;
               const ch = prev ? ((r.reference.price - prev) / prev) * 100 : null;
               return (
-                <button key={r.symbol} role="tab" aria-selected={symbol === r.symbol} className={`ticker-item${symbol === r.symbol ? " is-on" : ""}`} onClick={() => setSymbol(r.symbol)}>
+                <button key={r.symbol} aria-pressed={symbol === r.symbol} className={`ticker-item${symbol === r.symbol ? " is-on" : ""}`} onClick={() => setSymbol(r.symbol)}>
                   <b>{r.symbol}</b>
                   <span className="num">${r.reference.price.toFixed(2)}</span>
                   {ch != null && <span className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(2)}%</span>}
                 </button>
               );
             })}
-          </div>
+          </nav>
         )}
 
         <main className="content">
@@ -231,13 +231,13 @@ export function App() {
                   <FillsList pnl={p} onOpen={setOpenFill} />
                 </section>
 
-                <section className="section">
+                <section className="section" style={a && !a.configured ? { order: 1 } : undefined}>
                   <div className="section-head">
                     <h2>AI analyst</h2>
                     <span className="muted small">{a?.configured ? `${a.model}, every ${a.intervalMin} min` : "off"}</span>
                   </div>
                   {!a ? <SkeletonRows rows={2} /> : !a.configured ? (
-                    <p className="muted small">Off on this deployment. With an LLM key it can widen or pause a stock, never tighten one.</p>
+                    <p className="muted small">Off here. When on, it reads headlines and earnings dates and can widen or pause a stock, never tighten one.</p>
                   ) : (
                     <>
                       <p className="muted small">
@@ -305,7 +305,7 @@ export function App() {
                   <TimeChart
                     points={(p?.snapshots ?? []).map((s) => ({ t: Date.parse(s.at), p: s.bookValueUsd }))}
                     height={200}
-                    format={(v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
+                    format={(v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`}
                     timeLabel={(t) => localDateTime(new Date(t).toISOString())}
                     tickLabel={(t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                     gapMs={15 * 60_000}
@@ -315,19 +315,20 @@ export function App() {
                 </section>
 
                 <section className="section">
-                  <div className="section-head"><h2>Inventory by stock</h2>{oneMode ? <span className="muted small">{MODE_NOTE[oneMode]}</span> : <button className="link" onClick={() => go("activity")}>All trades</button>}</div>
+                  <div className="section-head"><h2>Inventory by stock</h2><span className="section-meta">{oneMode && <span className="muted small">{MODE_NOTE[oneMode]}</span>}<button className="link" onClick={() => go("activity")}>All trades</button></span></div>
                   {dealer.data ? (
                     <div className="table-scroll">
                       <table className="table">
-                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Holding</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th>{!oneMode && <th scope="col">Mode</th>}</tr></thead>
+                        <thead><tr><th scope="col">Stock</th><th scope="col" className="r">Holding</th><th scope="col" className="r">Value</th><th scope="col" className="r">Share</th><th scope="col" className="r">Bid / ask</th><th scope="col" className="r">Spread</th>{!oneMode && <th scope="col">Mode</th>}</tr></thead>
                         <tbody>
                           {dealer.data.symbols.map((s) => (
-                            <tr key={s.symbol}>
-                              <td><b>m{s.symbol}</b> <span className="muted">{NAMES[s.symbol]}</span></td>
+                            <tr key={s.symbol} className="row-link" onClick={() => { setSymbol(s.symbol); go("trade"); }}>
+                              <td><button className="row-btn" onClick={(e) => { e.stopPropagation(); setSymbol(s.symbol); go("trade"); }} aria-label={`Trade m${s.symbol}`}><b>m{s.symbol}</b></button> <span className="muted">{NAMES[s.symbol]}</span></td>
                               <td className="r num">{s.inventoryTokens.toFixed(4)}</td>
                               <td className="r num">${s.inventoryValueUsd.toFixed(2)}</td>
                               <td className="r num">{book ? ((s.inventoryValueUsd / book) * 100).toFixed(1) : "0.0"}%</td>
                               <td className="r num">{s.bid != null ? `$${s.bid.toFixed(2)}` : "—"} / {s.ask != null ? `$${s.ask.toFixed(2)}` : "—"}</td>
+                              <td className="r num">{s.halfSpreadBps != null ? `±${(s.halfSpreadBps / 100).toFixed(2)}%` : "—"}</td>
                               {!oneMode && <td>{s.riskMode === "quoting" ? <span className="muted">quoting</span> : <Pill tone={s.riskMode === "paused" ? "stop" : "hold"}>{s.riskMode}</Pill>}</td>}
                             </tr>
                           ))}
