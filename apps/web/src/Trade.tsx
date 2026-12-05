@@ -176,6 +176,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
   // The order card's single button: what the next step is, in plain words.
   let cta: { label: string; onClick?: () => void; disabled: boolean };
   if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
+  else if (wallet.me?.deskAccount) cta = { label: "Switch wallet account", disabled: true };
   else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`, onClick: () => void wallet.fund(), disabled: wallet.funding };
   else if (!valid) cta = { label: "Enter $1 to $2,000", disabled: true };
   else if (overLimit && limit! >= 1) cta = { label: `Use $${Math.floor(limit!)}, the most available`, onClick: () => { setUnit("usd"); setAmount(String(Math.floor(limit!))); }, disabled: false };
@@ -316,6 +317,11 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
                 </div>
                 {overLimit && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{side === "buy" ? `Only $${limit!.toFixed(2)} of m${symbol} is left until the desk restocks at the open.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}</p>}
                 {!overLimit && q && !q.ok && !pending && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>}
+        {wallet.me?.deskAccount && (
+          <p className="mt-3 rounded-xl bg-secondary px-3 py-2.5 text-sm" role="status">
+            This wallet is the desk's own {wallet.me.deskAccount} account ({wallet.account}), so it can't trade with itself. Switch to another account in your wallet; a new one gets test funds here.
+          </p>
+        )}
                 <MoveButton className="mt-5" disabled={cta.disabled} onClick={cta.onClick}>{cta.label}</MoveButton>
                 {wallet.address && balance && (
                   <p className="mt-4 text-center text-sm text-muted-foreground">

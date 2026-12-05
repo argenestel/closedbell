@@ -188,13 +188,14 @@ export function WalletButton({ wallet, network }: { wallet: Wallet; network: str
       <DropdownMenuTrigger asChild>
         <button className="flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold hover:bg-accent">
           <span className="tabular-nums">{short(wallet.address)}</span>
-          {b && <span className="hidden text-muted-foreground tabular-nums md:inline">{b.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD</span>}
+          {b && <span className="hidden text-muted-foreground tabular-nums xl:inline">{b.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD</span>}
           <ChevronDown className="size-4 opacity-60" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72 p-0 text-sm">
         <div className="flex flex-col px-4 py-3">
           <div className="flex justify-between py-1"><span className="text-muted-foreground">Hedera account</span>{wallet.account ? <a className="hover:underline" href={`https://hashscan.io/${network}/account/${wallet.account}`} target="_blank" rel="noreferrer">{wallet.account}</a> : <span className="text-muted-foreground">not created yet</span>}</div>
+          {wallet.me?.deskAccount && <p className="mb-1 rounded-lg bg-secondary px-2.5 py-2 text-xs">This is the desk's own {wallet.me.deskAccount} account. Switch accounts in your wallet to trade.</p>}
           <div className="flex justify-between py-1"><span className="text-muted-foreground">cbUSD</span><span className="tabular-nums">{b ? b.usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</span></div>
           <div className="flex justify-between py-1"><span className="text-muted-foreground">HBAR</span><span className="tabular-nums">{b ? b.hbar.toFixed(2) : "—"}</span></div>
           {b && b.lpShares > 0 && <div className="flex justify-between py-1"><span className="text-muted-foreground">Vault shares</span><span className="tabular-nums">{b.lpShares.toFixed(4)}</span></div>}

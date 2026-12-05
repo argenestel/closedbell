@@ -309,7 +309,7 @@ export function createFillService(overrides: Partial<FillDeps> = {}) {
     } catch {
       return refuse("invalid taker account id");
     }
-    if (taker === cfg.vault || taker === cfg.issuer) return refuse("the vault and issuer cannot take quotes");
+    if (taker === cfg.vault || taker === cfg.issuer) return refuse(`this wallet is the desk's own ${taker === cfg.vault ? "vault" : "issuer"} account, which can't trade with itself; switch to another account in your wallet`);
 
     let q: Quote | null;
     try {
@@ -510,7 +510,7 @@ export function createFillService(overrides: Partial<FillDeps> = {}) {
     } catch {
       return refuse("invalid taker account id");
     }
-    if (taker === cfg.vault || taker === cfg.issuer) return refuse("the vault and issuer cannot take quotes");
+    if (taker === cfg.vault || taker === cfg.issuer) return refuse(`this wallet is the desk's own ${taker === cfg.vault ? "vault" : "issuer"} account, which can't trade with itself; switch to another account in your wallet`);
     let q: Quote | null;
     try {
       q = await deps.lookup(String(quoteId));

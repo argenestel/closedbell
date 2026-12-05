@@ -53,7 +53,8 @@ export async function pullDeposit(account: string, usdUnits: number): Promise<Se
     const cfg = vaultConfig();
     const blocked = executionBlocked(cfg);
     if (blocked) throw new Error(blocked);
-    if (!/^0\.0\.\d+$/.test(account) || account === cfg.vault || account === cfg.issuer) throw new Error("invalid account");
+    if (!/^0\.0\.\d+$/.test(account)) throw new Error("invalid account");
+    if (account === cfg.vault || account === cfg.issuer) throw new Error(`this wallet is the desk's own ${account === cfg.vault ? "vault" : "issuer"} account, which can't trade with itself; switch to another account in your wallet`);
     if (!Number.isSafeInteger(usdUnits) || usdUnits < MIN_DEPOSIT_USD * 10 ** cfg.tokens.usd.decimals) {
       throw new Error(`the minimum deposit is ${MIN_DEPOSIT_USD} cbUSD`);
     }
@@ -88,7 +89,8 @@ export async function pullWithdraw(account: string, lpUnits: number): Promise<Se
     const cfg = vaultConfig();
     const blocked = executionBlocked(cfg);
     if (blocked) throw new Error(blocked);
-    if (!/^0\.0\.\d+$/.test(account) || account === cfg.vault || account === cfg.issuer) throw new Error("invalid account");
+    if (!/^0\.0\.\d+$/.test(account)) throw new Error("invalid account");
+    if (account === cfg.vault || account === cfg.issuer) throw new Error(`this wallet is the desk's own ${account === cfg.vault ? "vault" : "issuer"} account, which can't trade with itself; switch to another account in your wallet`);
     if (!Number.isSafeInteger(lpUnits) || lpUnits <= 0) throw new Error("enter how many shares to withdraw");
     const client = signingClient();
     const j = await readJournal();

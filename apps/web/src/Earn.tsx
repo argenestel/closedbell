@@ -105,6 +105,7 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
 
   let cta: { label: string; onClick?: () => void; disabled: boolean };
   if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
+  else if (wallet.me?.deskAccount) cta = { label: "Switch wallet account", disabled: true };
   else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`, onClick: () => void wallet.fund(), disabled: wallet.funding };
   else if (!valid) cta = { label: mode === "deposit" ? `Minimum ${e?.minDepositUsd ?? 10} cbUSD` : "Enter shares to withdraw", disabled: true };
   else if (b && n > avail + 1e-9) cta = { label: mode === "deposit" ? "Not enough cbUSD" : "More than you hold", disabled: true };
@@ -186,6 +187,11 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
                   <Row k={mode === "deposit" ? "Est. shares" : "Est. payout"} strong>{!valid || !navPs ? "—" : mode === "deposit" ? (n / navPs).toFixed(4) : money(n * navPs * (1 - exitFee))}</Row>
                   <Row k="Share price">{navPs ? `$${navPs.toFixed(4)}` : "—"}</Row>
                 </div>
+        {wallet.me?.deskAccount && (
+          <p className="mt-3 rounded-xl bg-secondary px-3 py-2.5 text-sm" role="status">
+            This wallet is the desk's own {wallet.me.deskAccount} account ({wallet.account}), so it can't trade with itself. Switch to another account in your wallet; a new one gets test funds here.
+          </p>
+        )}
                 <MoveButton className="mt-5" disabled={cta.disabled} onClick={cta.onClick}>{cta.label}</MoveButton>
                 {wallet.address && b && (
                   <p className="mt-4 text-center text-sm text-muted-foreground">

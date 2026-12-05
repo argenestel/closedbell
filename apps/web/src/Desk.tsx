@@ -1,5 +1,5 @@
 import { MotionConfig } from "motion/react";
-import { Search } from "lucide-react";
+import { CircleHelp, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -24,7 +24,6 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "vault", label: "Earn" },
   { id: "activity", label: "Activity" },
   { id: "books", label: "Books" },
-  { id: "how", label: "How it works" },
 ];
 const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools", how: "How it works" };
 const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
@@ -139,17 +138,20 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
           <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
             <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-5">
               <a className="flex items-center gap-2 text-[17px] font-bold no-underline" {...linkProps("/")}><Logo /><span className="hidden sm:inline">ClosedBell</span></a>
-              <button onClick={() => setSearching(true)} aria-label="Search stocks" className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-secondary px-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground sm:w-full sm:max-w-xs sm:px-4">
+              <button onClick={() => setSearching(true)} aria-label="Search stocks" className="flex h-10 min-w-0 shrink items-center gap-2 rounded-full bg-secondary px-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground sm:w-full sm:max-w-xs sm:px-4">
                 <Search className="size-4" /><span className="hidden sm:inline">Search stocks</span>
               </button>
-              <nav className="ml-auto hidden items-center gap-6 md:flex" aria-label="Main">
+              <nav className="ml-auto hidden shrink-0 items-center gap-6 md:flex" aria-label="Main">
                 {PAGES.map((pg) => (
                   <a key={pg.id} aria-current={page === pg.id ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("text-[15px] font-semibold no-underline transition-colors", page === pg.id ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
                     {pg.label}
                   </a>
                 ))}
               </nav>
-              <div className="ml-auto flex items-center gap-2 md:ml-0">
+              <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
+                <a {...linkProps("/how")} aria-label="How it works" title="How it works" className={cn("grid size-9 place-items-center rounded-full hover:bg-accent", page === "how" ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                  <CircleHelp className="size-[18px]" />
+                </a>
                 <ThemeToggle />
                 <WalletButton wallet={wallet} network={network} />
               </div>
@@ -187,10 +189,10 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
             )}
           </main>
 
-          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Main">
+          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Main">
             {PAGES.map((pg) => (
               <a key={pg.id} aria-current={page === pg.id ? "page" : undefined} {...linkProps(pathFor(pg.id, pg.id === "trade" ? symbol : undefined))} className={cn("py-3.5 text-center text-[13px] font-semibold no-underline", page === pg.id ? "text-foreground" : "text-muted-foreground")}>
-                {pg.id === "how" ? "Guide" : pg.label}
+                {pg.label}
               </a>
             ))}
           </nav>

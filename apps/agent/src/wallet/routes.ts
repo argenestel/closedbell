@@ -129,9 +129,12 @@ export function walletRoutes(app: Hono) {
     if ("error" in who) return c.json(who, 401);
     const account = who.account ?? (await accountOf(who.address, { fresh: true }));
     const funded = readFunded()[who.address.toLowerCase()] ?? 0;
+    const cfg = networkConfig();
     return c.json({
       address: who.address,
       account,
+      // The desk's own accounts can't trade or deposit against themselves; the app says so up front.
+      deskAccount: account && cfg ? (account === cfg.vault ? "vault" : account === cfg.issuer ? "issuer" : null) : null,
       balances: account ? await balancesOf(account, { fresh: c.req.query("fresh") === "1" }) : null,
       positions: account ? positionsOf(account) : [],
       trades: account ? fillsFor(account).slice(-20).reverse() : [],
@@ -144,6 +147,7 @@ export function walletRoutes(app: Hono) {
     if ("error" in who) return c.json(who, 401);
     if (env.HEDERA_NETWORK !== "testnet") return c.json({ error: "test funds are testnet-only" }, 400);
     const cfg = networkConfig();
+    if (cfg && (who.account === cfg.vault || who.account === cfg.issuer)) return c.json({ error: "this wallet is one of the desk's own accounts" }, 400);
     const client = issuerClient();
     if (!cfg || !client) return c.json({ error: "test funds are not configured" }, 503);
     const log = readFunded();
