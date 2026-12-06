@@ -17,7 +17,7 @@ import { dirname, resolve } from "node:path";
 import { AccountId, Hbar, TransactionId, TransferTransaction } from "@hashgraph/sdk";
 import { balancesOf, invalidateBalances } from "../chain/balances.js";
 import { env, executionBlocked, networkConfig, type NetworkConfig } from "../config.js";
-import { canonicalTxId, deskClient, MIRROR } from "../hedera/client.js";
+import { canonicalTxId, deskClient, mirrorFetch } from "../hedera/client.js";
 import { publish } from "../hedera/hcs.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { pullError } from "../vault/pull.js";
@@ -138,7 +138,7 @@ async function run(tx: TransferTransaction, memo: string, onId: (txId: string) =
 }
 
 async function mirrorResult(txId: string): Promise<"SUCCESS" | "FAILED" | null> {
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/transactions/${txId}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const res = await mirrorFetch(`/api/v1/transactions/${txId}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
   if (!res?.ok) return null;
   const rows = ((await res.json()) as { transactions: { result: string; scheduled: boolean; nonce: number }[] }).transactions.filter((t) => !t.scheduled && !t.nonce);
   if (!rows.length) return null;

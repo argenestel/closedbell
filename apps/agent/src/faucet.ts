@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { env, networkConfig } from "./config.js";
 import { invalidateBalances } from "./chain/balances.js";
-import { issuerClient, MIRROR } from "./hedera/client.js";
+import { issuerClient, mirrorFetch } from "./hedera/client.js";
 
 const DRIP_USD = 1_000;
 const WINDOW_MS = 24 * 3_600_000;
@@ -23,12 +23,11 @@ function save(d: Record<string, number>) {
 
 /** Can this account receive cbUSD (already associated, or has a free auto-association slot)? */
 async function canReceive(account: string, tokenId: string): Promise<{ ok: boolean; reason?: string }> {
-  const base = MIRROR[env.HEDERA_NETWORK];
-  const a = await fetch(`${base}/api/v1/accounts/${account}`);
+  const a = await mirrorFetch(`/api/v1/accounts/${account}`);
   if (!a.ok) return { ok: false, reason: "account not found on testnet" };
   const info = (await a.json()) as { max_automatic_token_associations: number };
   if (info.max_automatic_token_associations === -1) return { ok: true };
-  const t = await fetch(`${base}/api/v1/accounts/${account}/tokens?token.id=${tokenId}`);
+  const t = await mirrorFetch(`/api/v1/accounts/${account}/tokens?token.id=${tokenId}`);
   const rel = t.ok ? ((await t.json()) as { tokens: unknown[] }).tokens : [];
   if (rel.length > 0) return { ok: true };
   if (info.max_automatic_token_associations > 0) return { ok: true };

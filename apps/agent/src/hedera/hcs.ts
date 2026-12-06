@@ -1,7 +1,7 @@
 /** HCS decision tape: every decision and ledger entry is published to one topic. */
 import { TopicCreateTransaction, TopicMessageSubmitTransaction } from "@hashgraph/sdk";
 import { env } from "../config.js";
-import { deskClient, MIRROR } from "./client.js";
+import { deskClient, mirrorFetch } from "./client.js";
 
 const MAX = 1024; // HCS message size limit (chunking beyond that is avoided on purpose)
 
@@ -45,7 +45,7 @@ export async function publishTo(topicId: string, kind: string, payload: Record<s
 
 /** Latest messages on any topic, newest first, parsed as JSON when possible. */
 export async function readTopic(topicId: string, limit = 50): Promise<{ sequence: number; at: string; message: unknown }[]> {
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/topics/${topicId}/messages?order=desc&limit=${limit}`, { signal: AbortSignal.timeout(10_000) });
+  const res = await mirrorFetch(`/api/v1/topics/${topicId}/messages?order=desc&limit=${limit}`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) return [];
   const body = (await res.json()) as { messages: { sequence_number: number; consensus_timestamp: string; message: string }[] };
   return body.messages.map((m) => {

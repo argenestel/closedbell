@@ -6,6 +6,27 @@ export const MIRROR = {
   mainnet: "https://mainnet-public.mirrornode.hedera.com",
 } as const;
 
+/** A provider answer worth falling back on: throttled, out of credit, refused the key, or broken. */
+const providerFailed = (status: number) => status === 429 || status === 401 || status === 402 || status === 403 || status >= 500;
+
+/**
+ * Reads the mirror node at `path` ("/api/v1/..."). With HEDERA_MIRROR_URL set, that provider goes first and
+ * the public mirror answers if it is throttled, refuses the key, errors or can't be reached. The provider's
+ * URL carries its key, so it never appears in an error, a log or a response.
+ */
+export async function mirrorFetch(path: string, init?: RequestInit, provider = env.HEDERA_MIRROR_URL, doFetch: typeof fetch = fetch): Promise<Response> {
+  if (!path.startsWith("/api/v1/")) throw new Error(`mirror path must start with /api/v1/: ${path}`);
+  if (provider) {
+    try {
+      const res = await doFetch(provider.replace(/\/+$/, "") + path, init);
+      if (!providerFailed(res.status)) return res;
+    } catch {
+      if (init?.signal?.aborted) throw new Error(`mirror ${path}: timed out`);
+    }
+  }
+  return doFetch(MIRROR[env.HEDERA_NETWORK] + path, init);
+}
+
 export const HASHSCAN = (path: string) => `https://hashscan.io/${env.HEDERA_NETWORK}/${path}`;
 
 let client: Client | null = null;
@@ -41,7 +62,7 @@ export function issuerClient(): Client | null {
 export async function deskBalanceHbar(): Promise<number | null> {
   const id = deskAccountId() ?? env.DESK_EVM_ADDRESS;
   if (!id) return null;
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/accounts/${id}`);
+  const res = await mirrorFetch(`/api/v1/accounts/${id}`);
   if (!res.ok) return null;
   const a = (await res.json()) as { balance: { balance: number } };
   return a.balance.balance / 1e8;
@@ -69,7 +90,7 @@ export async function verifyPayment(
   if (!id) return { ok: false, reason: "desk account not created yet" };
   const canonical = canonicalTxId(txId);
   if (!canonical) return { ok: false, reason: "malformed transaction id" };
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/transactions/${canonical}`);
+  const res = await mirrorFetch(`/api/v1/transactions/${canonical}`);
   if (!res.ok) return { ok: false, canonical, reason: `transaction not found (${res.status})` };
   const body = (await res.json()) as {
     transactions: {

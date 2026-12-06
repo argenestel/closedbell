@@ -12,7 +12,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { env, networkConfig, type NetworkConfig } from "../config.js";
-import { MIRROR } from "../hedera/client.js";
+import { mirrorFetch } from "../hedera/client.js";
 import { getReference, SYMBOLS, type Symbol } from "../market/reference.js";
 import { corporateState } from "../desk/corporate.js";
 
@@ -29,7 +29,7 @@ export function vaultConfig(): NetworkConfig {
 
 export async function mirrorJson<T>(path: string): Promise<T> {
   vaultConfig();
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/${path}`, { signal: AbortSignal.timeout(20_000) });
+  const res = await mirrorFetch(`/api/v1/${path}`, { signal: AbortSignal.timeout(20_000) });
   if (res.status === 404) throw new Error("not found on mirror node yet; retry in a few seconds");
   if (!res.ok) throw new Error(`mirror request failed (${res.status})`);
   return (await res.json()) as T;

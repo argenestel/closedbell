@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, resolve } from "node:path";
 import { getAddress, verifyMessage } from "ethers";
 import { env } from "../config.js";
-import { MIRROR } from "../hedera/client.js";
+import { mirrorFetch } from "../hedera/client.js";
 
 const SESSION_TTL_MS = 12 * 3_600_000;
 const CHALLENGE_TTL_MS = 10 * 60_000;
@@ -101,7 +101,7 @@ export async function accountOf(address: string, { fresh = false } = {}): Promis
   if (!a) return null;
   const hit = accounts.get(a);
   if (!fresh && hit && (hit.id || Date.now() - hit.at < 5_000)) return hit.id;
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/accounts/${a.toLowerCase()}?transactions=false`);
+  const res = await mirrorFetch(`/api/v1/accounts/${a.toLowerCase()}?transactions=false`);
   if (res.status === 404) {
     accounts.set(a, { at: Date.now(), id: null });
     return null;

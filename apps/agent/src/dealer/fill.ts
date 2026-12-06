@@ -20,7 +20,7 @@ import {
 } from "@hashgraph/sdk";
 import { balancesOf, invalidateBalances, type AccountBalances } from "../chain/balances.js";
 import { deskAccountId, deskKey, env, executionBlocked, networkConfig, type NetworkConfig } from "../config.js";
-import { canonicalTxId, deskClient, MIRROR, parseKey } from "../hedera/client.js";
+import { canonicalTxId, deskClient, mirrorFetch, parseKey } from "../hedera/client.js";
 import { publish, type Published } from "../hedera/hcs.js";
 import { bus, type FillEvent } from "./events.js";
 import type { Quote, TakerSide } from "./quote.js";
@@ -241,7 +241,7 @@ async function executeOnTestnet(tx: Transaction): Promise<string> {
 }
 
 async function mirrorTransactions(canonical: string): Promise<MirrorTransaction[]> {
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/transactions/${canonical}`);
+  const res = await mirrorFetch(`/api/v1/transactions/${canonical}`);
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`mirror node ${res.status}`);
   return ((await res.json()) as { transactions?: MirrorTransaction[] }).transactions ?? [];

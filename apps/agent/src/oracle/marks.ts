@@ -15,7 +15,7 @@ import { env, executionBlocked, networkConfig } from "../config.js";
 import { analystPause } from "../dealer/analyst.js";
 import { marketState } from "../dealer/desk.js";
 import { DAILY_VOL, driftDays, type MarketState } from "../dealer/quote.js";
-import { deskBalanceHbar, deskClient, MIRROR } from "../hedera/client.js";
+import { deskBalanceHbar, deskClient, mirrorFetch } from "../hedera/client.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 
 const here = import.meta.dirname;
@@ -137,7 +137,7 @@ export function oracleContract(): { contractId: string; evmAddress: string } | n
 
 async function estimateGas(from: string, to: string, data: string): Promise<number | null> {
   try {
-    const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/contracts/call`, {
+    const res = await mirrorFetch(`/api/v1/contracts/call`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ from, to, data, estimate: true }),
@@ -152,7 +152,7 @@ async function estimateGas(from: string, to: string, data: string): Promise<numb
 }
 
 async function deskEvmAddress(account: string): Promise<string | null> {
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/accounts/${account}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const res = await mirrorFetch(`/api/v1/accounts/${account}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
   if (!res?.ok) return null;
   return ((await res.json()) as { evm_address: string }).evm_address;
 }
@@ -233,7 +233,7 @@ function toMark(symbol: string, r: { price: bigint; bandBps: bigint; status: big
 }
 
 async function call(to: string, data: string): Promise<string> {
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/contracts/call`, {
+  const res = await mirrorFetch(`/api/v1/contracts/call`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ to, data, block: "latest" }),
@@ -265,7 +265,7 @@ export async function markHistory(symbol?: Symbol, limit = 100): Promise<MarkLog
   const nowSec = Math.floor(Date.now() / 1000);
   q.append("timestamp", `gte:${nowSec - Math.floor(6.9 * 86_400)}`);
   q.append("timestamp", `lte:${nowSec + 60}`);
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/contracts/${c.contractId}/results/logs?${q}`, { signal: AbortSignal.timeout(10_000) });
+  const res = await mirrorFetch(`/api/v1/contracts/${c.contractId}/results/logs?${q}`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) return [];
   const body = (await res.json()) as { logs: { data: string; topics: string[]; timestamp: string; transaction_hash: string }[] };
   return body.logs.flatMap((l) => {

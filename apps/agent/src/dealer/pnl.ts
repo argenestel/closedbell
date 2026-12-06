@@ -16,7 +16,7 @@
 import { mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, closeSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { env } from "../config.js";
-import { canonicalTxId, MIRROR } from "../hedera/client.js";
+import { canonicalTxId, mirrorFetch } from "../hedera/client.js";
 import { bus, type FillEvent, type VaultEvent } from "./events.js";
 
 export type CostKind = "hedera" | "issuer-fee" | "data" | "inference";
@@ -261,9 +261,9 @@ export class PnlLedger {
   }
 
   /** Reads Hedera fees paid by `account` from the mirror node since the last cursor. */
-  async refreshCosts(account: string, fetcher: Fetcher = fetch as unknown as Fetcher): Promise<{ added: number; reason?: string }> {
+  async refreshCosts(account: string, fetcher: Fetcher = (path) => mirrorFetch(path)): Promise<{ added: number; reason?: string }> {
     try {
-      const base = MIRROR[env.HEDERA_NETWORK];
+      const base = "";
       const rateRes = await fetcher(`${base}/api/v1/network/exchangerate`);
       if (!rateRes.ok) return { added: 0, reason: `exchange rate unavailable (mirror ${rateRes.status})` };
       const rate = (await rateRes.json()) as { current_rate: { cent_equivalent: number; hbar_equivalent: number } };

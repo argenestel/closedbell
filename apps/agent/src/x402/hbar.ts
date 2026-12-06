@@ -4,7 +4,7 @@
  * own exchange rate from the mirror node when the purchase is off or fails.
  */
 import { env } from "../config.js";
-import { MIRROR } from "../hedera/client.js";
+import { mirrorFetch } from "../hedera/client.js";
 import { x402Settings } from "./config.js";
 import { buy } from "./spend.js";
 
@@ -14,7 +14,7 @@ let cached: HbarPrice | null = null;
 
 export async function networkHbarUsd(): Promise<number | null> {
   try {
-    const r = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/network/exchangerate`, { signal: AbortSignal.timeout(10_000) });
+    const r = await mirrorFetch(`/api/v1/network/exchangerate`, { signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return null;
     const j = (await r.json()) as { current_rate: { cent_equivalent: number; hbar_equivalent: number } };
     const v = j.current_rate.cent_equivalent / j.current_rate.hbar_equivalent / 100;

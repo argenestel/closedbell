@@ -22,7 +22,7 @@ import { liveQuote } from "../dealer/desk.js";
 import { pullFill } from "../dealer/fill.js";
 import { cancelOpenOrder, ordersFor, placeOpenOrder } from "../dealer/open-orders.js";
 import { fillsFor } from "../dealer/pnl.js";
-import { issuerClient, MIRROR } from "../hedera/client.js";
+import { issuerClient, mirrorFetch } from "../hedera/client.js";
 import { SYMBOLS } from "../market/reference.js";
 import { pullDeposit, pullWithdraw } from "../vault/pull.js";
 import { accountOf, challenge, openSession, sessionAddress } from "./session.js";
@@ -39,7 +39,7 @@ const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 let vaultEvm: string | null = null;
 async function vaultEvmAddress(vault: string): Promise<string> {
   if (vaultEvm) return vaultEvm;
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/accounts/${vault}?transactions=false`);
+  const res = await mirrorFetch(`/api/v1/accounts/${vault}?transactions=false`);
   if (!res.ok) throw new Error(`mirror node ${res.status}`);
   // Approvals must name the vault by its EVM alias; the account-number form is rejected as a spender.
   vaultEvm = ((await res.json()) as { evm_address: string }).evm_address;

@@ -10,6 +10,8 @@ loadEnv({ path: resolve(here, "../.env"), override: true, quiet: true });
 
 const Env = z.object({
   HEDERA_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
+  /** A mirror node provider for HEDERA_NETWORK (e.g. Validation Cloud, with its key in the path). Secret: never logged. */
+  HEDERA_MIRROR_URL: z.string().url().optional(),
   // Issuer / treasury: mints test tokens and plays the stock issuer's mint/redeem window on testnet.
   ISSUER_ACCOUNT_ID: z.string().optional(),
   ISSUER_PRIVATE_KEY: z.string().optional(),
