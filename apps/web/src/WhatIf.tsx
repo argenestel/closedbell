@@ -7,29 +7,10 @@ import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { DealerQuote } from "./api";
 import { signed } from "./kit";
-
-function phi(x: number) {
-  const t = 1 / (1 + (0.3275911 * Math.abs(x)) / Math.SQRT2);
-  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2);
-  return x >= 0 ? (1 + y) / 2 : (1 - y) / 2;
-}
+import { outcome } from "./outcome";
 
 export function useOutcome(q: DealerQuote | null, side: "buy" | "sell") {
-  return useMemo(() => {
-    if (!q?.ok || !q.fairValue || !q.tokens || q.bid == null || q.ask == null || !q.notionalUsd) return null;
-    const F = q.fairValue, T = q.tokens, N = q.notionalUsd;
-    const h = (q.outlook?.openHalfSpreadBps ?? 15) / 10_000;
-    const sd = (q.outlook?.moveSdPct ?? 0) / 100;
-    const hasSd = sd >= 0.0005;
-    // Buying: sell back to the desk at the open at P·(1−h). Selling: compared with selling at the open instead.
-    const pnlAt = (P: number) => (side === "buy" ? T * P * (1 - h) - N : N - T * P * (1 - h));
-    const breakEven = side === "buy" ? q.ask / (1 - h) : q.bid / (1 - h);
-    const z = hasSd ? Math.log(breakEven / F) / sd : null;
-    const chance = z == null ? null : side === "buy" ? 1 - phi(z) : phi(z);
-    const step = hasSd ? sd : 0.02;
-    const span = Math.max(2.5 * step, Math.abs(Math.log(breakEven / F)) * 1.5);
-    return { F, sd, hasSd, step, breakEven, chance, pnlAt, lo: F * Math.exp(-span), hi: F * Math.exp(span), openBps: h * 10_000, moveNeeded: breakEven / F - 1 };
-  }, [q, side]);
+  return useMemo(() => outcome(q, side), [q, side]);
 }
 
 export function WhatIf({ q, symbol, side, closed }: { q: DealerQuote; symbol: string; side: "buy" | "sell"; closed: boolean }) {

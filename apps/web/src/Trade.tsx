@@ -11,6 +11,7 @@ import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Pnl, Row, Section, 
 import { useOutcome, WhatIf } from "./WhatIf";
 import { OnchainLine } from "./Oracle";
 import { OpenOrdersList } from "./OpenOrders";
+import { openEstimate } from "./outcome";
 import { useLive } from "./useLive";
 import { linkProps } from "./route";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
@@ -143,12 +144,15 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   const atOpen = when === "open" && !open && !!openInfo?.enabled && !!nextOpen;
   const ref = deskRow?.fairValue ?? report?.reference.price ?? null;
   const fee = (openInfo?.feeBps ?? 15) / 10_000;
-  const openIfUnchanged = ref != null ? ref * (side === "buy" ? 1 + fee : 1 - fee) : null;
-  const openTokens = openIfUnchanged ? (unit === "tokens" ? entered : side === "buy" ? size / openIfUnchanged : size / ref!) : null;
-  const openUsd = side === "buy" ? size : openTokens != null && openIfUnchanged ? openTokens * openIfUnchanged : null;
+  const est = ref != null && Number.isFinite(entered) ? openEstimate(ref, side, openInfo?.feeBps ?? 15, unit === "tokens" ? { tokens: entered } : { usd: entered }) : null;
+  const openIfUnchanged = est?.price ?? null;
+  const openTokens = est?.tokens ?? null;
+  const openUsd = est?.usd ?? null;
+  // What the order holds now: dollars for a buy (rounded to cents), stock for a sell.
+  const openSize = side === "buy" ? Math.round((openUsd ?? NaN) * 100) / 100 : openUsd ?? NaN;
   const limitPrice = limitStr.trim() === "" ? null : Number(limitStr);
   const limitBad = limitPrice != null && !(limitPrice > 0);
-  const openValid = Number.isFinite(size) && size >= (openInfo?.minUsd ?? 10) && size <= (openInfo?.maxUsd ?? 2_000) && !limitBad;
+  const openValid = Number.isFinite(openSize) && openSize >= (openInfo?.minUsd ?? 10) && openSize <= (openInfo?.maxUsd ?? 2_000) && !limitBad;
   const spreadCost = q?.ok && q.tokens && q.fairValue && price != null ? Math.abs(price - q.fairValue) * q.tokens : null;
 
   async function submit() {
@@ -203,7 +207,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
       let units: bigint, token: string;
       let body: Parameters<typeof walletApi.openOrder>[1];
       if (side === "buy") {
-        const usd = Math.round(size * 100) / 100;
+        const usd = openSize;
         units = BigInt(Math.round(usd * 10 ** cfg.tokens.usd.decimals));
         token = cfg.tokens.usd.evm;
         body = { symbol, side, sizeUsd: usd, limitPrice };
@@ -234,7 +238,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   else if (wallet.me?.deskAccount) cta = { label: "Switch wallet account", disabled: true };
   else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`, onClick: () => void wallet.fund(), disabled: wallet.funding };
   else if (atOpen && !openValid) cta = { label: limitBad ? "Enter a valid limit" : `Enter $${openInfo?.minUsd ?? 10} to $${(openInfo?.maxUsd ?? 2_000).toLocaleString("en-US")}`, disabled: true };
-  else if (atOpen) cta = balance && (side === "buy" ? balance.usd < size : heldTokens < (openTokens ?? 0)) ? { label: side === "buy" ? "Not enough buying power" : `Not enough m${symbol}`, disabled: true } : { label: "Review order", onClick: () => setStep("review"), disabled: false };
+  else if (atOpen) cta = balance && (side === "buy" ? balance.usd < openSize : heldTokens < (openTokens ?? 0)) ? { label: side === "buy" ? "Not enough buying power" : `Not enough m${symbol}`, disabled: true } : { label: "Review order", onClick: () => setStep("review"), disabled: false };
   else if (!valid) cta = { label: "Enter $1 to $2,000", disabled: true };
   else if (overLimit && limit! >= 1) cta = { label: `Use $${Math.floor(limit!)}, the most available`, onClick: () => { setUnit("usd"); setAmount(String(Math.floor(limit!))); }, disabled: false };
   else if (overLimit) cta = { label: side === "buy" ? "None left until the open" : "Desk can't buy right now", disabled: true };
@@ -443,7 +447,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                 <p className="text-lg font-bold">Review your order for the open</p>
                 <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
                   {side === "buy"
-                    ? <>The desk holds your <b className="text-foreground">${(Math.round(size * 100) / 100).toFixed(2)}</b> now. At {etTime(nextOpen!)} it buys m{symbol} at the first live price plus {(fee * 100).toFixed(2)}%.</>
+                    ? <>The desk holds your <b className="text-foreground">${openSize.toFixed(2)}</b> now. At {etTime(nextOpen!)} it buys m{symbol} at the first live price plus {(fee * 100).toFixed(2)}%.</>
                     : <>The desk holds your <b className="text-foreground">{(openTokens ?? 0).toFixed(6)} m{symbol}</b> now. At {etTime(nextOpen!)} it sells them at the first live price minus {(fee * 100).toFixed(2)}%.</>}
                   {limitPrice != null && <> If that’s {side === "buy" ? "above" : "below"} ${limitPrice.toFixed(2)}, you get everything back.</>}
                 </p>
@@ -452,7 +456,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                   {price != null && <Row k="Buying now instead">{`$${price.toFixed(2)} a share`}</Row>}
                   <Row k="Cancel">Any time until {openInfo?.cutoffMin ?? 2} min before</Row>
                 </div>
-                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${(Math.round(size * 100) / 100).toFixed(2)} cbUSD` : `${(openTokens ?? 0).toFixed(6)} m${symbol}`}. It waits in a separate account the desk can only fill or refund from.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${openSize.toFixed(2)} cbUSD` : `${(openTokens ?? 0).toFixed(6)} m${symbol}`}. It waits in a separate account the desk can only fill or refund from.</p>
                 <MoveButton className="mt-5" onClick={() => void submitOpen()}>Place order for the open</MoveButton>
                 <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit order</button>
               </motion.div>
@@ -470,7 +474,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                   {outcome && <Row k="Break-even at the open">${outcome.breakEven.toFixed(2)}</Row>}
                   {outcome?.chance != null && <Row k="Chance of reaching it">{Math.round(outcome.chance * 100)}%</Row>}
                 </div>
-                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${(Math.round(size * 100) / 100).toFixed(2)} cbUSD` : `${(q.tokens ?? 0).toFixed(6)} m${symbol}`}. Then both sides settle in one Hedera transaction.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${openSize.toFixed(2)} cbUSD` : `${(q.tokens ?? 0).toFixed(6)} m${symbol}`}. Then both sides settle in one Hedera transaction.</p>
                 <MoveButton className="mt-5" onClick={() => void submit()}>{side === "buy" ? "Buy" : "Sell"} m{symbol}</MoveButton>
                 <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit order</button>
               </motion.div>

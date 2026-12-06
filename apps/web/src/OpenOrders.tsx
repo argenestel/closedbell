@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { walletApi, type OpenOrder } from "./evm";
 import { etTime, localDateTime } from "./format";
 import { ExtLink, Section } from "./kit";
+import { heldLabel } from "./heldLabel";
 import { hashscanTx } from "./Oracle";
 
 const STATUS: Record<OpenOrder["status"], { label: string; tone: string }> = {
@@ -16,11 +17,6 @@ const STATUS: Record<OpenOrder["status"], { label: string; tone: string }> = {
   cancelled: { label: "Cancelled", tone: "text-muted-foreground" },
   failed: { label: "Didn’t go through", tone: "text-down" },
 };
-
-/** What an order holds, in words: "$100" for a buy, "0.5 mNVDA" for a sell. */
-export function heldLabel(o: Pick<OpenOrder, "side" | "heldUnits" | "symbol">, usdDecimals: number, stockDecimals: number) {
-  return o.side === "buy" ? `$${(Number(o.heldUnits) / 10 ** usdDecimals).toFixed(2)}` : `${(Number(o.heldUnits) / 10 ** stockDecimals).toFixed(6)} m${o.symbol}`;
-}
 
 function detail(o: OpenOrder) {
   if (o.status === "filled" && o.tokens != null && o.price != null) {
