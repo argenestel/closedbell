@@ -49,7 +49,7 @@ export function OnchainPrices({ network }: { network: string }) {
   return (
     <div className="pt-2">
       <p className="border-b py-3.5 text-sm text-muted-foreground">
-        The desk writes each stock’s price, and how far it could really be from it, to a Hedera contract. Lending and trading contracts can read it to value stock tokens while the exchange is closed, when the last real price can be days old. It writes a stock when its price moves {o.rules.priceMoveBps / 100}%, its band changes by a quarter, the exchange opens or closes, or {o.rules.heartbeatOpenMin} minutes pass while open ({o.rules.heartbeatClosedMin / 60} hours while closed).
+        Each stock’s price and how far off it could be, written to a Hedera contract that lending contracts can read.
       </p>
       <Stats cols={4} items={[
         { k: "Contract", v: <ExtLink href={hashscanContract(network, o.contract.contractId)}>{o.contract.contractId}</ExtLink> },

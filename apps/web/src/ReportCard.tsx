@@ -59,7 +59,7 @@ function Graded({ card, network }: { card: Card["cards"][number]; network: strin
   );
 }
 
-/** Position agent tab: what the desk carries into the next open, then how each open graded it. */
+/** Activity: what the desk carries into the next open, then how each open graded it. */
 export function ReportCardSection({ network }: { network: string }) {
   const rc = useLive(api.reportCard, 60_000).data;
   if (!rc) return null;
@@ -68,8 +68,7 @@ export function ReportCardSection({ network }: { network: string }) {
     <>
       {rc.carrying.length > 0 && (
         <>
-          <p className="mt-8 border-b pb-2 text-sm font-bold text-muted-foreground">Carrying into the open, {etTime(rc.carrying[0].forOpen)}</p>
-          <p className="py-3 text-sm text-muted-foreground">When the exchange opens, the desk grades each of these against the opening price: whether the spread covered the gap, how many bands it moved, what holding more or less than normal made or saved, and whether the analyst’s rating fit the move. The position agent reads the result before its next decision.</p>
+          <p className="border-b pb-2 text-sm font-bold text-muted-foreground">Carrying into the open, {etTime(rc.carrying[0].forOpen)}. Graded against the first real price.</p>
           <ul className="divide-y">
             {rc.carrying.map((c) => (
               <li key={c.symbol} className="flex items-start justify-between gap-6 py-3">
@@ -86,7 +85,7 @@ export function ReportCardSection({ network }: { network: string }) {
           </ul>
         </>
       )}
-      <p className="mt-8 border-b pb-2 text-sm font-bold text-muted-foreground">{last ? `Report card, open of ${localDateTime(last.open)}` : "Report card"}</p>
+      <p className="mt-8 border-b pb-2 text-sm font-bold text-muted-foreground">{last ? `Graded, open of ${localDateTime(last.open)}` : "Last graded open"}</p>
       {last ? <Graded card={last} network={network} /> : <Empty>The first report card comes a few minutes after the next open.</Empty>}
     </>
   );

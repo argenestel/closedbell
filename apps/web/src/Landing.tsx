@@ -5,6 +5,7 @@ import { Logo, ThemeToggle } from "./brand";
 import { LineChart } from "./chart";
 import { duration } from "./format";
 import { Change, CopyButton, ExtLink, moveStyle, Num } from "./kit";
+import { EarnSteps, WeekStrip } from "./viz";
 import { NAMES } from "./names";
 import { linkProps, navigate } from "./route";
 import { useLive, useNow } from "./useLive";
@@ -77,13 +78,13 @@ export function Landing() {
           <div>
             <h1 className="max-w-[12ch] text-[48px] leading-[1.02] font-extrabold tracking-[-0.03em] sm:text-[68px]">Trade stocks after the bell.</h1>
             <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
-              Firm prices on tokenized US stocks through nights, weekends and holidays, when the stock itself can't trade. See your break-even before you buy. Every trade settles on Hedera in one transaction.
+              Buy and sell tokenized US stocks at night, on weekends and on holidays. Settled on Hedera.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading</a>
-              <a className={cn(pill, "border hover:bg-accent")} {...linkProps("/vault")}>Earn the spread</a>
+              <a className={cn(pill, "border hover:bg-accent")} {...linkProps("/vault")}>Earn</a>
             </div>
-            <p className="mt-6 text-sm text-muted-foreground">{open ? "The exchange is open now." : next ? `The exchange is closed. It opens in ${duration(Date.parse(next.at) - now.getTime())}, and the desk is quoting now.` : "The desk quotes around the clock."}</p>
+            <p className="mt-6 text-sm text-muted-foreground">{open ? "Exchange open now" : next ? `Exchange opens in ${duration(Date.parse(next.at) - now.getTime())}. Trading now.` : "Trading around the clock"}</p>
           </div>
 
           <a {...linkProps(sym ? `/trade/${sym}` : "/trade")} style={moveStyle(ch == null ? null : ch >= 0)} className="block rounded-3xl border p-7 no-underline shadow-[0_20px_60px_-20px_rgb(0_0_0/0.18)] transition-transform hover:-translate-y-0.5">
@@ -99,23 +100,27 @@ export function Landing() {
           </a>
         </section>
 
-        <section className="border-t py-16">
-          <h2 className="max-w-[24ch] text-[32px] font-bold tracking-tight">Stock tokens are already on Hedera. Almost nobody can trade them.</h2>
-          <p className="mt-3 max-w-[60ch] text-lg leading-relaxed text-muted-foreground">
-            Robinhood stock tokens exist on Hedera mainnet, but a pool that holds a stock can't follow the stock while it isn't trading. Every time it reopens somewhere else, the first trader takes the difference from whoever provided the liquidity. So nobody provides it.
-          </p>
-          <dl className="mt-10 grid gap-8 sm:grid-cols-3">
-            <div><dt className="text-muted-foreground">Robinhood stock tokens on Hedera mainnet</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{realValue ? `$${Math.round(realValue / 1000)}k` : "—"}</dd></div>
-            <div><dt className="text-muted-foreground">Liquidity in the only pool that trades one</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{real?.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
-            <div><dt className="text-muted-foreground">That pool's NVDA price vs the real one</dt><dd className={cn("mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}>{real?.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
+        {reports[0]?.week && (
+          <section className="border-t py-16">
+            <h2 className="text-[32px] font-bold tracking-tight">The market closes. ClosedBell doesn’t.</h2>
+            <div className="mt-10"><WeekStrip week={reports[0].week} now={now} /></div>
+          </section>
+        )}
+
+        <section id="earn" className="scroll-mt-20 border-t py-16" style={moveStyle(true)}>
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <h2 className="text-[32px] font-bold tracking-tight">Earn from every trade</h2>
+            <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps("/vault")}>Start earning</a>
+          </div>
+          <dl className="mt-8 grid grid-cols-2 gap-6 sm:max-w-xl">
+              <div><dt className="text-muted-foreground">Fee yield so far</dt><dd className="text-[44px] leading-none font-extrabold tracking-tight text-up tabular-nums">{e?.fees.apr != null ? `${(e.fees.apr * 100).toFixed(1)}%` : "—"}</dd></div>
+              <div><dt className="text-muted-foreground">Kept from traders</dt><dd className="text-[44px] leading-none font-extrabold tracking-tight tabular-nums">{e ? `$${e.fees.spreadUsd.toFixed(2)}` : "—"}</dd></div>
           </dl>
-          <p className="mt-6 text-sm text-muted-foreground">
-            Read live from Hedera mainnet: {real ? real.tokens.map((t) => `${t.supply} ${t.symbol}`).join(", ") : "NVDA, AAPL, TSLA and SPY tokens"}, and the {real?.pool.venue ?? "SaucerSwap"} {real?.pool.pair ?? "HBAR/NVDA"} pool{real && <> (<ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>)</>}. ClosedBell prices the closed hours, so whoever provides liquidity earns the spread instead of losing it.
-          </p>
+          <div className="mt-12"><EarnSteps spreadPct={e?.volume.avgSpreadBps != null ? e.volume.avgSpreadBps / 100 : null} vaultUsd={e?.bookValueUsd} navPerShare={e?.navPerShare} /></div>
         </section>
 
         <section className="border-t py-16">
-          <h2 className="text-[32px] font-bold tracking-tight">Eight stocks, quoted around the clock</h2>
+          <h2 className="text-[32px] font-bold tracking-tight">Eight stocks</h2>
           <ul className="mt-6 grid gap-x-12 sm:grid-cols-2">
             {reports.map((r) => {
               const c = change(r);
@@ -131,42 +136,20 @@ export function Landing() {
           </ul>
         </section>
 
-        <section id="how" className="scroll-mt-20 border-t py-16" style={moveStyle(true)}>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <h2 className="text-[32px] font-bold tracking-tight">How it works</h2>
-            <a {...linkProps("/how")} className="font-bold text-move no-underline hover:underline">Read the full guide</a>
-          </div>
-          <ol className="mt-10 grid gap-10 md:grid-cols-3">
-            {[
-              ["The stock stops trading", "Overnight, over the weekend and on holidays, the desk keeps quoting from the last real price, with a spread that widens the longer the stock has been shut."],
-              ["You see the outcome first", "Before you buy, drag the opening price and see what you'd make or lose, with your break-even and the odds of reaching it."],
-              ["One Hedera transaction", "Approve exactly the amount in your wallet. Your side and the desk's side settle together, or not at all."],
-            ].map(([t, d], i) => (
-              <li key={t}>
-                <p className="text-5xl font-extrabold text-move">{i + 1}</p>
-                <p className="mt-4 text-xl font-bold">{t}</p>
-                <p className="mt-2 leading-relaxed text-muted-foreground">{d}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section id="earn" className="grid scroll-mt-20 items-center gap-10 border-t py-16 md:grid-cols-2" style={moveStyle(true)}>
-          <div>
-            <h2 className="text-[32px] font-bold tracking-tight">Or be the other side</h2>
-            <p className="mt-3 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">The vault takes the other side of every trade and keeps the spread. Deposit cbUSD for shares and withdraw any time.</p>
-            <a className={cn(pill, "mt-7 border hover:bg-accent")} {...linkProps("/vault")}>See the vault</a>
-          </div>
-          <div className="md:text-right">
-            <p className="text-[72px] leading-none font-extrabold tracking-tight text-up">{e?.fees.apr != null ? `${(e.fees.apr * 100).toFixed(1)}%` : "—"}</p>
-            <p className="mt-2 text-muted-foreground">fee yield a year, from what the vault has earned so far</p>
-          </div>
+        <section className="border-t py-16">
+          <h2 className="text-[32px] font-bold tracking-tight">Stock tokens on Hedera mainnet today</h2>
+          <dl className="mt-10 grid gap-8 sm:grid-cols-3">
+            <div><dt className="text-muted-foreground">Robinhood stock tokens issued</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{realValue ? `$${Math.round(realValue / 1000)}k` : "—"}</dd></div>
+            <div><dt className="text-muted-foreground">Liquidity to trade them</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{real?.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
+            <div><dt className="text-muted-foreground">That pool’s NVDA price is off by</dt><dd className={cn("mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}>{real?.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
+          </dl>
+          {real && <p className="mt-6 text-sm text-muted-foreground">Read live from the {real.pool.venue} {real.pool.pair} pool, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>.</p>}
         </section>
 
         <section id="agents" className="grid scroll-mt-20 gap-10 border-t py-16 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div>
             <h2 className="text-[32px] font-bold tracking-tight">Built for agents too</h2>
-            <p className="mt-3 text-lg leading-relaxed text-muted-foreground">The same prices over HTTP.{signalHbar != null && ` The after-hours risk signal costs ${signalHbar} HBAR a call over x402.`} Contracts can read each stock’s price and uncertainty band on-chain, so a lender can value stock tokens over a weekend.</p>
+            <p className="mt-3 text-lg leading-relaxed text-muted-foreground">Same prices over HTTP{signalHbar != null && `; the risk signal is ${signalHbar} HBAR a call over x402`}.</p>
             <p className="mt-5 flex gap-6"><ExtLink href="/llms.txt">llms.txt</ExtLink><ExtLink href="/.well-known/agent.json">Agent card</ExtLink></p>
           </div>
           <div className="relative min-w-0 rounded-2xl bg-secondary">

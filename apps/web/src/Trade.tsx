@@ -8,6 +8,7 @@ import { api, type DealerQuote, type DealerStatus, type PricePoint, type Session
 import { LineChart } from "./chart";
 import { age, etTime, localDateTime } from "./format";
 import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Pnl, Row, Section, SPRING, Stats, TextTabs } from "./kit";
+import { Chips, Toggle } from "./viz";
 import { useOutcome, WhatIf } from "./WhatIf";
 import { OnchainLine } from "./Oracle";
 import { OpenOrdersList } from "./OpenOrders";
@@ -58,7 +59,6 @@ const RANGES = [
   { v: "1w", l: "1W", n: 5 },
 ] as const;
 type RangeV = (typeof RANGES)[number]["v"];
-const PRESETS = [50, 100, 500, 1000];
 
 type Step = "edit" | "review" | "working" | "done";
 
@@ -126,6 +126,28 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
     const t = setTimeout(() => void refresh(), Math.max(500, Date.parse(quote.expiresAt) - Date.now()));
     return () => clearTimeout(t);
   }, [quote, step, refresh]);
+
+  // Quick picks: a buy offers set sizes, a sell offers parts of what you hold.
+  const [pick, setPick] = useState<string | null>(null);
+  useEffect(() => setPick(null), [symbol, side]);
+  const buyMax = Math.max(0, Math.min(balance?.usd ?? 2_000, 2_000, limit ?? 2_000));
+  const picks = side === "sell" && heldTokens > 0
+    ? [{ v: "0.25", l: "25%" }, { v: "0.5", l: "Half" }, { v: "0.75", l: "75%" }, { v: "1", l: "All" }]
+    : unit === "usd" ? [{ v: "100", l: "$100" }, { v: "500", l: "$500" }, { v: "1000", l: "$1,000" }, { v: "max", l: "Max" }]
+    : [{ v: "0.5", l: "½" }, { v: "1", l: "1" }, { v: "2", l: "2" }, { v: "5", l: "5" }];
+  function choose(v: string) {
+    setPick(v);
+    if (side === "sell" && heldTokens > 0) {
+      const t = Math.floor(heldTokens * Number(v) * 1e6) / 1e6;
+      setAmount(unit === "tokens" ? String(t) : String(Math.floor(t * (unitPrice ?? 0) * 100) / 100));
+    } else if (v === "max") setAmount(String(Math.floor(buyMax)));
+    else setAmount(v);
+  }
+  function switchUnit(u: "usd" | "tokens") {
+    if (unitPrice && entered > 0) setAmount(u === "tokens" ? String(+(entered / unitPrice).toFixed(6)) : String(+(entered * unitPrice).toFixed(2)));
+    setUnit(u);
+    setPick(null);
+  }
 
   const pending = valid && (debounced.size !== size || debounced.side !== side || debounced.symbol !== symbol);
   const q = valid ? quote : null;
@@ -299,20 +321,6 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
           </Section>
         )}
 
-        {atOpen && price != null && openIfUnchanged != null && (
-          <Section title="Now or at the open">
-            <Stats cols={2} items={[
-              { k: side === "buy" ? "Buy now" : "Sell now", v: `$${price.toFixed(2)} a share` },
-              { k: "At the open, if unchanged", v: `$${openIfUnchanged.toFixed(2)} a share` },
-              { k: "Overnight risk now", v: "Yours, from now to the open" },
-              { k: "Overnight risk at the open", v: "None: you pay the open" },
-            ]} />
-            <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-              Buying now costs the after-hours spread, because the desk carries the risk of where m{symbol} opens. An order for the open skips that: you pay {side === "buy" ? "the opening price plus" : "the opening price minus"} {(fee * 100).toFixed(2)}%, wherever it opens, and a limit protects you from a big move.
-            </p>
-          </Section>
-        )}
-
         {!atOpen && q?.ok && (
           <Section title={side === "buy" ? "Before you buy" : "Before you sell"} right={outcome ? `Break-even $${outcome.breakEven.toFixed(2)}` : undefined}>
             <WhatIf q={q} symbol={symbol} side={side} closed={!open} />
@@ -324,15 +332,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
             { k: "Desk buys at", v: deskRow?.bid != null ? `$${deskRow.bid.toFixed(2)}` : "—" },
             { k: "Desk sells at", v: deskRow?.ask != null ? `$${deskRow.ask.toFixed(2)}` : "—" },
             { k: "Spread", v: deskRow?.halfSpreadBps != null ? `±${(deskRow.halfSpreadBps / 100).toFixed(2)}%` : "—" },
-            { k: "Previous close", v: prev ? `$${prev.toFixed(2)}` : "—" },
-            { k: "Last real price", v: report ? `${age(report.reference.ageSec)} ago` : "—" },
-            { k: "Desk can sell", v: deskRow?.maxBuyUsd != null ? `$${deskRow.maxBuyUsd.toFixed(0)}` : "—" },
           ]} />
-          <p className="mt-5 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-            {open
-              ? "The exchange is open, so the price is live and the spread is small."
-              : `The exchange is closed. The desk keeps quoting from the last real price, and the spread widens the longer it has been, because m${symbol} could open somewhere else.`}
-          </p>
+          {!open && <p className="mt-4 text-[15px] text-muted-foreground">The spread widens the longer the exchange is closed.</p>}
           <OnchainLine symbol={symbol} network={network} />
         </Section>
 
@@ -386,24 +387,14 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                     </div>
                   </div>
                 ) : <Row k="Order type" className="mt-4">Market</Row>}
-                <Row k="Buy in">
-                  <select value={unit} onChange={(e) => { const u = e.target.value as "usd" | "tokens"; if (unitPrice && entered > 0) setAmount(u === "tokens" ? String(+(entered / unitPrice).toFixed(6)) : String(+(entered * unitPrice).toFixed(2))); setUnit(u); }} className="rounded-lg bg-secondary px-2 py-1 text-sm font-semibold">
-                    <option value="usd">Dollars</option>
-                    <option value="tokens">Shares</option>
-                  </select>
-                </Row>
-                <div className="flex items-center justify-between gap-4 py-2">
-                  <label htmlFor="order-size" className="text-muted-foreground">{unit === "usd" ? "Amount" : "Shares"}</label>
+                <div className="flex items-center justify-between gap-3 pt-2 pb-2">
+                  <Toggle label="Order in" value={unit} onChange={switchUnit} options={[{ v: "usd", l: "$" }, { v: "tokens", l: "Shares" }]} />
                   <div className="flex w-40 items-center rounded-lg bg-secondary px-3 py-2 focus-within:ring-2 focus-within:ring-move">
                     {unit === "usd" && <span className="text-muted-foreground">$</span>}
-                    <input id="order-size" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} className="w-full min-w-0 bg-transparent text-right text-lg font-semibold tabular-nums outline-none" />
+                    <input id="order-size" aria-label={unit === "usd" ? "Amount in dollars" : "Number of shares"} inputMode="decimal" value={amount} onChange={(e) => { setPick(null); setAmount(e.target.value.replace(/[^0-9.]/g, "")); }} className="w-full min-w-0 bg-transparent text-right text-lg font-semibold tabular-nums outline-none" />
                   </div>
                 </div>
-                {unit === "usd" && (
-                  <div className="flex justify-end gap-1.5 pb-2">
-                    {PRESETS.map((p) => <button key={p} onClick={() => setAmount(String(p))} className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", entered === p ? "bg-move text-white dark:text-black" : "bg-secondary text-muted-foreground hover:text-foreground")}>${p.toLocaleString("en-US")}</button>)}
-                  </div>
-                )}
+                <div className="pb-1"><Chips label="Quick amounts" options={picks} active={pick} onPick={choose} /></div>
                 {atOpen ? (
                   <>
                     <div className="flex items-center justify-between gap-4 py-2">

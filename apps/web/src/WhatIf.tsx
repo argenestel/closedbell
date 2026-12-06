@@ -67,8 +67,8 @@ export function WhatIf({ q, symbol, side, closed }: { q: DealerQuote; symbol: st
         ))}
       </div>
       <p className="mt-4 text-sm text-muted-foreground">
-        {m.chance != null && <>About <b className="text-foreground">{Math.round(m.chance * 100)}%</b> of the time m{symbol} {side === "buy" ? "opens above" : "opens below"} break-even, judging by its typical {(m.sd * 100).toFixed(1)}% move. </>}
-        Uses the desk's {(m.openBps / 100).toFixed(2)}% open-hours spread. An estimate, not a forecast.
+        {m.chance != null && <>It {side === "buy" ? "opens above" : "opens below"} break-even about <b className="text-foreground">{Math.round(m.chance * 100)}%</b> of the time. </>}
+        An estimate, not a forecast.
       </p>
     </div>
   );

@@ -102,6 +102,9 @@ export async function currentBook(): Promise<Book> {
 }
 
 /** Both the RFQ and the risk/status views apply the rails to the same marked inventory. */
+/** What the vault aims to hold of a stock: half the book spread across the stocks, times the position agent's stance. */
+export const targetUsdFor = (bookValueUsd: number, symbol: Symbol) => (bookValueUsd / (2 * SYMBOLS.length)) * targetMultiplier(symbol);
+
 function bookQuote(ctx: MarkedBook, symbol: Symbol, side: TakerSide, sizeUsd: number): Quote {
   const { book, bookValueUsd } = ctx;
   const paused = analystPause(symbol, ctx.markets[symbol].now);
@@ -113,7 +116,7 @@ function bookQuote(ctx: MarkedBook, symbol: Symbol, side: TakerSide, sizeUsd: nu
     tokens, cashUsd: book.cashUsd, bookValueUsd,
     dailyPnlUsd: book.dailyPnlUsd, dailyLossLimitUsd: book.dailyLossLimitUsd,
     // Lean toward the position agent's target: while the issuer is closed, quotes are the only way to get there.
-    targetUsd: (bookValueUsd / (2 * SYMBOLS.length)) * targetMultiplier(symbol),
+    targetUsd: targetUsdFor(bookValueUsd, symbol),
   }, { side, sizeUsd }, config);
   if (!q.ok) return q;
   // Check the actual quantity at the quoted price as well as quote()'s fair-value sizing check.
@@ -200,6 +203,7 @@ export async function deskStatus() {
       reasons: [...new Set([...ask.reasons, ...bid.reasons])],
       inventoryTokens: book.tokens[symbol] ?? 0,
       inventoryValueUsd: (book.tokens[symbol] ?? 0) * ctx.prices[symbol],
+      targetUsd: targetUsdFor(bookValueUsd, symbol),
       maxBuyUsd, maxSellUsd,
     };
   });
