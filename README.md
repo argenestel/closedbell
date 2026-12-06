@@ -19,7 +19,7 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 | HCS decision tape | `0.0.11684073` |
 | HCS revenue and cost ledger (hourly) | `0.0.11722149` |
 | HCS agent profile (HCS-14 UAID) | `0.0.11722150` |
-| ClosedBellMarks (on-chain stock marks) | `0.0.11753911` (`0x…b359b7`) |
+| ClosedBellMarks (on-chain stock marks, source verified on Sourcify) | `0.0.11753911` (`0x…b359b7`) |
 
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
@@ -80,7 +80,7 @@ Closed-market spreads are fitted to 2 years of real close→open gaps: the gap b
 
 ## Layout
 - `apps/agent` — Hono API: `src/dealer` (quote, fill, risk, pnl, issuer), `src/vault`, `src/market` (session clocks from Pyth schedules, reference prices), `src/saucerswap` (mainnet pool reads), `src/sdk/client.ts` (taker SDK for other agents).
-- `contracts` — `ClosedBellMarks.sol` and its Foundry tests (`forge test`); `pnpm --filter @closedbell/agent setup:oracle` deploys it from the vault account.
+- `contracts` — `ClosedBellMarks.sol` and its Foundry tests (`forge test`); `pnpm --filter @closedbell/agent setup:oracle` deploys it from the vault account. Verify a deployment with `forge verify-contract --verifier sourcify --chain-id 296 <address> src/ClosedBellMarks.sol:ClosedBellMarks` (HashScan reads Sourcify).
 - `apps/web` — the app: Trade, Vault, Activity, Pools, Books. Theme and component catalog in `docs/ui-components.json`.
 - `docs/` — strategy, build briefs, research.
 
