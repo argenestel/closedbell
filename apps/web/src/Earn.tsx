@@ -8,20 +8,13 @@ import { LineChart } from "./chart";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import { localDateTime } from "./format";
 import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Row, RowsSkeleton, Section, SPRING, Stats, TextTabs } from "./kit";
-import { NAMES } from "./names";
 import { useLive } from "./useLive";
-import { Bars, Chips, EarnSteps, Split, TargetBar } from "./viz";
+import { linkProps } from "./route";
+import { Chips, EarnSteps, Split } from "./viz";
 import type { Wallet } from "./WalletButton";
-import { byDay, STANCE } from "./words";
 
 const pct = (x: number | null | undefined, dp = 1) => (x == null || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(dp)}%`);
 const money = (x: number, dp = 2) => x.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: dp, maximumFractionDigits: dp });
-
-// Daily volume slider runs on a log scale from $100 to $250,000.
-const V_MIN = Math.log10(100);
-const V_MAX = Math.log10(250_000);
-const toVolume = (s: number) => Math.round(10 ** (V_MIN + (V_MAX - V_MIN) * s) / 10) * 10;
-const toSlider = (v: number) => Math.min(1, Math.max(0, (Math.log10(Math.max(100, v)) - V_MIN) / (V_MAX - V_MIN)));
 
 /** Fee yield at a daily volume: income earned so far scaled by volume, less running costs, over the vault plus the deposit. */
 function feeYield(e: VaultEarnings, volumePerDay: number, extraUsd: number) {
@@ -30,24 +23,6 @@ function feeYield(e: VaultEarnings, volumePerDay: number, extraUsd: number) {
   const costs = e.fees.costsUsd * perYear;
   const scale = e.volume.perDayUsd > 0 ? volumePerDay / e.volume.perDayUsd : 0;
   return (income * scale - costs) / (e.bookValueUsd + extraUsd);
-}
-
-function Estimate({ e, deposit }: { e: VaultEarnings; deposit: number }) {
-  const [volume, setVolume] = useState(() => Math.max(100, e.volume.perDayUsd));
-  const apr = feeYield(e, volume, deposit);
-  const yearly = deposit * apr;
-  return (
-    <div>
-      <p className={cn("text-[40px] leading-tight font-bold tracking-tight", yearly >= 0 ? "text-up" : "text-down")}><Num value={yearly / 12} /> <span className="text-xl font-semibold text-muted-foreground">a month</span></p>
-      <p className="text-[15px] text-muted-foreground">if traders do <b className="text-foreground tabular-nums">{money(volume, 0)}</b> a day ({pct(apr)} a year)</p>
-      <input type="range" className="range mt-6" min={0} max={1} step={0.001} value={toSlider(volume)} onChange={(ev) => setVolume(toVolume(Number(ev.target.value)))} style={{ ["--fill" as string]: `${toSlider(volume) * 100}%` }} aria-label="Daily trading volume" />
-      <div className="mt-2 flex justify-between text-xs text-muted-foreground tabular-nums">
-        <span>$100 a day</span>
-        <button className="font-semibold hover:text-foreground" onClick={() => setVolume(Math.max(100, e.volume.perDayUsd))}>Today’s pace, {money(e.volume.perDayUsd, 0)}</button>
-        <span>$250k a day</span>
-      </div>
-    </div>
-  );
 }
 
 /** Kept from traders, plus signals, less running costs, over the vault: the yield as a sum you can check. */
@@ -77,9 +52,6 @@ type Step = "edit" | "review" | "working" | "done";
 
 export function Earn({ nav, navError, wallet, network, onChanged }: { nav: VaultNav | null; navError?: string | null; wallet: Wallet; network: string; onChanged: () => void }) {
   const earnings = useLive(api.earnings, 60_000);
-  const pnl = useLive(api.pnl, 60_000).data;
-  const dealer = useLive(api.dealer, 30_000).data;
-  const agent = useLive(api.agent, 60_000).data;
   const e = earnings.data;
   const [mode, setMode] = useState<"deposit" | "withdraw">("deposit");
   const [amount, setAmount] = useState("1000");
@@ -100,13 +72,11 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
     const pts = (e?.history ?? []).map((p) => ({ t: Date.parse(p.at), p: p.navPerShare }));
     return pts.length > 2 && pts[1]!.t - pts[0]!.t > 24 * 3_600_000 ? pts.slice(1) : pts;
   }, [e]);
-  const days = useMemo(() => byDay(pnl?.fills ?? [], e?.since), [pnl, e?.since]);
   const ret = e?.shareReturn.sinceLaunch;
   const avail = mode === "deposit" ? b?.usd ?? 0 : myShares;
   const exitFee = (e?.exitFeeBps ?? 10) / 10_000;
   const stockUsd = nav ? nav.positions.reduce((s, p) => s + p.valueUsd, 0) : 0;
-  const holdings = (dealer?.symbols ?? []).map((r) => ({ ...r, stance: agent?.stances.find((x) => x.symbol === r.symbol)?.stance ?? "normal" }));
-  const holdMax = Math.max(1, ...holdings.map((r) => Math.max(r.inventoryValueUsd, r.targetUsd ?? 0)));
+  const monthly = e && valid && mode === "deposit" ? (n * feeYield(e, e.volume.perDayUsd, n)) / 12 : null;
 
   const amountChips = mode === "deposit"
     ? [{ v: "100", l: "$100" }, { v: "500", l: "$500" }, { v: "1000", l: "$1,000" }, { v: "max", l: "Max" }]
@@ -179,40 +149,16 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
 
         <Section title="Why the yield moves" right={e ? `${e.volume.trades} trades so far` : undefined}>
           {e ? <YieldSum e={e} /> : <RowsSkeleton />}
-          {days.length > 0 && (
-            <div className="mt-8">
-              <Bars data={days.map((d) => ({ key: d.key, label: d.label, value: d.kept, tip: <>kept on {d.label}, from {d.trades} trade{d.trades === 1 ? "" : "s"}</> }))} height={120} format={(v) => money(v)} label="Spread the vault kept each day" totalTip={`kept from traders in ${days.length} days; point at a day for its share`} />
-              <p className="mt-4 text-[15px] text-muted-foreground">Each trade adds to the yield. Days without trades, and running costs every hour, pull it down.</p>
-            </div>
-          )}
         </Section>
 
         <Section title="What the vault holds" right={nav ? money(nav.bookValueUsd, 0) : undefined}>
           {nav ? (
             <>
               <Split parts={[{ label: "Cash", value: nav.cashUsd, className: "bg-up" }, { label: "Stock", value: stockUsd, className: "bg-night" }]} />
-              <p className="mt-4 text-[15px] text-muted-foreground">Cash pays anyone who sells to the vault. Stock is sold to buyers. The vault aims for about half in stock, and the AI cuts that before weekends and risky opens.</p>
-              {holdings.length > 0 && (
-                <ul className="mt-5 divide-y">
-                  {holdings.map((r) => (
-                    <li key={r.symbol} className="grid grid-cols-[5.5rem_minmax(0,1fr)_6.5rem] items-center gap-4 py-3 sm:grid-cols-[9rem_minmax(0,1fr)_7rem]">
-                      <span><span className="block font-semibold">m{r.symbol}</span><span className="block truncate text-xs text-muted-foreground">{NAMES[r.symbol]}</span></span>
-                      <TargetBar value={r.inventoryValueUsd} target={r.targetUsd ?? 0} max={holdMax} />
-                      <span className="text-right"><span className="block font-semibold tabular-nums">{money(r.inventoryValueUsd, 0)}</span><span className={cn("block text-xs font-semibold", STANCE[r.stance].c)}>{STANCE[r.stance].label}</span></span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className="mt-3 flex flex-wrap gap-6 text-xs text-muted-foreground">
-                <span className="flex items-center gap-2"><span className="h-2 w-5 rounded-full bg-night" />Held now</span>
-                <span className="flex items-center gap-2"><span className="h-3 w-0.5 rounded-full bg-foreground" />Target</span>
-              </p>
+              <p className="mt-4 text-[15px] text-muted-foreground">The vault aims for about half in stock, so the share price also moves with stock prices, up or down. <a className="font-semibold whitespace-nowrap text-foreground hover:underline" {...linkProps("/activity")}>See each stock</a></p>
             </>
           ) : navError ? <Empty>Holdings are unavailable right now.</Empty> : <RowsSkeleton rows={5} />}
         </Section>
-
-        <Section title={`What ${money(deposit, 0)} could earn`}>{e ? <Estimate key={Math.round(e.volume.perDayUsd)} e={e} deposit={deposit} /> : <RowsSkeleton />}</Section>
-        <p className="mt-4 text-sm text-muted-foreground">The share price also moves with the stock the vault holds, up or down. Withdraw any time; a {(exitFee * 100).toFixed(2)}% exit fee stays in the vault.</p>
       </div>
 
       {step === "edit" && (
@@ -236,6 +182,7 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
                 <Chips label={mode === "deposit" ? "Deposit amount" : "Part of your shares"} options={amountChips} active={pick} onPick={choose} />
                 <div className="mt-3 border-t pt-2">
                   <Row k={mode === "deposit" ? "You get" : "You receive"} strong>{!valid || !navPs ? "—" : mode === "deposit" ? `${(n / navPs).toFixed(4)} shares` : money(n * navPs * (1 - exitFee))}</Row>
+                  {monthly != null && <Row k="At today’s pace">≈ {money(monthly)} a month</Row>}
                 </div>
                 {wallet.me?.deskAccount && (
                   <p className="mt-3 rounded-xl bg-secondary px-3 py-2.5 text-sm" role="status">

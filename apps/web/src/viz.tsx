@@ -3,6 +3,7 @@
  * holdings against their target. Plain SVG in the page's colour tokens, so light and dark both work.
  */
 import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const H = 3_600_000;
@@ -51,20 +52,20 @@ export function WeekStrip({ week, now }: { week: { weekStart: string; weekEnd: s
 
 const usd2 = (n: number, dp = 2) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: dp, maximumFractionDigits: dp });
 
-/** A pie with one slice: your part of the vault. */
+/** A small ring with one slice: your part of the vault. */
 function Share({ part }: { part: number }) {
-  const r = 34, c = 2 * Math.PI * r;
+  const r = 15, c = 2 * Math.PI * r;
   return (
-    <svg viewBox="0 0 88 88" className="size-[88px] -rotate-90" aria-hidden>
-      <circle cx="44" cy="44" r={r} fill="none" strokeWidth="14" className="stroke-secondary" />
-      <circle cx="44" cy="44" r={r} fill="none" strokeWidth="14" strokeDasharray={`${Math.max(0.01, Math.min(1, part)) * c} ${c}`} className="stroke-up" />
+    <svg viewBox="0 0 40 40" className="size-9 shrink-0 -rotate-90" aria-hidden>
+      <circle cx="20" cy="20" r={r} fill="none" strokeWidth="6" className="stroke-secondary" />
+      <circle cx="20" cy="20" r={r} fill="none" strokeWidth="6" strokeDasharray={`${Math.max(0.01, Math.min(1, part)) * c} ${c}`} className="stroke-up" />
     </svg>
   );
 }
 
 /**
- * How a deposit earns, as one trade followed through: a trader pays a little over fair value, the vault
- * keeps the difference, your part of the vault is your part of it, and the share price rises. Every
+ * How a deposit earns, as one trade followed through: the vault keeps the spread a trader pays, your
+ * part of the vault is your part of it, and the share price rises. Three steps, one number each. Every
  * number comes from the vault's own figures; `deposit` is what the person typed (or $1,000).
  */
 export function EarnSteps({ spreadPct, deposit = 1000, vaultUsd, navPerShare }: { spreadPct: number | null | undefined; deposit?: number; vaultUsd: number | null | undefined; navPerShare?: number | null }) {
@@ -76,39 +77,27 @@ export function EarnSteps({ spreadPct, deposit = 1000, vaultUsd, navPerShare }: 
   const cut = kept * part;
   const ps = navPerShare ?? 1;
   const psAfter = ps * (1 + kept / vault);
-  const step = "flex flex-col gap-4 border-t-2 pt-5";
-  const head = (n: number, t: string) => <p className="text-[15px] font-bold"><span className="mr-2 text-muted-foreground tabular-nums">{n}</span>{t}</p>;
+  const big = "text-[40px] leading-none font-bold tracking-tight tabular-nums";
+  const steps: { label: string; value: ReactNode; caption: ReactNode }[] = [
+    { label: "A trader pays the spread", value: <p className={cn(big, "text-up")}>+{usd2(kept)}</p>, caption: `kept by the vault on a ${usd2(trade, 0)} trade` },
+    {
+      label: "You own part of the vault",
+      value: <div className="flex items-center gap-3"><p className={big}>{(part * 100).toFixed(1)}%</p><Share part={part} /></div>,
+      caption: <>so <span className="font-semibold text-up tabular-nums">+{usd2(cut, cut < 0.1 ? 3 : 2)}</span> of that trade is yours</>,
+    },
+    { label: "Your shares are worth more", value: <p className={cn(big, "text-up")}>${psAfter.toFixed(4)}</p>, caption: <>up from <span className="tabular-nums">${ps.toFixed(4)}</span></> },
+  ];
   return (
-    <div className="grid gap-x-10 gap-y-8 md:grid-cols-3">
-      <div className={step}>
-        {head(1, "A trader buys after hours")}
-        <dl className="text-[15px] tabular-nums">
-          <div className="flex justify-between py-1"><dt className="text-muted-foreground">Fair price</dt><dd>{usd2(trade)}</dd></div>
-          <div className="flex justify-between border-b py-1"><dt className="text-muted-foreground">They pay</dt><dd>{usd2(trade + kept)}</dd></div>
-          <div className="flex justify-between pt-2 font-bold text-up"><dt>The vault keeps</dt><dd>+{usd2(kept)}</dd></div>
-        </dl>
-      </div>
-      <div className={step}>
-        {head(2, "You own part of the vault")}
-        <div className="flex items-center gap-4">
-          <Share part={part} />
-          <div>
-            <p className="text-[28px] leading-none font-bold tabular-nums">{(part * 100).toFixed(1)}%</p>
-            <p className="mt-1 text-sm text-muted-foreground">{usd2(deposit, 0)} of {usd2(vault, 0)}</p>
-          </div>
-        </div>
-        <p className="text-[15px]">So <b className="text-up tabular-nums">+{usd2(cut, cut < 0.1 ? 3 : 2)}</b> of that trade is yours.</p>
-      </div>
-      <div className={step}>
-        {head(3, "Your shares are worth more")}
-        <div className="flex items-baseline gap-2 tabular-nums">
-          <span className="text-muted-foreground">${ps.toFixed(4)}</span>
-          <span className="text-muted-foreground">to</span>
-          <span className="text-[28px] leading-none font-bold text-up">${psAfter.toFixed(4)}</span>
-        </div>
-        <p className="text-[15px] text-muted-foreground">Every trade, day and night, adds a little. Withdraw whenever you like.</p>
-      </div>
-    </div>
+    <ol className="grid md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-start md:gap-x-6">
+      {steps.map((s, i) => [
+        i > 0 && <li key={`c${i}`} aria-hidden className="hidden md:mt-12 md:block"><ChevronRight className="size-5 text-muted-foreground" strokeWidth={1.5} /></li>,
+        <li key={i} className={cn("py-6 md:py-0", i > 0 && "border-t md:border-t-0")}>
+          <p className="text-[15px] font-semibold"><span className="mr-2 font-normal text-muted-foreground tabular-nums">{i + 1}</span>{s.label}</p>
+          <div className="mt-3">{s.value}</div>
+          <p className="mt-2 text-[15px] text-muted-foreground">{s.caption}</p>
+        </li>,
+      ])}
+    </ol>
   );
 }
 
