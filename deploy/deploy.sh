@@ -37,6 +37,8 @@ if ! command -v caddy >/dev/null; then
 fi
 id caddy >/dev/null 2>&1 || sudo useradd --system --home /var/lib/caddy --shell /usr/sbin/nologin caddy
 sudo mkdir -p /etc/caddy /var/lib/caddy /opt/closedbell && sudo chown -R caddy: /var/lib/caddy && sudo chown "$(id -un):" /opt/closedbell
+# Prefer dropping cache over swapping process memory; a swapping 1 GB box stops answering SSH.
+echo "vm.swappiness=10" | sudo tee /etc/sysctl.d/90-closedbell.conf >/dev/null && sudo sysctl -q -p /etc/sysctl.d/90-closedbell.conf
 if systemctl is-active firewalld >/dev/null 2>&1; then sudo firewall-cmd -q --permanent --add-service=http --add-service=https && sudo firewall-cmd -q --reload; fi
 SETUP
 

@@ -63,13 +63,5 @@ function pick(p: Record<string, unknown>) {
 
 export async function readTape(limit = 50): Promise<{ sequence: number; at: string; message: unknown }[]> {
   if (!env.HCS_TOPIC_ID) return [];
-  const res = await fetch(`${MIRROR[env.HEDERA_NETWORK]}/api/v1/topics/${env.HCS_TOPIC_ID}/messages?order=desc&limit=${limit}`);
-  if (!res.ok) return [];
-  const body = (await res.json()) as { messages: { sequence_number: number; consensus_timestamp: string; message: string }[] };
-  return body.messages.map((m) => {
-    const text = Buffer.from(m.message, "base64").toString("utf8");
-    let message: unknown = text;
-    try { message = JSON.parse(text); } catch {}
-    return { sequence: m.sequence_number, at: new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString(), message };
-  });
+  return readTopic(env.HCS_TOPIC_ID, limit);
 }
