@@ -15,7 +15,7 @@ const bandPct = (bps: number) => `±${(bps / 100).toFixed(2)}%`;
 function statusLine(m: OnchainMark) {
   if (m.status === "open") return "Exchange open, live price";
   if (m.status === "paused") return "Paused, don’t use";
-  if (m.status === "closed") return `Closed, last price ${m.priceTime ? etTime(m.priceTime) : "unknown"}`;
+  if (m.status === "closed") return m.priceTime ? `Closed since ${etTime(m.priceTime)}` : "Closed";
   return "Not posted yet";
 }
 
@@ -62,7 +62,7 @@ export function OnchainPrices({ network }: { network: string }) {
       {marks.length === 0 ? <Empty>Nothing written yet. The first write happens a minute after the desk starts.</Empty> : (
         <ul className="mt-2 divide-y">
           {marks.map((m) => (
-            <li key={m.symbol} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 py-3.5 sm:grid-cols-[10rem_1fr_7rem]">
+            <li key={m.symbol} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 py-3.5 sm:grid-cols-[14rem_1fr_8rem]">
               <span>
                 <span className="block font-semibold">m{m.symbol}</span>
                 <span className="block text-sm text-muted-foreground">{statusLine(m)}</span>
@@ -87,7 +87,7 @@ export function OnchainPrices({ network }: { network: string }) {
             <li key={p.txId} className="flex items-start justify-between gap-6 py-3.5">
               <span className="min-w-0">
                 <span className="block font-semibold">{p.symbols.length === 1 ? `m${p.symbols[0]}` : `${p.symbols.length} stocks`}</span>
-                <span className="block text-sm text-muted-foreground">{p.reason.replace(/first post/g, "first write")}, {localDateTime(p.at)}</span>
+                <span className="block text-sm text-muted-foreground">{p.reason.replace(/first post/g, "first write").replace(/posted by hand/g, "written by hand")}, {localDateTime(p.at)}</span>
               </span>
               <ExtLink href={hashscanTx(network, p.txId)} className="shrink-0 text-sm">{p.feeHbar != null ? `${p.feeHbar.toFixed(2)} HBAR` : "View"}</ExtLink>
             </li>
@@ -109,7 +109,8 @@ function Reading({ o }: { o: Oracle }) {
         {floor != null && <> Right now that values one mNVDA at <span className="font-semibold text-foreground">${floor.toFixed(2)}</span> instead of ${nvda!.price.toFixed(2)}.</>}
       </p>
       <pre className="mt-3 overflow-x-auto rounded-xl bg-background p-4 text-[13px] leading-relaxed"><code>{`ClosedBellMarks marks = ClosedBellMarks(${o.contract!.evmAddress});
-int64 floor = marks.lowerBound("NVDA", 6 hours, 200); // 8 decimals, reverts if stale or paused`}</code></pre>
+// price minus two bands, 8 decimals; reverts if older than 6 hours or paused
+int64 floor = marks.lowerBound("NVDA", 6 hours, 200);`}</code></pre>
       <p className="mt-3 text-sm text-muted-foreground">One signer: the desk, which also trades at these prices. Treat it as the desk’s mark, not a neutral oracle, and cap what depends on it.</p>
     </div>
   );

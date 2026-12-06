@@ -72,7 +72,7 @@ export interface Posted extends Mark { postedAt: number }
 
 /** Why this stock's mark should go on-chain now, or null when the posted one is still good. */
 export function dueReason(prev: Posted | undefined, next: Mark, now: number): string | null {
-  if (!prev) return "first post";
+  if (!prev) return "first write";
   if (prev.status !== next.status) return `now ${next.status}`;
   const moveBps = Math.abs(next.price / prev.price - 1) * 10_000;
   if (moveBps >= RULES.priceMoveBps) return `moved ${(moveBps / 100).toFixed(2)}%`;
@@ -89,6 +89,13 @@ export function dueMarks(prev: Record<string, Posted> | undefined, next: Mark[],
     const reason = dueReason(prev?.[mark.symbol], mark, now);
     return reason ? [{ mark, reason }] : [];
   });
+}
+
+/** "all stocks: heartbeat" or "NVDA moved 0.62%; AAPL, MSFT: heartbeat". */
+export function groupReasons(due: { mark: Mark; reason: string }[]): string {
+  const groups = new Map<string, string[]>();
+  for (const d of due) groups.set(d.reason, [...(groups.get(d.reason) ?? []), d.mark.symbol]);
+  return [...groups].map(([reason, syms]) => `${syms.length === SYMBOLS.length ? "all stocks" : syms.join(", ")}: ${reason}`).join("; ");
 }
 
 export function encodePost(marks: Mark[]): string {
@@ -161,9 +168,10 @@ export async function tickOracle(now = new Date(), force = false): Promise<strin
 
   const marks = await Promise.all(SYMBOLS.map(async (s) => markFor(await marketState(s, now), analystPause(s, now))));
   state.lastCheck = now.toISOString();
-  const due = force ? marks.map((mark) => ({ mark, reason: "posted by hand" })) : dueMarks(state.last, marks, now.getTime());
+  state = load(); // another process (a script) may have written since
+  const due = force ? marks.map((mark) => ({ mark, reason: "written by hand" })) : dueMarks(state.last, marks, now.getTime());
   if (!due.length) { save(); return "no change worth posting"; }
-  const reason = due.map((d) => `${d.mark.symbol} ${d.reason}`).join("; ");
+  const reason = groupReasons(due);
 
   const balance = await deskBalanceHbar();
   if (balance !== null && balance < env.MIN_CASH_RESERVE_HBAR + 1) {
@@ -275,6 +283,7 @@ export async function markHistory(symbol?: Symbol, limit = 100): Promise<MarkLog
 }
 
 export async function oracleView() {
+  state = load();
   const c = oracleContract();
   const marks = c ? await readMarks().catch(() => null) : null;
   const fees = state.posts.map((p) => p.feeHbar ?? 0);

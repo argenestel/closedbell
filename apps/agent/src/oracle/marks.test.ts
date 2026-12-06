@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeBytes32String } from "ethers";
 import type { MarketState } from "../dealer/quote.js";
-import { dueReason, encodePost, MARKS_ABI, markFor, type Mark, type Posted } from "./marks.js";
+import { dueReason, encodePost, groupReasons, MARKS_ABI, markFor, type Mark, type Posted } from "./marks.js";
 
 const now = new Date("2026-12-06T12:00:00Z"); // Sunday
 const market = (over: Partial<MarketState> = {}): MarketState => ({
@@ -36,7 +36,7 @@ const mark: Mark = { symbol: "NVDA", price: 180, bandBps: 300, status: "closed",
 const posted = (over: Partial<Posted> = {}): Posted => ({ ...mark, postedAt: now.getTime() - 60_000, ...over });
 
 test("a stock is posted only when something a reader cares about changed", () => {
-  assert.equal(dueReason(undefined, mark, now.getTime()), "first post");
+  assert.equal(dueReason(undefined, mark, now.getTime()), "first write");
   assert.equal(dueReason(posted(), mark, now.getTime()), null);
   assert.equal(dueReason(posted(), { ...mark, price: 180.5 }, now.getTime()), null);
   assert.match(dueReason(posted(), { ...mark, price: 181.5 }, now.getTime())!, /moved 0.83%/);
@@ -57,4 +57,10 @@ test("the post call encodes tickers as bytes32 and prices with 8 decimals", () =
   assert.equal(decodeBytes32String(ids[0]), "NVDA");
   assert.equal(marks[0].price, 18212345678n);
   assert.equal(Number(marks[0].status), 2);
+});
+
+test("reasons are grouped so a write reads in one line", () => {
+  const syms = ["AAPL", "NVDA", "TSLA", "SPY", "QQQ", "MSFT", "GOOGL", "AMZN"] as const;
+  assert.equal(groupReasons(syms.map((s) => ({ mark: { ...mark, symbol: s }, reason: "heartbeat" }))), "all stocks: heartbeat");
+  assert.equal(groupReasons([{ mark, reason: "moved 0.62%" }, { mark: { ...mark, symbol: "AAPL" }, reason: "heartbeat" }, { mark: { ...mark, symbol: "MSFT" }, reason: "heartbeat" }]), "NVDA: moved 0.62%; AAPL, MSFT: heartbeat");
 });
