@@ -6,25 +6,29 @@ export const MIRROR = {
   mainnet: "https://mainnet-public.mirrornode.hedera.com",
 } as const;
 
-/** A provider answer worth falling back on: throttled, out of credit, refused the key, or broken. */
-const providerFailed = (status: number) => status === 429 || status === 401 || status === 402 || status === 403 || status >= 500;
+/** A public-mirror answer worth retrying elsewhere: throttled or broken. */
+const publicFailed = (status: number) => status === 429 || status >= 500;
 
 /**
- * Reads the mirror node at `path` ("/api/v1/..."). With HEDERA_MIRROR_URL set, that provider goes first and
- * the public mirror answers if it is throttled, refuses the key, errors or can't be reached. The provider's
+ * Reads the mirror node at `path` ("/api/v1/..."). The public mirror goes first. With HEDERA_MIRROR_URL set,
+ * that provider answers only when the public mirror is throttled, errors or can't be reached. The provider's
  * URL carries its key, so it never appears in an error, a log or a response.
  */
 export async function mirrorFetch(path: string, init?: RequestInit, provider = env.HEDERA_MIRROR_URL, doFetch: typeof fetch = fetch): Promise<Response> {
   if (!path.startsWith("/api/v1/")) throw new Error(`mirror path must start with /api/v1/: ${path}`);
-  if (provider) {
-    try {
-      const res = await doFetch(provider.replace(/\/+$/, "") + path, init);
-      if (!providerFailed(res.status)) return res;
-    } catch {
-      if (init?.signal?.aborted) throw new Error(`mirror ${path}: timed out`);
-    }
+  const pub = MIRROR[env.HEDERA_NETWORK] + path;
+  if (!provider) return doFetch(pub, init);
+  try {
+    const res = await doFetch(pub, init);
+    if (!publicFailed(res.status)) return res;
+  } catch (e) {
+    if (init?.signal?.aborted) throw e;
   }
-  return doFetch(MIRROR[env.HEDERA_NETWORK] + path, init);
+  try {
+    return await doFetch(provider.replace(/\/+$/, "") + path, init);
+  } catch {
+    throw new Error(`mirror ${path}: the public mirror and the backup provider both failed`);
+  }
 }
 
 export const HASHSCAN = (path: string) => `https://hashscan.io/${env.HEDERA_NETWORK}/${path}`;
