@@ -154,14 +154,21 @@ export interface X402Status {
 
 export interface RiskEvent { at: string; kind: "state" | "rebalance" | "error"; symbol?: string; mode?: string; reason?: string; side?: string; tokens?: number; cashUsd?: number; txId?: string; hcsTxId?: string }
 
-export interface AnalystView { symbol: string; risk: "none" | "low" | "elevated" | "high"; extraBps: number; pause: boolean; reason: string; at?: string; expiresAt?: string; model?: string; live: boolean }
+export type RiskLevel = "none" | "low" | "elevated" | "high";
+export interface Vote { model: string; label: string; risk: RiskLevel; extraBps: number; pause: boolean; reason: string }
+export interface AnalystView { symbol: string; risk: RiskLevel; extraBps: number; pause: boolean; reason: string; at?: string; expiresAt?: string; model?: string; live: boolean; votes?: Vote[]; agree?: number; of?: number }
+export interface AnalystRun {
+  at: string; ok: boolean; model: string; latencyMs: number; error?: string; inputs?: { headlines: number; earnings: number };
+  panel?: { model: string; label: string; ok: boolean; latencyMs: number; error?: string }[];
+}
 export interface AnalystSummary {
   configured: boolean;
   model: string;
   provider: string;
+  panel?: { model: string; label: string; provider: string }[];
   intervalMin: number;
   views: AnalystView[];
-  lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; inputs?: { headlines: number; earnings: number } } | null;
+  lastRun: AnalystRun | null;
 }
 
 /** POST that returns the JSON body even for 4xx (the desk explains refusals in the body). */

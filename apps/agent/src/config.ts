@@ -39,6 +39,16 @@ const Env = z.object({
   LLM_FALLBACK_MODEL: z.string().optional(),
   LLM_FALLBACK_USD_PER_MTOK_IN: z.coerce.number().default(0),
   LLM_FALLBACK_USD_PER_MTOK_OUT: z.coerce.number().default(0),
+  // Extra models on the primary provider that sit on the analyst panel (comma-separated, e.g. "qwen4-max,glm-5.3").
+  LLM_PANEL_MODELS: z.string().default(""),
+  // xAI (Grok): on the analyst panel, and the last fallback for the position agent. GROK_API_KEY also works.
+  XAI_API_KEY: z.string().optional(),
+  GROK_API_KEY: z.string().optional(),
+  XAI_BASE_URL: z.string().default("https://api.x.ai/v1"),
+  XAI_MODEL: z.string().default("grok-4.6"),
+  // Grok 4.6 list price per million tokens (xAI /v1/language-models).
+  XAI_USD_PER_MTOK_IN: z.coerce.number().default(2),
+  XAI_USD_PER_MTOK_OUT: z.coerce.number().default(6),
   ANALYST_INTERVAL_MIN: z.coerce.number().default(30),
   POSITION_INTERVAL_MIN: z.coerce.number().default(15),
   POSITION_AUTO_USD: z.coerce.number().default(400),

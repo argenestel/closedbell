@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { api, type NetworkInfo, type PnlSummary, type RiskEvent, type Stance } from "./api";
+import { AiPanelTab } from "./AiPanel";
 import { fillEdge, type Fill } from "./fills";
 import { localDateTime } from "./format";
 import { Empty, ExtLink, money, moveStyle, RowsSkeleton, short, Stats, TextTabs } from "./kit";
@@ -91,7 +92,7 @@ function Decisions({ hcsTopic, network }: { hcsTopic?: string; network: string }
     <div className="pt-2">
       {a?.configured && (
         <p className="border-b py-3.5 text-sm text-muted-foreground">
-          AI analyst ({a.model}): {a.views.some((v) => v.live && (v.extraBps > 0 || v.pause)) ? a.views.filter((v) => v.live && (v.extraBps > 0 || v.pause)).map((v) => `m${v.symbol} ${v.reason}`).join("; ") : "no unusual event risk right now."}
+          AI panel ({a.model}): {a.views.some((v) => v.live && (v.extraBps > 0 || v.pause)) ? a.views.filter((v) => v.live && (v.extraBps > 0 || v.pause)).map((v) => `m${v.symbol} ${v.reason}`).join("; ") : "no unusual event risk right now."}
         </p>
       )}
       {!risk.data ? <RowsSkeleton /> : rows.length === 0 ? <Empty>No decisions yet.</Empty> : (
@@ -248,7 +249,7 @@ function PositionAgentTab({ network }: { network: string }) {
 }
 
 export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | null; net: NetworkInfo | null; network: string; onOpenFill: (f: Fill) => void }) {
-  const [tab, setTab] = useState<"trades" | "agent" | "onchain" | "decisions" | "payments">("trades");
+  const [tab, setTab] = useState<"trades" | "agent" | "panel" | "onchain" | "decisions" | "payments">("trades");
   const fills = pnl?.fills ?? [];
   const volume = fills.reduce((s, f) => s + f.notionalUsd, 0);
   return (
@@ -263,10 +264,11 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
         ]} />
       </div>
       <div className="mt-8 border-b">
-        <TextTabs label="Activity" value={tab} onChange={setTab} options={[{ v: "trades", l: "Trades" }, { v: "agent", l: "Position agent" }, { v: "onchain", l: "On-chain prices" }, { v: "decisions", l: "Desk decisions" }, { v: "payments", l: "Agent payments" }]} />
+        <TextTabs label="Activity" value={tab} onChange={setTab} options={[{ v: "trades", l: "Trades" }, { v: "agent", l: "Position agent" }, { v: "panel", l: "AI panel" }, { v: "onchain", l: "On-chain prices" }, { v: "decisions", l: "Desk decisions" }, { v: "payments", l: "Agent payments" }]} />
       </div>
       {tab === "trades" && (pnl ? <Trades fills={fills} onOpen={onOpenFill} /> : <RowsSkeleton rows={6} />)}
       {tab === "agent" && <PositionAgentTab network={network} />}
+      {tab === "panel" && <AiPanelTab />}
       {tab === "onchain" && <OnchainPrices network={network} />}
       {tab === "decisions" && <Decisions hcsTopic={net?.hcsTopic} network={network} />}
       {tab === "payments" && <Payments network={network} />}

@@ -4,8 +4,9 @@
  * The quote engine prices *ordinary* staleness from volatility and time. It cannot know that NVDA
  * reports earnings after tonight's close, that a stock was halted, or that a headline just broke.
  * Every ANALYST_INTERVAL_MIN the analyst reads upcoming earnings (Nasdaq calendar) and fresh
- * headlines (Google News), asks an LLM (DeepSeek by default, any OpenAI-compatible endpoint) to rate
- * event risk per symbol, and turns the answer into extra half-spread or a pause.
+ * headlines (Google News) and asks a panel of LLMs (DeepSeek, Qwen, GLM, Grok; any OpenAI-compatible
+ * endpoint) to rate event risk per symbol. The desk acts on the highest rating at least half of the
+ * models that answered back, so one model alone can't widen or pause a price; every model's call is kept.
  *
  * Guardrails (enforced here, not trusted to the model):
  *   - it can only widen or pause, never tighten;
@@ -28,6 +29,9 @@ import { recordPnlCost } from "./pnl.js";
 export type RiskLevel = "none" | "low" | "elevated" | "high";
 export const MAX_EXTRA_BPS: Record<RiskLevel, number> = { none: 0, low: 20, elevated: 60, high: 150 };
 
+/** One model's call on one stock. */
+export interface Vote { model: string; label: string; risk: RiskLevel; extraBps: number; pause: boolean; reason: string }
+
 export interface AnalystView {
   symbol: Symbol;
   risk: RiskLevel;
@@ -37,6 +41,10 @@ export interface AnalystView {
   at: string;
   expiresAt: string;
   model: string;
+  /** The panel: every model's call, how many rated it exactly this level, and how many answered. */
+  votes?: Vote[];
+  agree?: number;
+  of?: number;
 }
 
 export interface AnalystRun {
@@ -47,6 +55,7 @@ export interface AnalystRun {
   error?: string;
   inputs?: { headlines: number; earnings: number };
   hcsTxIds?: string[];
+  panel?: { model: string; label: string; ok: boolean; latencyMs: number; error?: string }[];
 }
 
 interface State { views: Partial<Record<Symbol, AnalystView>>; runs: AnalystRun[] }
@@ -187,14 +196,77 @@ Respond with JSON only: {"symbols":[{"symbol":"NVDA","risk":"none","extraBps":0,
 type Usage = { prompt_tokens?: number; completion_tokens?: number };
 type Provider = { baseUrl: string; apiKey: string; model: string; inPerM: number; outPerM: number };
 
-/** Primary provider first, then the fallback if one is configured. */
+function primary(): Provider | null {
+  return env.LLM_API_KEY ? { baseUrl: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, model: env.LLM_MODEL, inPerM: env.LLM_USD_PER_MTOK_IN, outPerM: env.LLM_USD_PER_MTOK_OUT } : null;
+}
+
+function grok(): Provider | null {
+  const apiKey = env.XAI_API_KEY ?? env.GROK_API_KEY;
+  return apiKey ? { baseUrl: env.XAI_BASE_URL, apiKey, model: env.XAI_MODEL, inPerM: env.XAI_USD_PER_MTOK_IN, outPerM: env.XAI_USD_PER_MTOK_OUT } : null;
+}
+
+const add = (list: Provider[], p: Provider | null) => { if (p && !list.some((x) => x.model === p.model)) list.push(p); };
+
+/** The fallback chain for single calls (position agent): primary, the configured fallback, then Grok. */
 export function providers(): Provider[] {
   const list: Provider[] = [];
-  if (env.LLM_API_KEY) list.push({ baseUrl: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, model: env.LLM_MODEL, inPerM: env.LLM_USD_PER_MTOK_IN, outPerM: env.LLM_USD_PER_MTOK_OUT });
+  add(list, primary());
   if (env.LLM_FALLBACK_API_KEY && env.LLM_FALLBACK_BASE_URL && env.LLM_FALLBACK_MODEL) {
-    list.push({ baseUrl: env.LLM_FALLBACK_BASE_URL, apiKey: env.LLM_FALLBACK_API_KEY, model: env.LLM_FALLBACK_MODEL, inPerM: env.LLM_FALLBACK_USD_PER_MTOK_IN, outPerM: env.LLM_FALLBACK_USD_PER_MTOK_OUT });
+    add(list, { baseUrl: env.LLM_FALLBACK_BASE_URL, apiKey: env.LLM_FALLBACK_API_KEY, model: env.LLM_FALLBACK_MODEL, inPerM: env.LLM_FALLBACK_USD_PER_MTOK_IN, outPerM: env.LLM_FALLBACK_USD_PER_MTOK_OUT });
   }
+  add(list, grok());
   return list;
+}
+
+/** The analyst panel: the primary model, the extra models on the same provider, then Grok. */
+export function panel(): Provider[] {
+  const list: Provider[] = [];
+  const p = primary();
+  add(list, p);
+  if (p) for (const model of env.LLM_PANEL_MODELS.split(",").map((m) => m.trim()).filter(Boolean)) add(list, { ...p, model });
+  add(list, grok());
+  return list;
+}
+
+const BRAND: Record<string, string> = { deepseek: "DeepSeek", glm: "GLM", gpt: "GPT", grok: "Grok", qwen: "Qwen", claude: "Claude", kimi: "Kimi" };
+/** "deepseek-v4.1-flash" -> "DeepSeek V4.1 Flash", "qwen4-max" -> "Qwen 4 Max". */
+export function modelLabel(id: string): string {
+  return (id.split("/").pop() ?? id)
+    .split("-")
+    .flatMap((w) => { const m = /^([a-z]+)(\d[\d.]*)$/i.exec(w); return m && BRAND[m[1].toLowerCase()] ? [m[1], m[2]] : [w]; })
+    .map((w) => BRAND[w.toLowerCase()] ?? (/^v\d/i.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
+const RANK: Record<RiskLevel, number> = { none: 0, low: 1, elevated: 2, high: 3 };
+const LEVELS: RiskLevel[] = ["high", "elevated", "low", "none"];
+
+/**
+ * The panel's view of one stock: the highest risk level that at least half of the models back (with
+ * two answers the more cautious one, with three the middle one). Extra width is the median of the
+ * backing models, capped for that level; a pause needs half the panel to ask for it. Pure.
+ */
+export function combine(votes: AnalystView[], now = new Date(), ttlMin = viewTtlMin()): AnalystView {
+  if (!votes.length) throw new Error("no votes");
+  const need = Math.ceil(votes.length / 2);
+  const level = LEVELS.find((l) => votes.filter((v) => RANK[v.risk] >= RANK[l]).length >= need) ?? "none";
+  const backing = votes.filter((v) => RANK[v.risk] >= RANK[level]);
+  const bps = backing.map((v) => v.extraBps).sort((a, b) => a - b);
+  const median = bps.length % 2 ? bps[(bps.length - 1) / 2] : (bps[bps.length / 2 - 1] + bps[bps.length / 2]) / 2;
+  const author = votes.find((v) => v.risk === level) ?? backing[0];
+  return {
+    symbol: author.symbol,
+    risk: level,
+    extraBps: level === "none" ? 0 : Math.round(Math.min(MAX_EXTRA_BPS[level], median)),
+    pause: level === "high" && backing.filter((v) => v.pause).length >= need,
+    reason: author.reason,
+    at: now.toISOString(),
+    expiresAt: new Date(now.getTime() + ttlMin * 60_000).toISOString(),
+    model: author.model,
+    votes: votes.map((v) => ({ model: v.model, label: modelLabel(v.model), risk: v.risk, extraBps: v.extraBps, pause: v.pause, reason: v.reason })),
+    agree: votes.filter((v) => v.risk === level).length,
+    of: votes.length,
+  };
 }
 
 export const llmCostUsd = (usage: Usage | undefined, p: Pick<Provider, "inPerM" | "outPerM">) =>
@@ -208,7 +280,8 @@ async function callProvider(p: Provider, user: string, system: string): Promise<
   const res = await fetch(`${p.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers,
-    signal: AbortSignal.timeout(90_000),
+    // Panel models share one plan and run at once, so a slow answer gets longer than a lone call needs.
+    signal: AbortSignal.timeout(150_000),
     body: JSON.stringify({
       model: p.model,
       temperature: 0.1,
@@ -228,17 +301,22 @@ async function callProvider(p: Provider, user: string, system: string): Promise<
   return { json: JSON.parse(text.slice(start, end + 1)), usage: body.usage };
 }
 
-/** Calls the primary provider, falling back to the second; books the call's token cost as inference. */
+/** One call, with its token cost booked as inference. */
+async function callBooked(p: Provider, user: string, system: string): Promise<unknown> {
+  const { json, usage } = await callProvider(p, user, system);
+  const usd = llmCostUsd(usage, p);
+  if (usd > 0) recordPnlCost(`llm:${randomUUID()}`, "inference", usd);
+  return json;
+}
+
+/** Calls the primary provider, then each fallback in turn until one answers. */
 export async function callModel(user: string, system = SYSTEM): Promise<{ json: unknown; model: string }> {
   const list = providers();
   if (!list.length) throw new Error("LLM_API_KEY is not set");
   let lastErr: unknown;
   for (const p of list) {
     try {
-      const { json, usage } = await callProvider(p, user, system);
-      const usd = llmCostUsd(usage, p);
-      if (usd > 0) recordPnlCost(`llm:${randomUUID()}`, "inference", usd);
-      return { json, model: p.model };
+      return { json: await callBooked(p, user, system), model: p.model };
     } catch (err) {
       lastErr = err;
       console.warn(`analyst: ${p.model} failed (${err instanceof Error ? err.message : String(err)})${list.indexOf(p) < list.length - 1 ? ", trying the fallback" : ""}`);
@@ -273,7 +351,8 @@ async function buildPrompt(now: Date) {
 }
 
 async function announce(v: AnalystView): Promise<string | null> {
-  const res = await publish("analyst", { action: "analyst", at: v.at, symbol: v.symbol, risk: v.risk, extraBps: v.extraBps, pause: v.pause, reason: v.reason.slice(0, 180), model: v.model.slice(0, 60) });
+  const votes = v.votes?.map((x) => `${x.model}:${x.risk}`).join(",").slice(0, 240);
+  const res = await publish("analyst", { action: "analyst", at: v.at, symbol: v.symbol, risk: v.risk, extraBps: v.extraBps, pause: v.pause, reason: v.reason.slice(0, 180), model: v.model.slice(0, 60), ...(votes ? { votes, agree: `${v.agree}/${v.of}` } : {}) });
   if (res.offline || !res.txId) return null;
   recordPnlCost(res.txId, "hedera", 0.00025);
   return res.txId;
@@ -292,9 +371,28 @@ async function analyse(now: Date): Promise<AnalystRun> {
   try {
     const { user, inputs } = await buildPrompt(now);
     run.inputs = inputs;
-    const { json, model: used } = await callModel(user);
-    run.model = used;
-    const views = applyGuardrails(json, used, now);
+    const members = panel();
+    if (!members.length) throw new Error("LLM_API_KEY is not set");
+    // Every model gets the same inputs at the same time; one failing doesn't hold up the rest.
+    const answers = await Promise.all(members.map(async (p) => {
+      const t = Date.now();
+      try {
+        const views = applyGuardrails(await callBooked(p, user, SYSTEM), p.model, now);
+        return { p, views, latencyMs: Date.now() - t };
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        console.warn(`analyst: ${p.model} failed (${error})`);
+        return { p, views: null, latencyMs: Date.now() - t, error };
+      }
+    }));
+    run.panel = answers.map((a) => ({ model: a.p.model, label: modelLabel(a.p.model), ok: !!a.views, latencyMs: a.latencyMs, ...(a.error ? { error: a.error.slice(0, 160) } : {}) }));
+    const answered = answers.filter((a) => a.views);
+    if (!answered.length) throw new Error(answers.map((a) => `${modelLabel(a.p.model)}: ${a.error}`).join("; ").slice(0, 300));
+    run.model = answered.map((a) => a.p.model).join(", ");
+    const views = SYMBOLS.flatMap((symbol) => {
+      const votes = answered.flatMap((a) => a.views!.filter((v) => v.symbol === symbol));
+      return votes.length ? [combine(votes, now)] : [];
+    });
     const hcs: string[] = [];
     for (const v of views) {
       const prev = state.views[v.symbol];
@@ -336,10 +434,12 @@ export function analystPause(symbol: Symbol, now = new Date()): string | null {
 }
 
 export function analystSummary(now = new Date()) {
+  const members = panel();
   return {
-    configured: providers().length > 0,
-    model: providers()[0]?.model ?? env.LLM_MODEL,
-    provider: new URL(providers()[0]?.baseUrl ?? env.LLM_BASE_URL).hostname,
+    configured: members.length > 0,
+    model: members.map((p) => modelLabel(p.model)).join(", ") || env.LLM_MODEL,
+    provider: [...new Set(members.map((p) => new URL(p.baseUrl).hostname))].join(", ") || new URL(env.LLM_BASE_URL).hostname,
+    panel: members.map((p) => ({ model: p.model, label: modelLabel(p.model), provider: new URL(p.baseUrl).hostname })),
     intervalMin: env.ANALYST_INTERVAL_MIN,
     views: SYMBOLS.map((s) => {
       const v = state.views[s];
@@ -352,7 +452,7 @@ export function analystSummary(now = new Date()) {
 
 let stopLoop: (() => void) | undefined;
 export function startAnalystLoop(): () => void {
-  if (stopLoop || !providers().length) return stopLoop ?? (() => {});
+  if (stopLoop || !panel().length) return stopLoop ?? (() => {});
   let stopped = false;
   let timer: NodeJS.Timeout;
   const run = async () => {

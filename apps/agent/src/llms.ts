@@ -21,7 +21,8 @@ Test dollars: POST /api/faucet {"account":"0.0.x"} (1,000 cbUSD per day).
 
 ## Read
 - GET /api/dealer      per-symbol bid/ask, fair value, mode (quoting/widened/paused) and why
-- GET /api/analyst     the AI event-risk analyst's current view per symbol (earnings, halts, headlines)
+- GET /api/analyst     the AI panel's event-risk view per symbol (earnings, halts, headlines), with each
+                        model's own rating and reason in votes[] (DeepSeek, Qwen, GLM, Grok)
 - GET /api/vault       LP vault NAV per share and holdings
 - GET /api/pnl         P&L split into spread earned, inventory, costs; recent fills
 - GET /api/risk/events risk-loop decisions (also on the HCS topic)

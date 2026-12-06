@@ -218,14 +218,18 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={7} title="The agent that runs the desk">
-        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes an AI analyst reads earnings dates and headlines and rates each stock’s event risk. Every 15 minutes a position agent decides how much of each stock to hold through the next closure, and the desk trades toward it through the issuer, with moves over $400 waiting for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a Hedera contract that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
+        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent decides how much of each stock to hold through the next closure, and the desk trades toward it through the issuer, with moves over $400 waiting for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a Hedera contract that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
           <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
           <Status ok={lastLedger ? now - Date.parse(lastLedger.at) < 2 * 3_600_000 : null} label="Hourly books on Hedera" value={lastLedger ? <>entry #{lastLedger.sequence}, {ago(lastLedger.at, now)}{net?.ledgerTopic && <> <ExtLink href={`https://hashscan.io/${network}/topic/${net.ledgerTopic}`}>view</ExtLink></>}</> : "—"} />
           <Status ok={lastData ? now - Date.parse(lastData) < 2 * 3_600_000 : null} label="Buys its price data over x402" value={lastData ? `last bought ${ago(lastData, now)}` : "—"} />
           <Status ok={x402?.enabled ?? null} label="Sells a risk signal to agents" value={x402 ? `${Number(x402.signal.priceTinybars) / 1e8} HBAR a call` : "—"} />
-          <Status ok={analyst ? analyst.configured : null} label="AI news analyst" value={analyst ? (analyst.configured ? `on, ${analyst.model}` : "off, no model key set") : "—"} />
+          <Status
+            ok={analyst ? analyst.configured && !!analyst.lastRun?.ok : null}
+            label="AI news panel"
+            value={analyst ? (!analyst.configured ? "off, no model key set" : analyst.lastRun?.panel ? `${analyst.lastRun.panel.filter((p) => p.ok).length} of ${analyst.lastRun.panel.length} models answered, ${ago(analyst.lastRun.at, now)}` : `on, ${analyst.model}`) : "—"}
+          />
           <Status
             ok={positions ? positions.configured && !!positions.lastRun?.ok : null}
             label="Position agent"
