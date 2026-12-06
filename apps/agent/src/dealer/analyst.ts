@@ -201,7 +201,8 @@ export const llmCostUsd = (usage: Usage | undefined, p: Pick<Provider, "inPerM" 
   ((usage?.prompt_tokens ?? 0) * p.inPerM + (usage?.completion_tokens ?? 0) * p.outPerM) / 1e6;
 
 async function callProvider(p: Provider, user: string, system: string): Promise<{ json: unknown; usage?: Usage }> {
-  const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` };
+  // Identify as ourselves, not as a generic HTTP library (OpenCode Go asks clients to).
+  const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${p.apiKey}`, "user-agent": "closedbell-desk/1.0" };
   if (p.baseUrl.includes("opencode.ai")) headers["x-opencode-session"] = `closedbell-analyst-${randomUUID()}`;
   if (p.baseUrl.includes("openrouter.ai")) headers["x-title"] = "ClosedBell";
   const res = await fetch(`${p.baseUrl.replace(/\/$/, "")}/chat/completions`, {
