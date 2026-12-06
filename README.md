@@ -26,9 +26,9 @@ All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test 
 
 ## Before and during Agentic Markets
 
-The event runs Dec 3 to Dec 10, 2026. Commit dates are left as they happened; `git log --since=2026-12-03` shows the work done at the event.
+The event runs Dec 3 to Dec 10, 2026. Work started on Dec 1: the GitHub repo and the testnet accounts below were created that day, and the vault's books start on Dec 1.
 
-**Existed before the event (Dec 1 and 2, 34 commits):** the session clock engine, the quote engine with the closed-market spread, the testnet deployment (vault, cbUSD, eight stock tokens, cbLP, HCS decision tape), atomic fills, the LP vault, the risk loop and issuer rebalancing, the DeepSeek event-risk analyst, the MCP server, the spread calibration against two years of gaps, and a first web app.
+**Existed before the event (Dec 1 and 2):** the session clock engine, the quote engine with the closed-market spread, the testnet deployment (vault, cbUSD, eight stock tokens, cbLP, HCS decision tape), atomic fills, the LP vault, the risk loop and issuer rebalancing, the DeepSeek event-risk analyst, the MCP server, the spread calibration against two years of gaps, and a first web app.
 
 **Built during the event (Dec 3 onward):**
 - **x402 on Hedera, both ways.** The desk sells its after-hours risk signal per call (verified and settled through the Blocky402 facilitator) and pays an x402 price oracle for its HBAR-USD price.
@@ -38,7 +38,16 @@ The event runs Dec 3 to Dec 10, 2026. Commit dates are left as they happened; `g
 - **One mainnet gate:** everything that signs or moves money checks `ALLOW_MAINNET_EXECUTION`; mainnet is read-only without it.
 - **Trade and earn from your own wallet:** connect MetaMask, Rabby or any browser wallet on Hedera's EVM side, sign in with a free signature, approve exactly what the order pays, and the desk settles both sides in one Hedera transaction. The Earn page shows the vault's fee yield, share price history, an income estimate by daily volume, and deposit/withdraw by the same approve flow.
 - **The web app, rebuilt:** a landing page with the live quote board, real URLs per page and stock, orders in dollars or tokens, balances, chart ranges, a fill receipt, Activity filters, and a code-split bundle.
-- **Running in production:** the web app on Vercel, the agent on an always-on host behind Tailscale Funnel, rootless deploy scripts, and fixes from running it (risk-lock recovery, memory caps, cached read views).
+- **AI panel:** four models (DeepSeek, Qwen, GLM, Grok) rate each stock, and the desk acts only on what at least half of them back. Each model's rating and reason is shown per stock and published to HCS.
+- **Position agent:** an LLM decides how much of each stock the vault carries through each closure, inside code-enforced limits, with operator approval above $400.
+- **Orders for the open:** buy or sell at the next opening price instead of the after-hours quote, held in escrow until the open.
+- **Report card at every open:** the desk grades its own spread, stance and the analyst's rating against the real opening gap, publishes the card to HCS and feeds it back to the position agent.
+- **On-chain marks:** `ClosedBellMarks`, a contract other contracts can read for a stock's price and uncertainty band while the exchange is closed, with its source verified on Sourcify.
+- **Activity and Earn redesigned:** charts by day and by stock, a 24-hour timeline of when each agent ran, the AI's view per stock, and a three-step "how you earn" example.
+- **CI:** GitHub Actions runs the agent, web and contract tests and the web build on every push.
+- **Running in production:** the web app on Vercel, the agent on an always-on host behind Tailscale Funnel, rootless deploy scripts, mirror reads that fall back to a backup provider when the public mirror is throttled, and fixes from running it (risk-lock recovery, memory caps, cached read views).
+
+New here? `docs/try-it.md` walks through a first trade and deposit in about two minutes.
 
 ## How it works
 1. **Quote** — `POST /api/quote` returns a signed, expiring price. Half-spread = desk edge + possible drift since the last real print (volatility × √time) + pre-open width + size impact; mid skews with inventory. Paused 5 min before the open, on split-like moves, at the 2% daily loss stop.
@@ -121,7 +130,7 @@ No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a ran
 GitHub Actions runs the typecheck, both test suites, the web build, the contract build and tests, and checks that the agent's copy of the contract ABI and bytecode matches the source, on every push.
 ```bash
 cd apps/agent
-pnpm test            # 124 unit tests
+pnpm test            # 127 unit tests
 pnpm --filter @closedbell/web test   # 6 tests for the order card's math
 (cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
@@ -136,3 +145,6 @@ Every path that signs or moves value (fills, vault payouts, issuer swaps, the ri
 ## Notes
 - Stock prices use Pyth when the key is entitled to US equities for every symbol (probed once at start, so a process never mixes sources); otherwise an unofficial Yahoo feed (labelled).
 - Run vault settlements from a single process (they're serialised in-process).
+
+## License
+MIT, see `LICENSE`.
