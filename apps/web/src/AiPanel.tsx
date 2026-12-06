@@ -11,6 +11,16 @@ const RISK: Record<RiskLevel, { word: string; c: string }> = {
   high: { word: "High", c: "text-down" },
 };
 
+const RANK: Record<RiskLevel, number> = { none: 0, low: 1, elevated: 2, high: 3 };
+
+/** How many models back the panel's rating: for a concern, those at that level or above. */
+function backing(v: AnalystView) {
+  const votes = v.votes ?? [];
+  if (!votes.length) return "";
+  if (v.risk === "none") return `${votes.filter((x) => x.risk === "none").length} of ${votes.length} models agree, `;
+  return `${votes.filter((x) => RANK[x.risk] >= RANK[v.risk]).length} of ${votes.length} models at ${RISK[v.risk].word.toLowerCase()} or above, `;
+}
+
 const secs = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
 
 function effect(v: AnalystView) {
@@ -31,7 +41,7 @@ function StockRow({ v }: { v: AnalystView }) {
         </span>
         <span className="shrink-0 text-right text-sm">
           <span className={cn("block font-bold", RISK[v.risk].c)}>{RISK[v.risk].word}</span>
-          <span className="block text-muted-foreground">{v.of ? `${v.agree} of ${v.of} models, ` : ""}{effect(v)}</span>
+          <span className="block text-muted-foreground">{backing(v)}{effect(v)}</span>
         </span>
       </div>
       {votes.length > 0 && (
