@@ -1,4 +1,3 @@
-import { ChevronDown } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -10,42 +9,150 @@ import { NAMES } from "./names";
 import { OnchainPrices } from "./Oracle";
 import { ReportCardSection } from "./ReportCard";
 import { useLive } from "./useLive";
-import { Bars, Chips, TargetBar, Toggle } from "./viz";
+import { Bars, Chips, Split, TargetBar, Toggle } from "./viz";
 import { byDay, RISK, STANCE } from "./words";
 
 const hbarOf = (t: string | number) => Number(t) / 1e8;
 const fillAt = (f: Fill) => f.at ?? f.consensusAt ?? "";
+type Metric = "volume" | "kept" | "trades";
+const metricOf = (f: Fill, m: Metric) => (m === "volume" ? f.notionalUsd : m === "kept" ? fillEdge(f) : 1);
 
-type Kind = "trade" | "ai" | "desk" | "pay";
-interface Item { id: string; at: string; kind: Kind; title: ReactNode; sub?: ReactNode; right?: ReactNode; href?: string; onClick?: () => void }
+/* ---------------- Where the trading came from: by stock, and buys against sells ---------------- */
 
-const KIND: Record<Kind, { l: string; dot: string }> = {
-  trade: { l: "Trades", dot: "bg-up" },
-  ai: { l: "AI", dot: "bg-night" },
-  desk: { l: "Desk", dot: "bg-warn" },
-  pay: { l: "Payments", dot: "bg-muted-foreground" },
-};
+function ByStock({ fills, metric, fmt }: { fills: Fill[]; metric: Metric; fmt: (v: number) => string }) {
+  const rows = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const f of fills) m.set(f.symbol, (m.get(f.symbol) ?? 0) + metricOf(f, metric));
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }, [fills, metric]);
+  const max = Math.max(1e-9, ...rows.map((r) => r[1]));
+  const buys = fills.filter((f) => f.side === "buy").reduce((s, f) => s + metricOf(f, metric), 0);
+  const sells = fills.filter((f) => f.side === "sell").reduce((s, f) => s + metricOf(f, metric), 0);
+  if (!rows.length) return <Empty>No trades yet.</Empty>;
+  return (
+    <div>
+      <ul className="space-y-2.5" aria-label={`${metric} by stock`}>
+        {rows.map(([sym, v]) => (
+          <li key={sym} className="grid grid-cols-[3.75rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-sm" title={`m${sym}, ${NAMES[sym] ?? ""}: ${fmt(v)}`}>
+            <span className="font-semibold">m{sym}</span>
+            <span className="h-2.5 rounded-full bg-secondary"><span className="block h-full rounded-full bg-up" style={{ width: `${Math.max(3, (v / max) * 100)}%` }} /></span>
+            <span className="text-right tabular-nums">{fmt(v)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6"><Split parts={[{ label: "Buys", value: buys, className: "bg-up" }, { label: "Sells", value: sells, className: "bg-down" }]} /></div>
+    </div>
+  );
+}
 
-/** The eight stocks: what the AI panel thinks, what the plan is, and how much the vault holds against it. */
-function AiDesk() {
+/* ---------------- When the agents work: the last 24 hours on one clock ---------------- */
+
+const DAY = 24 * 3_600_000;
+
+function Lane({ label, every, children }: { label: string; every: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+      <span className="text-sm leading-tight font-semibold">{label}<span className="block text-xs font-normal text-muted-foreground">{every}</span></span>
+      <div className="relative h-7 rounded-md bg-secondary/60">{children}</div>
+    </div>
+  );
+}
+
+function AgentClock({ fills }: { fills: Fill[] }) {
+  const analyst = useLive(api.analyst, 60_000).data;
+  const agent = useLive(api.agent, 60_000).data;
+  const oracle = useLive(api.oracle, 120_000).data;
+  const market = useLive(api.market, 300_000).data;
+  const [now] = useState(() => Date.now());
+  const from = now - DAY;
+  const x = (iso: string) => ((Date.parse(iso) - from) / DAY) * 100;
+  const inDay = (iso: string) => { const t = Date.parse(iso); return t >= from && t <= now; };
+  const at = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  const windows = (market?.find((r) => !r.error)?.week.windows ?? [])
+    .map((w) => ({ a: Math.max(from, Date.parse(w.start)), b: Math.min(now, Date.parse(w.end)) }))
+    .filter((w) => w.b > w.a);
+  const aiRuns = (analyst?.timeline ?? []).filter((r) => inDay(r.at));
+  const planRuns = (agent?.timeline ?? []).filter((r) => inDay(r.at));
+  const writes = (oracle?.postTimes ?? []).filter(inDay);
+  const trades = fills.filter((f) => inDay(fillAt(f)));
+  const restocks = (agent?.executions ?? []).filter((e) => inDay(e.at));
+  const maxTrade = Math.max(1, ...trades.map((f) => f.notionalUsd));
+  const ticks = [0, 6, 12, 18, 24].map((h) => from + h * 3_600_000);
+
+  const tick = (key: string, iso: string, title: string, className: string) => (
+    <span key={key} title={title} className={cn("absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full", className)} style={{ left: `${x(iso)}%` }} />
+  );
+
+  if (!analyst || !agent) return <RowsSkeleton rows={5} />;
+  return (
+    <div>
+      <div className="space-y-2">
+        <Lane label="Stock exchange" every={windows.length ? "open hours, shaded" : "closed all day"}>
+          {windows.map((w, i) => <span key={i} className="absolute inset-y-0 rounded-md bg-up/25" style={{ left: `${((w.a - from) / DAY) * 100}%`, width: `${((w.b - w.a) / DAY) * 100}%` }} title="Exchange open" />)}
+        </Lane>
+        <Lane label="Price checks" every="every 30 s, nonstop">
+          <span className="absolute inset-x-1 top-1/2 h-1 -translate-y-1/2 rounded-full bg-[repeating-linear-gradient(90deg,var(--muted-foreground)_0_2px,transparent_2px_5px)] opacity-60" />
+        </Lane>
+        <Lane label="AI panel" every={`every ${analyst.intervalMin} min, ${aiRuns.length} runs`}>
+          {aiRuns.map((r) => tick(`a${r.at}`, r.at, `${at(r.at)}: AI panel ${r.ok ? "rated every stock" : "failed"}`, r.ok ? "bg-night" : "bg-down"))}
+        </Lane>
+        <Lane label="Position agent" every={`every ${agent.intervalMin} min, ${planRuns.length} runs`}>
+          {planRuns.map((r) => tick(`p${r.at}`, r.at, `${at(r.at)}: ${r.ok ? (r.changes ? `changed ${r.changes} plan${r.changes > 1 ? "s" : ""}` : "kept the plan") : "failed"}`, !r.ok ? "bg-down" : r.changes ? "bg-warn" : "bg-night/50"))}
+        </Lane>
+        <Lane label="Price contract" every={`on a move, ${writes.length} writes`}>
+          {writes.map((w) => tick(`w${w}`, w, `${at(w)}: wrote prices on-chain`, "bg-foreground/70"))}
+        </Lane>
+        <Lane label="Trades" every={`when someone trades, ${trades.length + restocks.length}`}>
+          {trades.map((f) => {
+            const d = 8 + 12 * Math.sqrt(f.notionalUsd / maxTrade);
+            return <span key={f.txId} title={`${at(fillAt(f))}: ${f.side} m${f.symbol}, ${money(f.notionalUsd)}`} className={cn("absolute top-1/2 -translate-1/2 rounded-full ring-2 ring-background", f.side === "buy" ? "bg-up" : "bg-down")} style={{ left: `${x(fillAt(f))}%`, width: d, height: d }} />;
+          })}
+          {restocks.map((e) => <span key={e.txId} title={`${at(e.at)}: ${e.side === "redeem" ? "sold" : "bought"} m${e.symbol} with the issuer, ${money(e.usd)}`} className="absolute top-1/2 size-3 -translate-1/2 rotate-45 bg-warn ring-2 ring-background" style={{ left: `${x(e.at)}%` }} />)}
+        </Lane>
+      </div>
+      <div className="mt-1.5 grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+        <span />
+        <div className="relative h-4 text-xs text-muted-foreground">
+          {ticks.map((t, i) => (
+            <span key={t} className={cn("absolute", i === 0 ? "left-0" : i === ticks.length - 1 ? "right-0" : "-translate-x-1/2")} style={i > 0 && i < ticks.length - 1 ? { left: `${(i / (ticks.length - 1)) * 100}%` } : undefined}>
+              {i === ticks.length - 1 ? "Now" : new Date(t).toLocaleTimeString([], { hour: "numeric" })}
+            </span>
+          ))}
+        </div>
+      </div>
+      <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-up" />Buy</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-down" />Sell</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rotate-45 bg-warn" />Vault restock</span>
+        <span className="flex items-center gap-1.5"><span className="h-3 w-[3px] rounded-full bg-warn" />Plan changed</span>
+        <span className="flex items-center gap-1.5"><span className="h-3 w-[3px] rounded-full bg-down" />Run failed, next one retries</span>
+        <span>Point at a mark for details.</span>
+      </p>
+    </div>
+  );
+}
+
+/* ---------------- The AI, stock by stock: eight tiles, tap one for the reasons ---------------- */
+
+const RANK = { none: 0, low: 1, elevated: 2, high: 3 } as const;
+
+function AiGrid() {
   const analyst = useLive(api.analyst, 60_000).data;
   const agent = useLive(api.agent, 20_000);
   const dealer = useLive(api.dealer, 30_000).data;
-  const [open, setOpen] = useState<string | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
   const [token, setToken] = useState(() => localStorage.getItem("cb-operator") ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const a = agent.data;
-  if (!analyst || !a) return <RowsSkeleton rows={8} />;
+  if (!analyst || !a) return <RowsSkeleton rows={4} />;
   const members = analyst.panel ?? [];
   const run = analyst.lastRun;
-  const answered = run?.panel?.filter((p) => p.ok).length;
   const pending = a.approvals.filter((x) => x.status === "pending");
-  const rows = analyst.views.map((v) => ({
-    v,
-    stance: a.stances.find((s) => s.symbol === v.symbol),
-    hold: dealer?.symbols.find((s) => s.symbol === v.symbol),
-  }));
+  const rows = analyst.views.map((v) => ({ v, stance: a.stances.find((s) => s.symbol === v.symbol), hold: dealer?.symbols.find((s) => s.symbol === v.symbol) }));
   const max = Math.max(1, ...rows.map((r) => Math.max(r.hold?.inventoryValueUsd ?? 0, r.hold?.targetUsd ?? 0)));
+  const riskiest = [...rows].sort((p, q) => RANK[q.v.risk] - RANK[p.v.risk])[0]?.v.symbol ?? null;
+  const sel = rows.find((r) => r.v.symbol === (pick ?? riskiest));
 
   async function decide(id: string, approve: boolean) {
     if (!token) { toast.error("Enter the operator token first"); return; }
@@ -64,10 +171,7 @@ function AiDesk() {
 
   return (
     <div>
-      <p className="text-sm text-muted-foreground">
-        {run ? <>{answered != null ? `${answered} of ${run.panel!.length} models answered` : "AI panel ran"} {localDateTime(run.at)}</> : "Waiting for the first AI run"}
-        {a.lastRun && <>. Plan updated {localDateTime(a.lastRun.at)}</>}
-      </p>
+      <p className="text-sm text-muted-foreground">{run ? <>Last rated {localDateTime(run.at)}{run.panel ? `, ${run.panel.filter((p) => p.ok).length} of ${run.panel.length} models answered` : ""}</> : "Waiting for the first AI run"}</p>
 
       {pending.length > 0 && (
         <div className="mt-4 rounded-2xl border border-warn/40 p-4">
@@ -87,65 +191,70 @@ function AiDesk() {
         </div>
       )}
 
-      <div className="mt-4 hidden grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.2fr)_1.5rem] gap-4 border-b pb-2 text-xs font-semibold text-muted-foreground sm:grid">
-        <span>Stock</span><span>AI risk at the open</span><span>Holding against target</span><span />
-      </div>
-      <ul className="divide-y">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {rows.map(({ v, stance, hold }) => {
-          const expanded = open === v.symbol;
-          const votes = v.votes ?? [];
+          const on = sel?.v.symbol === v.symbol;
           return (
-            <li key={v.symbol}>
-              <button onClick={() => setOpen(expanded ? null : v.symbol)} aria-expanded={expanded} className="grid w-full grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-x-4 gap-y-2 py-3.5 text-left hover:bg-accent/40 sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.2fr)_1.5rem]">
-                <span className="font-semibold">m{v.symbol}<span className="block truncate text-xs font-normal text-muted-foreground">{NAMES[v.symbol]}</span></span>
-                <ChevronDown className={cn("size-4 justify-self-end text-muted-foreground transition-transform sm:order-last", expanded && "rotate-180")} />
-                <span className="col-span-2 flex items-center gap-3 sm:col-span-1">
-                  <span className={cn("w-[5.5rem] text-sm font-bold", RISK[v.risk].c)}>{RISK[v.risk].word}</span>
-                  <span className="flex gap-1" aria-label={votes.map((x) => `${x.label}: ${RISK[x.risk].word}`).join(", ")}>
-                    {members.map((m) => {
-                      const x = votes.find((y) => y.model === m.model);
-                      return <span key={m.model} title={`${m.label}: ${x ? RISK[x.risk].word : "no answer"}`} className={cn("size-3 rounded-full", x ? RISK[x.risk].dot : "border border-border")} />;
-                    })}
-                  </span>
+            <button key={v.symbol} onClick={() => setPick(v.symbol)} aria-pressed={on} className={cn("rounded-xl border p-3 text-left transition-colors hover:bg-accent/50", on && "border-foreground")}>
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="font-bold">m{v.symbol}</span>
+                <span className={cn("text-xs font-bold", stance ? STANCE[stance.stance].c : "text-muted-foreground")}>{stance ? STANCE[stance.stance].label : ""}</span>
+              </span>
+              <span className="mt-1.5 flex items-center justify-between gap-2">
+                <span className={cn("text-sm font-semibold", RISK[v.risk].c)}>{RISK[v.risk].word}</span>
+                <span className="flex gap-1" aria-label={(v.votes ?? []).map((x) => `${x.label}: ${RISK[x.risk].word}`).join(", ")}>
+                  {members.map((m) => {
+                    const x = (v.votes ?? []).find((y) => y.model === m.model);
+                    return <span key={m.model} className={cn("size-2.5 rounded-full", x ? RISK[x.risk].dot : "border border-border")} />;
+                  })}
                 </span>
-                <span className="col-span-2 flex items-center gap-3 sm:col-span-1">
-                  <TargetBar value={hold?.inventoryValueUsd ?? 0} target={hold?.targetUsd ?? 0} max={max} className="flex-1" />
-                  <span className={cn("w-[4.75rem] text-right text-xs font-bold", stance ? STANCE[stance.stance].c : "text-muted-foreground")}>{stance ? STANCE[stance.stance].label : "—"}</span>
-                </span>
-              </button>
-              {expanded && (
-                <div className="grid gap-5 pb-5 sm:grid-cols-2">
-                  <div>
-                    <p className="text-sm font-bold">What each model said</p>
-                    <ul className="mt-2 space-y-2 text-sm">
-                      {votes.length === 0 ? <li className="text-muted-foreground">{v.reason}</li> : votes.map((x) => (
-                        <li key={x.model}>
-                          <span className="font-semibold">{x.label}</span> <span className={cn("font-semibold", RISK[x.risk].c)}>{RISK[x.risk].word.toLowerCase()}</span>
-                          <span className="block text-muted-foreground">{x.reason}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {v.extraBps > 0 && <p className="mt-2 text-sm">Adds <b>{(v.extraBps / 100).toFixed(2)}%</b> to the spread{v.pause ? " and pauses trading" : ""}.</p>}
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold">Holding plan</p>
-                    <p className="mt-2 text-sm text-muted-foreground">{stance?.reason ?? "No decision yet."}</p>
-                    {hold && <p className="mt-2 text-sm">Holds <b className="tabular-nums">{money(hold.inventoryValueUsd, 0)}</b>, target <b className="tabular-nums">{money(hold.targetUsd ?? 0, 0)}</b></p>}
-                  </div>
-                </div>
-              )}
-            </li>
+              </span>
+              <TargetBar value={hold?.inventoryValueUsd ?? 0} target={hold?.targetUsd ?? 0} max={max} className="mt-3" />
+            </button>
           );
         })}
-      </ul>
-      <p className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
-        <span>Dots: each model’s call ({members.map((m) => m.label.split(" ")[0]).join(", ")})</span>
-        <span className="flex items-center gap-2"><span className="h-2 w-5 rounded-full bg-night" />Held</span>
-        <span className="flex items-center gap-2"><span className="h-3 w-0.5 rounded-full bg-foreground" />Target</span>
-      </p>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Dots: {members.map((m) => m.label.split(" ")[0]).join(", ")}. Bar: what the vault holds, the line is its target.</p>
+
+      {sel && (
+        <div className="mt-5 grid gap-6 border-t pt-5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <div>
+            <p className="font-bold">m{sel.v.symbol}: what each model said</p>
+            <ul className="mt-3 space-y-3">
+              {(sel.v.votes ?? []).length === 0 ? <li className="text-sm text-muted-foreground">{sel.v.reason}</li> : sel.v.votes!.map((x) => (
+                <li key={x.model} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 text-sm">
+                  <span><span className="block font-semibold">{x.label.split(" ")[0]}</span><span className={cn("text-xs font-bold", RISK[x.risk].c)}>{RISK[x.risk].word}</span></span>
+                  <span className="text-muted-foreground">{x.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="font-bold">What the desk does</p>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-muted-foreground">Extra spread</dt><dd className="font-semibold tabular-nums">{sel.v.extraBps > 0 ? `+${(sel.v.extraBps / 100).toFixed(2)}%` : "none"}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">Trading</dt><dd className="font-semibold">{sel.v.pause ? "Paused" : "On"}</dd></div>
+              {sel.hold && <div className="flex justify-between"><dt className="text-muted-foreground">Holds / target</dt><dd className="font-semibold tabular-nums">{money(sel.hold.inventoryValueUsd, 0)} / {money(sel.hold.targetUsd ?? 0, 0)}</dd></div>}
+              <div className="flex justify-between"><dt className="text-muted-foreground">Plan</dt><dd className={cn("font-semibold", sel.stance ? STANCE[sel.stance.stance].c : "")}>{sel.stance ? STANCE[sel.stance.stance].label : "—"}</dd></div>
+            </dl>
+            {sel.stance?.reason && <p className="mt-3 text-sm text-muted-foreground">{sel.stance.reason}</p>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+/* ---------------- The log: everything, newest first ---------------- */
+
+type Kind = "trade" | "ai" | "desk" | "pay";
+interface Item { id: string; at: string; kind: Kind; title: ReactNode; sub?: ReactNode; right?: ReactNode; href?: string; onClick?: () => void }
+const KIND: Record<Kind, { l: string; dot: string }> = {
+  trade: { l: "Trades", dot: "bg-up" },
+  ai: { l: "AI", dot: "bg-night" },
+  desk: { l: "Desk", dot: "bg-warn" },
+  pay: { l: "Payments", dot: "bg-muted-foreground" },
+};
 
 function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; onOpenFill: (f: Fill) => void }) {
   const risk = useLive(api.riskEvents, 30_000).data;
@@ -153,7 +262,7 @@ function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; 
   const analyst = useLive(api.analyst, 60_000).data;
   const x402 = useLive(api.x402, 60_000).data;
   const [kind, setKind] = useState<Kind | "all">("all");
-  const [shown, setShown] = useState(20);
+  const [shown, setShown] = useState(8);
 
   const items = useMemo(() => {
     const out: Item[] = [];
@@ -175,8 +284,7 @@ function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; 
     for (const v of analyst?.views ?? []) {
       if (v.at && v.live && v.risk !== "none") out.push({ id: `v${v.symbol}${v.at}`, at: v.at, kind: "ai", title: <>m{v.symbol} risk: <span className={RISK[v.risk].c}>{RISK[v.risk].word.toLowerCase()}</span></>, sub: v.of ? `${v.votes?.filter((x) => x.risk !== "none").length ?? 0} of ${v.of} models flagged it` : v.reason });
     }
-    // Desk events: pauses and news-driven price changes, one per stock per day. The routine after-hours
-    // widening happens every night and isn't news.
+    // Pauses and news-driven price changes, one per stock per day; the nightly widening isn't news.
     const seen = new Set<string>();
     for (const e of risk ?? []) {
       if (e.kind === "error") continue;
@@ -205,7 +313,7 @@ function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; 
   const list = items.filter((i) => kind === "all" || i.kind === kind);
   return (
     <div>
-      <Chips label="Show" active={kind} onPick={(k) => { setKind(k); setShown(20); }} options={[{ v: "all" as const, l: `All ${items.length}` }, ...(Object.keys(KIND) as Kind[]).map((k) => ({ v: k, l: `${KIND[k].l} ${counts[k] ?? 0}` }))]} />
+      <Chips label="Show" active={kind} onPick={(k) => { setKind(k); setShown(8); }} options={[{ v: "all" as const, l: `All ${items.length}` }, ...(Object.keys(KIND) as Kind[]).map((k) => ({ v: k, l: `${KIND[k].l} ${counts[k] ?? 0}` }))]} />
       {list.length === 0 ? <Empty>Nothing here yet.</Empty> : (
         <ul className="mt-3 divide-y">
           {list.slice(0, shown).map((i) => {
@@ -234,14 +342,19 @@ function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; 
   );
 }
 
+/* ---------------- The page ---------------- */
+
+type More = "log" | "report" | "onchain";
+
 export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | null; net: NetworkInfo | null; network: string; onOpenFill: (f: Fill) => void }) {
-  const [metric, setMetric] = useState<"volume" | "kept" | "trades">("volume");
+  const [metric, setMetric] = useState<Metric>("volume");
+  const [more, setMore] = useState<More>("log");
   const fills = pnl?.fills ?? [];
   const volume = fills.reduce((s, f) => s + f.notionalUsd, 0);
   const days = useMemo(() => byDay(fills, pnl?.since), [fills, pnl?.since]);
   const fmt = metric === "trades" ? (v: number) => `${v} trade${v === 1 ? "" : "s"}` : (v: number) => money(v, metric === "volume" ? 0 : 2);
   return (
-    <div style={moveStyle(true)} className="max-w-4xl">
+    <div style={moveStyle(true)} className="max-w-5xl">
       <h1 className="text-[32px] font-bold tracking-tight">Activity</h1>
       <div className="mt-4">
         <Stats cols={4} items={[
@@ -252,17 +365,22 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
         ]} />
       </div>
 
-      <Section title="By day" right={<Toggle label="Chart shows" value={metric} onChange={setMetric} options={[{ v: "volume", l: "Volume" }, { v: "kept", l: "Kept" }, { v: "trades", l: "Trades" }]} />}>
-        {pnl ? <Bars key={metric} data={days.map((d) => ({ key: d.key, label: d.label, value: d[metric], tip: <>{d.label}: {d.trades} trade{d.trades === 1 ? "" : "s"}, {money(d.volume, 0)} traded, {money(d.kept)} kept</> }))} height={160} format={fmt} label={`${metric} by day`} totalTip={`in ${days.length} days; point at a day for its share`} /> : <RowsSkeleton rows={5} />}
+      <Section title="Trading" right={<Toggle label="Charts show" value={metric} onChange={setMetric} options={[{ v: "volume", l: "Volume" }, { v: "kept", l: "Kept" }, { v: "trades", l: "Trades" }]} />}>
+        {pnl ? (
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <Bars key={metric} data={days.map((d) => ({ key: d.key, label: d.label, value: d[metric], tip: <>{d.label}: {d.trades} trade{d.trades === 1 ? "" : "s"}, {money(d.volume, 0)} traded, {money(d.kept)} kept</> }))} height={150} format={fmt} label={`${metric} by day`} totalTip={`in ${days.length} days; point at a day for its share`} />
+            <div className="lg:pt-[52px]"><ByStock fills={fills} metric={metric} fmt={fmt} /></div>
+          </div>
+        ) : <RowsSkeleton rows={5} />}
       </Section>
 
-      <Section title="The desk’s AI, stock by stock"><AiDesk /></Section>
+      <Section title="When the desk works" right={<span className="text-sm text-muted-foreground">Last 24 hours</span>}><AgentClock fills={fills} /></Section>
 
-      <Section title="Everything that happened"><Feed fills={fills} network={network} onOpenFill={onOpenFill} /></Section>
+      <Section title="The AI, stock by stock"><AiGrid /></Section>
 
-      <Section title="Report card at the open"><ReportCardSection network={network} /></Section>
-
-      <Section title="Prices on-chain" right={net?.hcsTopic ? <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>Decision log</ExtLink> : undefined}><OnchainPrices network={network} /></Section>
+      <Section title={<Toggle label="Show" value={more} onChange={setMore} options={[{ v: "log", l: "Latest" }, { v: "report", l: "Report card" }, { v: "onchain", l: "On-chain prices" }]} />} right={more === "onchain" && net?.hcsTopic ? <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>Decision log</ExtLink> : undefined}>
+        {more === "log" ? <Feed fills={fills} network={network} onOpenFill={onOpenFill} /> : more === "report" ? <ReportCardSection network={network} /> : <OnchainPrices network={network} />}
+      </Section>
     </div>
   );
 }

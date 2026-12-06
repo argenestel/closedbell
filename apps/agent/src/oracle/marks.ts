@@ -297,6 +297,8 @@ export async function oracleView() {
     lastCheck: state.lastCheck ?? null,
     lastError: state.lastError ?? null,
     posts: state.posts.slice(0, 20),
+    /** When it wrote, for the activity timeline. */
+    postTimes: state.posts.map((p) => p.at),
     postCount: state.posts.length,
     avgFeeHbar: fees.length ? fees.reduce((a, b) => a + b, 0) / fees.length : null,
   };

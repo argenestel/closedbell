@@ -447,6 +447,8 @@ export function analystSummary(now = new Date()) {
     }),
     lastRun: state.runs[0] ?? null,
     runs: state.runs.slice(0, 10),
+    /** When the panel ran, for the activity timeline. */
+    timeline: state.runs.slice(0, 50).map((r) => ({ at: r.at, ok: r.ok })),
   };
 }
 

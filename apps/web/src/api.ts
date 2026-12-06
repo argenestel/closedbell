@@ -169,6 +169,7 @@ export interface AnalystSummary {
   intervalMin: number;
   views: AnalystView[];
   lastRun: AnalystRun | null;
+  timeline?: { at: string; ok: boolean }[];
 }
 
 /** POST that returns the JSON body even for 4xx (the desk explains refusals in the body). */
@@ -202,6 +203,7 @@ export interface PositionAgent {
   approvals: { id: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; reason: string; createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string }[];
   executions: { at: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; hashscan: string; reason: string }[];
   lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number } | null;
+  timeline?: { at: string; ok: boolean; changes: number }[];
 }
 
 export interface OnchainMark { symbol: string; price: number; bandBps: number; status: "none" | "open" | "closed" | "paused"; priceTime: string | null; postedAt: string | null; nextOpen: string | null }
@@ -215,6 +217,7 @@ export interface Oracle {
   lastCheck: string | null;
   lastError: { at: string; message: string } | null;
   posts: { at: string; txId: string; symbols: string[]; reason: string; feeHbar: number | null; gasUsed: number | null }[];
+  postTimes?: string[];
   postCount: number;
   avgFeeHbar: number | null;
 }

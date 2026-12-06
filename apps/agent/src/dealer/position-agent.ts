@@ -171,7 +171,7 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
     run.error = err instanceof Error ? err.message : String(err);
   }
   run.latencyMs = Date.now() - t0;
-  state.runs = [run, ...state.runs].slice(0, 50);
+  state.runs = [run, ...state.runs].slice(0, 120); // a day and a bit at every 15 min
   save();
   return run;
 }
@@ -277,5 +277,7 @@ export function positionSummary(now = new Date()) {
     approvals: state.approvals.slice(0, 20),
     executions: state.executions.slice(0, 20),
     lastRun: state.runs[0] ?? null,
+    /** When it ran, for the activity timeline. */
+    timeline: state.runs.slice(0, 120).map((r) => ({ at: r.at, ok: r.ok, changes: r.changes })),
   };
 }
