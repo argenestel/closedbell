@@ -118,9 +118,11 @@ docker compose up -d                             # after that
 No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a random trycloudflare.com URL instead; `deploy/docker/publish.sh` points the site at it. Run one desk per vault: stop any other host first and copy its `apps/agent/data` into the volume.
 
 ## Checks
+GitHub Actions runs the typecheck, both test suites, the web build, the contract build and tests, and checks that the agent's copy of the contract ABI and bytecode matches the source, on every push.
 ```bash
 cd apps/agent
 pnpm test            # 121 unit tests
+pnpm --filter @closedbell/web test   # 6 tests for the order card's math
 (cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
 pnpm e2e:vault       # live testnet: deposit then withdraw
