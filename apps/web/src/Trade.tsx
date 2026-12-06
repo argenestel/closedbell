@@ -10,6 +10,8 @@ import { age, etTime, localDateTime } from "./format";
 import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Pnl, Row, Section, SPRING, Stats, TextTabs } from "./kit";
 import { useOutcome, WhatIf } from "./WhatIf";
 import { OnchainLine } from "./Oracle";
+import { OpenOrdersList } from "./OpenOrders";
+import { useLive } from "./useLive";
 import { linkProps } from "./route";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
@@ -76,6 +78,10 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   const [step, setStep] = useState<Step>("edit");
   const [stage, setStage] = useState<null | "estimating" | "wallet" | "confirming" | "settling">(null);
   const [result, setResult] = useState<Settled | null>(null);
+  const [when, setWhen] = useState<"now" | "open">("now");
+  const [limitStr, setLimitStr] = useState("");
+  const [placed, setPlaced] = useState<{ hashscan?: string; forOpen: string } | null>(null);
+  const openInfo = useLive(api.openOrders, 300_000).data;
   const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
   const [range, setRange] = useState<RangeV>(() => (RANGES.some((r) => r.v === localStorage.getItem("cb-range")) ? (localStorage.getItem("cb-range") as RangeV) : "3d"));
@@ -85,7 +91,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   const dismissGuide = () => { localStorage.setItem("cb-guide", "1"); setSeenGuide(true); };
   const history = useHistory(symbol);
   const points = useMemo(() => lastSessions(history, RANGES.find((r) => r.v === range)!.n), [history, range]);
-  useEffect(() => { if (step !== "working") { setStep("edit"); setResult(null); } }, [symbol, side]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (step !== "working") { setStep("edit"); setResult(null); setPlaced(null); } }, [symbol, side, when]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const report = reports.find((r) => r.symbol === symbol);
   const deskRow = dealer?.symbols.find((s) => s.symbol === symbol);
@@ -132,6 +138,17 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   const up = dayPct == null ? null : dayPct >= 0;
   const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
   const price = q?.ok ? (side === "buy" ? q.ask : q.bid) : null;
+
+  // Orders for the open: offered only while the exchange is closed. Estimates assume an unchanged open.
+  const atOpen = when === "open" && !open && !!openInfo?.enabled && !!nextOpen;
+  const ref = deskRow?.fairValue ?? report?.reference.price ?? null;
+  const fee = (openInfo?.feeBps ?? 15) / 10_000;
+  const openIfUnchanged = ref != null ? ref * (side === "buy" ? 1 + fee : 1 - fee) : null;
+  const openTokens = openIfUnchanged ? (unit === "tokens" ? entered : side === "buy" ? size / openIfUnchanged : size / ref!) : null;
+  const openUsd = side === "buy" ? size : openTokens != null && openIfUnchanged ? openTokens * openIfUnchanged : null;
+  const limitPrice = limitStr.trim() === "" ? null : Number(limitStr);
+  const limitBad = limitPrice != null && !(limitPrice > 0);
+  const openValid = Number.isFinite(size) && size >= (openInfo?.minUsd ?? 10) && size <= (openInfo?.maxUsd ?? 2_000) && !limitBad;
   const spreadCost = q?.ok && q.tokens && q.fairValue && price != null ? Math.abs(price - q.fairValue) * q.tokens : null;
 
   async function submit() {
@@ -174,11 +191,50 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
     }
   }
 
+  async function submitOpen() {
+    const cfg = wallet.cfg;
+    if (!wallet.token || !wallet.address || !cfg || openTokens == null) return;
+    const stock = cfg.tokens.stocks[symbol];
+    if (!stock) return;
+    setStep("working");
+    try {
+      const p = await wallet.getProvider();
+      await ensureChain(p, cfg);
+      let units: bigint, token: string;
+      let body: Parameters<typeof walletApi.openOrder>[1];
+      if (side === "buy") {
+        const usd = Math.round(size * 100) / 100;
+        units = BigInt(Math.round(usd * 10 ** cfg.tokens.usd.decimals));
+        token = cfg.tokens.usd.evm;
+        body = { symbol, side, sizeUsd: usd, limitPrice };
+      } else {
+        units = BigInt(Math.floor(openTokens * 10 ** stock.decimals));
+        token = stock.evm;
+        body = { symbol, side, units: units.toString(), limitPrice };
+      }
+      await approve(p, wallet.address, token, cfg.vaultEvm, units, setStage);
+      setStage("settling");
+      const res = await walletApi.openOrder(wallet.token, body);
+      if (!res.ok || !res.order) throw new Error(res.reason ?? "The order wasn't placed.");
+      setPlaced({ hashscan: res.hashscan, forOpen: res.order.forOpen });
+      setStep("done");
+      setLimitStr("");
+    } catch (e) {
+      setStep("review");
+      if (!isUserRejection(e)) toast.error("Order not placed", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setStage(null);
+      void wallet.refresh(true);
+    }
+  }
+
   // The order card's single button: what the next step is, in plain words.
   let cta: { label: string; onClick?: () => void; disabled: boolean };
   if (!wallet.address) cta = { label: wallet.connecting ? "Check your wallet" : "Connect wallet", onClick: () => void wallet.connect(), disabled: wallet.connecting };
   else if (wallet.me?.deskAccount) cta = { label: "Switch wallet account", disabled: true };
   else if (wallet.needsFunds) cta = { label: wallet.funding ? "Sending test funds" : `Get ${wallet.cfg?.fund?.usd.toLocaleString("en-US") ?? "1,000"} test cbUSD`, onClick: () => void wallet.fund(), disabled: wallet.funding };
+  else if (atOpen && !openValid) cta = { label: limitBad ? "Enter a valid limit" : `Enter $${openInfo?.minUsd ?? 10} to $${(openInfo?.maxUsd ?? 2_000).toLocaleString("en-US")}`, disabled: true };
+  else if (atOpen) cta = balance && (side === "buy" ? balance.usd < size : heldTokens < (openTokens ?? 0)) ? { label: side === "buy" ? "Not enough buying power" : `Not enough m${symbol}`, disabled: true } : { label: "Review order", onClick: () => setStep("review"), disabled: false };
   else if (!valid) cta = { label: "Enter $1 to $2,000", disabled: true };
   else if (overLimit && limit! >= 1) cta = { label: `Use $${Math.floor(limit!)}, the most available`, onClick: () => { setUnit("usd"); setAmount(String(Math.floor(limit!))); }, disabled: false };
   else if (overLimit) cta = { label: side === "buy" ? "None left until the open" : "Desk can't buy right now", disabled: true };
@@ -220,6 +276,14 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
           <TextTabs label="Chart range" value={range} onChange={(v) => { setRange(v); localStorage.setItem("cb-range", v); }} options={RANGES.map((r) => ({ v: r.v, l: r.l }))} />
         </div>
 
+        {wallet.cfg && (
+          <OpenOrdersList
+            orders={wallet.me?.openOrders ?? []} symbol={symbol} token={wallet.token} network={network}
+            usdDecimals={wallet.cfg.tokens.usd.decimals} stockDecimals={wallet.cfg.tokens.stocks[symbol]?.decimals ?? 8}
+            onChanged={() => void wallet.refresh(true)}
+          />
+        )}
+
         {wallet.address && held > 0 && (
           <Section title="Your position">
             <Stats cols={2} items={[
@@ -231,7 +295,21 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
           </Section>
         )}
 
-        {q?.ok && (
+        {atOpen && price != null && openIfUnchanged != null && (
+          <Section title="Now or at the open">
+            <Stats cols={2} items={[
+              { k: side === "buy" ? "Buy now" : "Sell now", v: `$${price.toFixed(2)} a share` },
+              { k: "At the open, if unchanged", v: `$${openIfUnchanged.toFixed(2)} a share` },
+              { k: "Overnight risk now", v: "Yours, from now to the open" },
+              { k: "Overnight risk at the open", v: "None: you pay the open" },
+            ]} />
+            <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
+              Buying now costs the after-hours spread, because the desk carries the risk of where m{symbol} opens. An order for the open skips that: you pay {side === "buy" ? "the opening price plus" : "the opening price minus"} {(fee * 100).toFixed(2)}%, wherever it opens, and a limit protects you from a big move.
+            </p>
+          </Section>
+        )}
+
+        {!atOpen && q?.ok && (
           <Section title={side === "buy" ? "Before you buy" : "Before you sell"} right={outcome ? `Break-even $${outcome.breakEven.toFixed(2)}` : undefined}>
             <WhatIf q={q} symbol={symbol} side={side} closed={!open} />
           </Section>
@@ -294,7 +372,16 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
             {step === "edit" && (
               <motion.div key="edit" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={SPRING.panel}>
                 <TextTabs className="border-b" label="Order side" value={side} onChange={setSide} options={[{ v: "buy", l: `Buy m${symbol}` }, { v: "sell", l: `Sell m${symbol}` }]} />
-                <Row k="Order type" className="mt-4">Market</Row>
+                {!open && openInfo?.enabled && nextOpen ? (
+                  <div className="mt-4 flex items-center justify-between gap-4 py-2">
+                    <span className="text-muted-foreground">When</span>
+                    <div role="radiogroup" aria-label="When the order fills" className="flex rounded-full bg-secondary p-0.5 text-sm font-semibold">
+                      {([["now", "Now"], ["open", "At the open"]] as const).map(([v, l]) => (
+                        <button key={v} role="radio" aria-checked={when === v} onClick={() => setWhen(v)} className={cn("rounded-full px-3 py-1", when === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+                      ))}
+                    </div>
+                  </div>
+                ) : <Row k="Order type" className="mt-4">Market</Row>}
                 <Row k="Buy in">
                   <select value={unit} onChange={(e) => { const u = e.target.value as "usd" | "tokens"; if (unitPrice && entered > 0) setAmount(u === "tokens" ? String(+(entered / unitPrice).toFixed(6)) : String(+(entered * unitPrice).toFixed(2))); setUnit(u); }} className="rounded-lg bg-secondary px-2 py-1 text-sm font-semibold">
                     <option value="usd">Dollars</option>
@@ -313,12 +400,30 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                     {PRESETS.map((p) => <button key={p} onClick={() => setAmount(String(p))} className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", entered === p ? "bg-move text-white dark:text-black" : "bg-secondary text-muted-foreground hover:text-foreground")}>${p.toLocaleString("en-US")}</button>)}
                   </div>
                 )}
+                {atOpen ? (
+                  <>
+                    <div className="flex items-center justify-between gap-4 py-2">
+                      <label htmlFor="order-limit" className="text-muted-foreground">{side === "buy" ? "Pay at most" : "Sell for at least"}</label>
+                      <div className="flex w-40 items-center rounded-lg bg-secondary px-3 py-2 focus-within:ring-2 focus-within:ring-move">
+                        <span className="text-muted-foreground">$</span>
+                        <input id="order-limit" inputMode="decimal" placeholder="Any price" value={limitStr} onChange={(e) => setLimitStr(e.target.value.replace(/[^0-9.]/g, ""))} className="w-full min-w-0 bg-transparent text-right font-semibold tabular-nums outline-none placeholder:font-normal placeholder:text-muted-foreground" />
+                      </div>
+                    </div>
+                    <div className="mt-2 border-t pt-2">
+                      <Row k={side === "buy" ? "Est. shares" : "Est. credit"} strong>{openTokens != null ? (side === "buy" ? `~${openTokens.toFixed(6)}` : `~$${(openUsd ?? 0).toFixed(2)}`) : "—"}</Row>
+                      <Row k="Price per share">Opening price {side === "buy" ? "+" : "−"} {(fee * 100).toFixed(2)}%</Row>
+                      {price != null && openIfUnchanged != null && <Row k="Now, for comparison">${price.toFixed(2)}</Row>}
+                    </div>
+                    <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">Fills {etTime(nextOpen!)} at the first live price. No overnight spread; the price is whatever the stock opens at.</p>
+                  </>
+                ) : (
                 <div className="mt-2 border-t pt-2">
                   <Row k={side === "buy" ? "Est. shares" : "Est. credit"} strong>{q?.ok ? (side === "buy" && unit === "usd" ? (q.tokens ?? 0).toFixed(6) : `$${(q.notionalUsd ?? 0).toFixed(2)}`) : "—"}</Row>
                   <Row k="Price per share">{price != null ? `$${price.toFixed(2)}` : "—"}</Row>
                 </div>
-                {overLimit && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{side === "buy" ? `Only $${limit!.toFixed(2)} of m${symbol} is left until the desk restocks at the open.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}</p>}
-                {!overLimit && q && !q.ok && !pending && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>}
+                )}
+                {!atOpen && overLimit && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{side === "buy" ? `Only $${limit!.toFixed(2)} of m${symbol} is left until the desk restocks at the open.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}</p>}
+                {!atOpen && !overLimit && q && !q.ok && !pending && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>}
         {wallet.me?.deskAccount && (
           <p className="mt-3 rounded-xl bg-secondary px-3 py-2.5 text-sm" role="status">
             This wallet is the desk's own {wallet.me.deskAccount} account ({wallet.account}), so it can't trade with itself. Switch to another account in your wallet; a new one gets test funds here.
@@ -333,7 +438,27 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
               </motion.div>
             )}
 
-            {step === "review" && q?.ok && (
+            {step === "review" && atOpen && (
+              <motion.div key="review-open" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={SPRING.panel}>
+                <p className="text-lg font-bold">Review your order for the open</p>
+                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
+                  {side === "buy"
+                    ? <>The desk holds your <b className="text-foreground">${(Math.round(size * 100) / 100).toFixed(2)}</b> now. At {etTime(nextOpen!)} it buys m{symbol} at the first live price plus {(fee * 100).toFixed(2)}%.</>
+                    : <>The desk holds your <b className="text-foreground">{(openTokens ?? 0).toFixed(6)} m{symbol}</b> now. At {etTime(nextOpen!)} it sells them at the first live price minus {(fee * 100).toFixed(2)}%.</>}
+                  {limitPrice != null && <> If that’s {side === "buy" ? "above" : "below"} ${limitPrice.toFixed(2)}, you get everything back.</>}
+                </p>
+                <div className="mt-4 border-t pt-2">
+                  <Row k="If it opens unchanged">{openIfUnchanged != null ? `$${openIfUnchanged.toFixed(2)} a share` : "—"}</Row>
+                  {price != null && <Row k="Buying now instead">{`$${price.toFixed(2)} a share`}</Row>}
+                  <Row k="Cancel">Any time until {openInfo?.cutoffMin ?? 2} min before</Row>
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${(Math.round(size * 100) / 100).toFixed(2)} cbUSD` : `${(openTokens ?? 0).toFixed(6)} m${symbol}`}. It waits in a separate account the desk can only fill or refund from.</p>
+                <MoveButton className="mt-5" onClick={() => void submitOpen()}>Place order for the open</MoveButton>
+                <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit order</button>
+              </motion.div>
+            )}
+
+            {step === "review" && !atOpen && q?.ok && (
               <motion.div key="review" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={SPRING.panel}>
                 <p className="text-lg font-bold">Review your order</p>
                 <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
@@ -355,7 +480,17 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
               <motion.div key="working" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-center">
                 <Loader2 className="mx-auto size-9 animate-spin text-move" />
                 <p className="mt-4 text-lg font-bold">{stage === "settling" ? "Settling on Hedera" : stage === "confirming" ? "Confirming approval" : "Approve in your wallet"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{stage === "settling" ? "Both sides move in one transaction." : "Approve exactly this amount; nothing else can be taken."}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{stage === "settling" ? (atOpen ? "Moving your money to the order account." : "Both sides move in one transaction.") : "Approve exactly this amount; nothing else can be taken."}</p>
+              </motion.div>
+            )}
+
+            {step === "done" && placed && (
+              <motion.div key="done-open" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING.panel} className="py-4 text-center">
+                <span className="mx-auto grid size-14 place-items-center rounded-full bg-night text-white"><Moon className="size-7" /></span>
+                <p className="mt-4 text-lg font-bold">Order placed for the open</p>
+                <p className="mt-1 text-sm text-muted-foreground">It fills {etTime(placed.forOpen)}. You can cancel it from Orders for the open until then.</p>
+                {placed.hashscan && <ExtLink href={placed.hashscan} className="mt-3 text-sm">View on HashScan</ExtLink>}
+                <MoveButton className="mt-6" onClick={() => { setStep("edit"); setPlaced(null); }}>Done</MoveButton>
               </motion.div>
             )}
 

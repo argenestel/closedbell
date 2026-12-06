@@ -80,6 +80,8 @@ export interface NetworkConfig {
   ledgerTopic?: string;
   /** The desk's agent profile (HCS-14 UAID). */
   identityTopic?: string;
+  /** Account holding money for orders that fill at the open; the vault's key controls it (scripts/setup-escrow.ts). */
+  escrow?: string;
   /** ClosedBellMarks contract the desk posts stock marks to (scripts/setup-oracle.ts). */
   oracle?: { contractId: string; evmAddress: string; deployedAt: string; txId: string };
   tokens: {

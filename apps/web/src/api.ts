@@ -212,6 +212,17 @@ export interface Oracle {
   avgFeeHbar: number | null;
 }
 
+export interface OpenOrdersInfo {
+  enabled: boolean;
+  escrow: string | null;
+  feeBps: number;
+  minUsd: number;
+  maxUsd: number;
+  cutoffMin: number;
+  waiting: { symbol: string; buys: number; sells: number }[];
+  recent: { symbol: string; side: "buy" | "sell"; status: string; openPrice: number | null; price: number | null; usd: number | null; tokens: number | null; at: string | null; txId: string | null }[];
+}
+
 export interface PricePoint { t: number; p: number }
 
 export const api = {
@@ -233,6 +244,7 @@ export const api = {
   hederaStocks: () => get<HederaStocks>("/api/hedera-stocks"),
   agent: () => get<PositionAgent>("/api/agent"),
   oracle: () => get<Oracle>("/api/oracle"),
+  openOrders: () => get<OpenOrdersInfo>("/api/open-orders"),
   decideApproval: async (id: string, approve: boolean, token: string) => {
     const res = await fetch(`/api/agent/approvals/${id}`, { method: "POST", headers: { "content-type": "application/json", "x-admin-token": token }, body: JSON.stringify({ approve }) });
     const body = (await res.json().catch(() => ({}))) as { error?: string };

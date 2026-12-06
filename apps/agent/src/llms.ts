@@ -35,6 +35,14 @@ Blocky402 facilitator (it pays the network fee). Pay with any x402 client (@x402
 @x402/hedera) and get the desk's live bid/ask, fair value, price staleness and AI event risk.
 Listed in the facilitator's discovery directory. Earnings and spend: GET /api/x402.
 
+## Orders for the open
+While the exchange is closed, a wallet can ask to buy or sell at the next opening price instead of the
+after-hours quote: POST /api/wallet/open-orders {symbol, side, sizeUsd (buy) or units (sell), limitPrice?}
+after approving the vault for that amount. The money waits in a separate escrow account; at the first live
+price after the open the order fills at the opening price plus 0.15% (buy) or minus 0.15% (sell), or is
+refunded if the limit isn't met. Cancel until 2 minutes before the open:
+POST /api/wallet/open-orders/{id}/cancel. Waiting orders and recent results: GET /api/open-orders.
+
 ## On-chain marks (for contracts)
 The desk writes each stock's price, uncertainty band and session status to the ClosedBellMarks contract
 on Hedera (address and history: GET /api/oracle). latestOf("NVDA") returns the raw mark: price (USD,

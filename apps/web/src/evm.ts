@@ -150,6 +150,27 @@ export interface WalletMe {
   positions?: { symbol: string; tokens: number; costUsd: number; avgPrice: number | null; realizedUsd: number; trades: number }[];
   trades?: { txId: string; symbol: string; side: "buy" | "sell"; tokens: number; price: number; fairValue: number; notionalUsd: number; at: string }[];
   canFund: boolean;
+  openOrders?: OpenOrder[];
+}
+export interface OpenOrder {
+  id: string;
+  symbol: string;
+  side: "buy" | "sell";
+  heldUnits: string;
+  limitPrice: number | null;
+  forOpen: string;
+  priceAtPlacing: number;
+  status: "placing" | "waiting" | "filling" | "filled" | "refunding" | "refunded" | "cancelled" | "failed";
+  createdAt: string;
+  escrowTxId?: string;
+  fillTxId?: string;
+  refundTxId?: string;
+  openPrice?: number;
+  price?: number;
+  tokens?: number;
+  usd?: number;
+  reason?: string;
+  doneAt?: string;
 }
 export interface Settled {
   ok: boolean;
@@ -171,6 +192,10 @@ export const walletApi = {
   fund: (token: string) => call<{ ok?: boolean; error?: string; usd?: number; hbar?: number; hashscan?: string }>("/api/wallet/fund", { method: "POST" }, token).then((r) => r.body),
   trade: (token: string, body: { symbol: string; side: "buy" | "sell"; sizeUsd?: number; units?: string; minOut?: number }) =>
     call<Settled>("/api/wallet/trade", { method: "POST", body: JSON.stringify(body) }, token).then((r) => r.body),
+  openOrder: (token: string, body: { symbol: string; side: "buy" | "sell"; sizeUsd?: number; units?: string; limitPrice?: number | null }) =>
+    call<{ ok: boolean; reason?: string; order?: OpenOrder; hashscan?: string }>("/api/wallet/open-orders", { method: "POST", body: JSON.stringify(body) }, token).then((r) => r.body),
+  cancelOpenOrder: (token: string, id: string) =>
+    call<{ ok: boolean; reason?: string; order?: OpenOrder; hashscan?: string }>(`/api/wallet/open-orders/${id}/cancel`, { method: "POST" }, token).then((r) => r.body),
   deposit: (token: string, usdUnits: number) => call<Settled>("/api/wallet/deposit", { method: "POST", body: JSON.stringify({ usdUnits }) }, token).then((r) => r.body),
   withdraw: (token: string, lpUnits: number) => call<Settled>("/api/wallet/withdraw", { method: "POST", body: JSON.stringify({ lpUnits }) }, token).then((r) => r.body),
 };

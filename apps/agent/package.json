@@ -23,7 +23,9 @@
     "x402:buy": "tsx scripts/x402-buy.ts",
     "setup:identity": "tsx scripts/setup-identity.ts",
     "setup:oracle": "tsx scripts/setup-oracle.ts",
-    "oracle:post": "tsx scripts/post-marks.ts"
+    "oracle:post": "tsx scripts/post-marks.ts",
+    "setup:escrow": "tsx scripts/setup-escrow.ts",
+    "e2e:open-order": "tsx scripts/e2e-open-order.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",

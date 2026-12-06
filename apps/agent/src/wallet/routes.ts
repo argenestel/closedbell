@@ -6,6 +6,8 @@
  *   GET  /api/wallet/me          balances for the signed-in wallet
  *   POST /api/wallet/fund        testnet: 1,000 cbUSD + HBAR for fees (creates the Hedera account)
  *   POST /api/wallet/trade       {symbol, side, sizeUsd | units, minOut} after approving the vault
+ *   POST /api/wallet/open-orders {symbol, side, sizeUsd | units, limitPrice?} after approving the vault: fills at the next open
+ *   POST /api/wallet/open-orders/:id/cancel   refunds a waiting order
  *   POST /api/wallet/deposit     {usdUnits} after approving cbUSD
  *   POST /api/wallet/withdraw    {lpUnits} after approving cbLP
  */
@@ -18,6 +20,7 @@ import { balancesOf, invalidateBalances } from "../chain/balances.js";
 import { env, executionBlocked, networkConfig } from "../config.js";
 import { liveQuote } from "../dealer/desk.js";
 import { pullFill } from "../dealer/fill.js";
+import { cancelOpenOrder, ordersFor, placeOpenOrder } from "../dealer/open-orders.js";
 import { fillsFor } from "../dealer/pnl.js";
 import { issuerClient, MIRROR } from "../hedera/client.js";
 import { SYMBOLS } from "../market/reference.js";
@@ -72,6 +75,14 @@ const Trade = z.object({
   sizeUsd: z.number().positive().max(10_000).optional(),
   units: z.string().regex(/^\d{1,18}$/).optional(),
   minOut: z.number().nonnegative().optional(),
+});
+
+const OpenOrder = z.object({
+  symbol: z.enum(SYMBOLS),
+  side: z.enum(["buy", "sell"]),
+  sizeUsd: z.number().positive().max(10_000).optional(),
+  units: z.string().regex(/^\d{1,18}$/).optional(),
+  limitPrice: z.number().positive().nullable().optional(),
 });
 
 export function walletRoutes(app: Hono) {
@@ -138,6 +149,7 @@ export function walletRoutes(app: Hono) {
       balances: account ? await balancesOf(account, { fresh: c.req.query("fresh") === "1" }) : null,
       positions: account ? positionsOf(account) : [],
       trades: account ? fillsFor(account).slice(-20).reverse() : [],
+      openOrders: account ? ordersFor(account) : [],
       canFund: env.HEDERA_NETWORK === "testnet" && Date.now() - funded > FUND_WINDOW_MS,
     });
   });
@@ -208,6 +220,39 @@ export function walletRoutes(app: Hono) {
       return c.json({ ...r, quote: q }, r.ok ? 200 : 409);
     } catch (e) {
       return c.json({ ok: false, reason: reason(e) }, 502);
+    }
+  });
+
+  app.post("/api/wallet/open-orders", async (c) => {
+    const who = await signedIn(c.req.header("authorization"));
+    if ("error" in who) return c.json({ ok: false, reason: who.error }, 401);
+    const account = who.account ?? (await accountOf(who.address, { fresh: true }));
+    if (!account) return c.json({ ok: false, reason: "this wallet has no Hedera account yet; add test funds first" }, 400);
+    const b = OpenOrder.safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ ok: false, reason: "send {symbol, side, sizeUsd (buy) or units (sell), limitPrice?}" }, 400);
+    const cfg = networkConfig();
+    if (!cfg) return c.json({ ok: false, reason: "not configured" }, 503);
+    const { symbol, side, sizeUsd, limitPrice } = b.data;
+    const units = side === "buy" ? BigInt(Math.round((sizeUsd ?? 0) * 10 ** cfg.tokens.usd.decimals)) : BigInt(b.data.units ?? "0");
+    if (units <= 0n) return c.json({ ok: false, reason: side === "buy" ? "send sizeUsd" : "send units" }, 400);
+    try {
+      const order = await placeOpenOrder({ account, symbol, side, units, limitPrice: limitPrice ?? null });
+      return c.json({ ok: true, order, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${order.escrowTxId}` });
+    } catch (e) {
+      return c.json({ ok: false, reason: reason(e) }, 409);
+    }
+  });
+
+  app.post("/api/wallet/open-orders/:id/cancel", async (c) => {
+    const who = await signedIn(c.req.header("authorization"));
+    if ("error" in who) return c.json({ ok: false, reason: who.error }, 401);
+    const account = who.account ?? (await accountOf(who.address, { fresh: true }));
+    if (!account) return c.json({ ok: false, reason: "no Hedera account" }, 400);
+    try {
+      const order = await cancelOpenOrder(c.req.param("id"), account);
+      return c.json({ ok: true, order, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${order.refundTxId}` });
+    } catch (e) {
+      return c.json({ ok: false, reason: reason(e) }, 409);
     }
   });
 
