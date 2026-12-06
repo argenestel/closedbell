@@ -7,6 +7,7 @@ import { localDateTime } from "./format";
 import { Empty, ExtLink, money, moveStyle, RowsSkeleton, short, Stats, TextTabs } from "./kit";
 import { NAMES } from "./names";
 import { OnchainPrices } from "./Oracle";
+import { ReportCardSection } from "./ReportCard";
 import { useLive } from "./useLive";
 
 const time = (f: Fill) => f.at ?? f.consensusAt ?? "";
@@ -159,7 +160,7 @@ const STANCE: Record<Stance, { label: string; c: string }> = {
 };
 
 /** What the position agent holds, why, what waits for an operator, and the trades it made. */
-function PositionAgentTab() {
+function PositionAgentTab({ network }: { network: string }) {
   const agent = useLive(api.agent, 20_000);
   const [token, setToken] = useState(() => localStorage.getItem("cb-operator") ?? "");
   const [busy, setBusy] = useState<string | null>(null);
@@ -187,7 +188,7 @@ function PositionAgentTab() {
     <div className="pt-2">
       <p className="border-b py-3.5 text-sm text-muted-foreground">
         Every {a.intervalMin} minutes the agent decides how much of each stock the vault should hold, from its holdings, prices, the analyst’s view and the day’s P&amp;L. The desk then trades toward it through the issuer while the exchange is open. Moves over ${a.autoLimitUsd.toLocaleString("en-US")} wait for an operator; at most ${a.dailyLimitUsd.toLocaleString("en-US")} a day.
-        {a.lastRun && <> Last run {localDateTime(a.lastRun.at)}, {a.lastRun.ok ? a.lastRun.model : `failed: ${a.lastRun.error}`}.</>}
+        {a.lastRun && <> Last run {localDateTime(a.lastRun.at)}, {a.lastRun.ok ? a.lastRun.model : /401|api-key/i.test(a.lastRun.error ?? "") ? "the model provider refused the key, so the last stances stay in force" : `failed: ${a.lastRun.error}`}.</>}
       </p>
 
       {pending.length > 0 && (
@@ -240,6 +241,8 @@ function PositionAgentTab() {
           ))}
         </ul>
       )}
+
+      <ReportCardSection network={network} />
     </div>
   );
 }
@@ -263,7 +266,7 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
         <TextTabs label="Activity" value={tab} onChange={setTab} options={[{ v: "trades", l: "Trades" }, { v: "agent", l: "Position agent" }, { v: "onchain", l: "On-chain prices" }, { v: "decisions", l: "Desk decisions" }, { v: "payments", l: "Agent payments" }]} />
       </div>
       {tab === "trades" && (pnl ? <Trades fills={fills} onOpen={onOpenFill} /> : <RowsSkeleton rows={6} />)}
-      {tab === "agent" && <PositionAgentTab />}
+      {tab === "agent" && <PositionAgentTab network={network} />}
       {tab === "onchain" && <OnchainPrices network={network} />}
       {tab === "decisions" && <Decisions hcsTopic={net?.hcsTopic} network={network} />}
       {tab === "payments" && <Payments network={network} />}

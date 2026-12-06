@@ -7,6 +7,7 @@
  *   GET  /api/pnl  /api/risk/events  /api/analyst   books, risk loop, AI event-risk analyst
  *   GET  /api/oracle  /api/oracle/:symbol/history   on-chain marks contract: latest marks and posts
  *   GET  /api/open-orders          orders waiting for the next open, recent results
+ *   GET  /api/report-card          what the desk carries into the open, and how each open graded it
  *   GET  /api/market  /api/pools  /api/tape  /api/network  /llms.txt
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -34,6 +35,7 @@ import { analystSummary, runAnalyst, startAnalystLoop } from "./dealer/analyst.j
 import { decideApproval, positionSummary, startPositionAgent } from "./dealer/position-agent.js";
 import { markHistory, oracleContract, oracleView, startOracleLoop } from "./oracle/marks.js";
 import { openOrdersSummary, startOpenOrders } from "./dealer/open-orders.js";
+import { reportCardView, startReportCard } from "./dealer/report-card.js";
 import { LLMS_TXT } from "./llms.js";
 import { balancesOf } from "./chain/balances.js";
 import { drip } from "./faucet.js";
@@ -353,6 +355,7 @@ app.get("/api/x402/signal/:symbol", async (c) => {
 
 // ---- orders that fill at the next open ----
 app.get("/api/open-orders", (c) => c.json(openOrdersSummary()));
+app.get("/api/report-card", (c) => c.json(reportCardView()));
 
 // ---- on-chain marks: what the desk has posted to the ClosedBellMarks contract ----
 app.get("/api/oracle", async (c) => c.json(await cachedView("oracle", 20_000, oracleView)));
@@ -442,6 +445,7 @@ serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefine
     startNavHistory();
     if (startOracleLoop()) console.log("on-chain marks loop started");
     if (startOpenOrders()) console.log("orders for the open: executor started");
+    startReportCard();
   }
   if ((env.LLM_API_KEY || env.LLM_FALLBACK_API_KEY) && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();

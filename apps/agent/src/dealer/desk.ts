@@ -8,6 +8,7 @@ import { sessionReport } from "../market/clocks.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystEventRisk, analystPause } from "./analyst.js";
 import { dailyRiskLimits } from "./pnl.js";
+import { targetMultiplier } from "./position-agent.js";
 import { DEFAULT_CONFIG, quote, type MarketState, type Quote, type TakerSide } from "./quote.js";
 
 export interface Book {
@@ -111,7 +112,8 @@ function bookQuote(ctx: MarkedBook, symbol: Symbol, side: TakerSide, sizeUsd: nu
   const q = quote(ctx.markets[symbol], {
     tokens, cashUsd: book.cashUsd, bookValueUsd,
     dailyPnlUsd: book.dailyPnlUsd, dailyLossLimitUsd: book.dailyLossLimitUsd,
-    targetUsd: bookValueUsd / (2 * SYMBOLS.length),
+    // Lean toward the position agent's target: while the issuer is closed, quotes are the only way to get there.
+    targetUsd: (bookValueUsd / (2 * SYMBOLS.length)) * targetMultiplier(symbol),
   }, { side, sizeUsd }, config);
   if (!q.ok) return q;
   // Check the actual quantity at the quoted price as well as quote()'s fair-value sizing check.

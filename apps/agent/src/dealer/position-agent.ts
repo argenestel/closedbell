@@ -27,6 +27,7 @@ import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystSummary, callModel, providers } from "./analyst.js";
 import { dailyRiskLimits, recordPnlCost } from "./pnl.js";
 import { DAILY_VOL, type MarketState } from "./quote.js";
+import { lastGrade, lessonFor } from "./report-card.js";
 import type { MarkedBook } from "./desk.js";
 
 export type Stance = "flat" | "light" | "normal" | "heavy";
@@ -81,6 +82,8 @@ can move the price before anyone can trade. You choose, per stock, how much to c
 - heavy: 1.5x. Only while the exchange is open, with no event risk, when buyers have been taking the stock.
 Trading toward your choice happens through the issuer only while the exchange is open; a choice made while it
 is closed executes at the next open, so decide for the period ahead.
+lastOpen, when present, is how your choice for the previous closure played out once the stock opened. Learn
+from it, but one open is one sample: don't overreact to it.
 Answer ONLY JSON: {"decisions":[{"symbol":"AAPL","stance":"normal","reason":"one sentence naming the evidence"}]}
 One entry per symbol. Do not invent news; use only what is given.`;
 
@@ -138,6 +141,7 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
         normalHoldingUsd: Math.round(normalUsd),
         currentStance: stanceOf(symbol),
         analyst: v && "live" in v && v.live ? { risk: v.risk, paused: v.pause, reason: v.reason } : { risk: "none", paused: false, reason: "no live view" },
+        lastOpen: (() => { const g = lastGrade(symbol); return g ? lessonFor(g) : null; })(),
       };
     });
     const user = `Now: ${now.toISOString()}.\nDaily loss limit used: ${Math.round(lossUsedShare * 100)}%.\nStocks:\n${JSON.stringify(rows)}`;

@@ -213,7 +213,8 @@ export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cf
 
   // Skew: target holding half the symbol budget in tokens. Long tokens → shift mid down to sell them.
   const target = inv.targetUsd ?? (inv.bookValueUsd * cfg.maxInventoryShare) / 2;
-  const imbalance = target > 0 ? Math.max(-1, Math.min(1, (tokenValue - target) / target)) : 0;
+  // A zero target (the position agent wants none) counts any holding as fully long.
+  const imbalance = target > 0 ? Math.max(-1, Math.min(1, (tokenValue - target) / target)) : tokenValue > 0 ? 1 : 0;
   const skewBps = -imbalance * cfg.skewBpsAtFull;
   if (Math.abs(imbalance) > 0.5) reasons.push(imbalance > 0 ? "holding extra tokens: prices lean toward selling" : "short on tokens: prices lean toward buying");
 

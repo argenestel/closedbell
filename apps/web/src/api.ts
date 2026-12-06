@@ -212,6 +212,24 @@ export interface Oracle {
   avgFeeHbar: number | null;
 }
 
+export type Risk = "none" | "low" | "elevated" | "high";
+export interface Carry {
+  symbol: string; forOpen: string; closePrice: number; halfSpreadBps: number | null; bandBps: number;
+  stance: Stance; heldTokens: number; normalTokens: number; analystRisk: Risk; at: string;
+}
+export interface OpenGrade {
+  symbol: string; closePrice: number; openPrice: number; gapPct: number; halfSpreadPct: number | null; spreadCovered: boolean | null;
+  bandPct: number; bands: number; stance: Stance; heldTokens: number; normalTokens: number; holdingEffectUsd: number;
+  analystRisk: Risk; analystCall: "called it" | "cautious, quiet open" | "missed" | "right, quiet open";
+}
+export interface ReportCard {
+  carrying: Carry[];
+  cards: {
+    open: string; gradedAt: string; hcsTxId?: string | null; grades: OpenGrade[];
+    summary: { stocks: number; spreadCovered: number; spreadQuoted: number; withinTwoBands: number; holdingEffectUsd: number; analystCalled: number; analystMissed: number; biggestGap: string | null };
+  }[];
+}
+
 export interface OpenOrdersInfo {
   enabled: boolean;
   escrow: string | null;
@@ -245,6 +263,7 @@ export const api = {
   agent: () => get<PositionAgent>("/api/agent"),
   oracle: () => get<Oracle>("/api/oracle"),
   openOrders: () => get<OpenOrdersInfo>("/api/open-orders"),
+  reportCard: () => get<ReportCard>("/api/report-card"),
   decideApproval: async (id: string, approve: boolean, token: string) => {
     const res = await fetch(`/api/agent/approvals/${id}`, { method: "POST", headers: { "content-type": "application/json", "x-admin-token": token }, body: JSON.stringify({ approve }) });
     const body = (await res.json().catch(() => ({}))) as { error?: string };

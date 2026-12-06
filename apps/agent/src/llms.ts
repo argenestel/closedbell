@@ -43,6 +43,11 @@ price after the open the order fills at the opening price plus 0.15% (buy) or mi
 refunded if the limit isn't met. Cancel until 2 minutes before the open:
 POST /api/wallet/open-orders/{id}/cancel. Waiting orders and recent results: GET /api/open-orders.
 
+## Report card
+GET /api/report-card: what the desk carries into the next open per stock (price, half-spread, band, stance,
+holding vs normal, analyst rating) and, after each open, the grades: gap, bands moved, whether the spread
+covered it, what the holding choice made or saved, and the analyst's call. Each card is also on HCS.
+
 ## On-chain marks (for contracts)
 The desk writes each stock's price, uncertainty band and session status to the ClosedBellMarks contract
 on Hedera (address and history: GET /api/oracle). latestOf("NVDA") returns the raw mark: price (USD,

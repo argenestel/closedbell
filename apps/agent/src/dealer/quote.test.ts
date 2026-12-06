@@ -76,3 +76,12 @@ test("bigger orders pay more impact", () => {
   assert.ok(s.ok && b.ok);
   assert.ok(b.components.sizeBps > s.components.sizeBps);
 });
+
+test("a zero target (the position agent wants none) leans quotes toward selling", () => {
+  const normal = quote(closed, { ...inv, targetUsd: 0.6 * 354 }, { side: "buy", sizeUsd: 50 });
+  const none = quote(closed, { ...inv, targetUsd: 0 }, { side: "buy", sizeUsd: 50 });
+  assert.ok(normal.ok && none.ok);
+  assert.equal(Math.abs(normal.components.skewBps), 0);
+  assert.ok(none.components.skewBps < 0, `skew ${none.components.skewBps}`);
+  assert.ok(none.ask < normal.ask && none.bid < normal.bid);
+});
