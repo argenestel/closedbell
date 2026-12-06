@@ -97,6 +97,21 @@ const KEEP_REVENUE = 500;
 const KEEP_SNAPSHOTS = 200;
 const LOCK_STALE_MS = 5 * 60_000;
 
+/**
+ * Owners are "<pid>:<uuid>". A lock whose process has exited (a restart or crash mid-tick) is free
+ * at once instead of blocking risk checks for five minutes. Unknown formats count as alive.
+ */
+function holderAlive(owner?: string): boolean {
+  const pid = Number(owner?.split(":")[0]);
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const utcDate = (d: Date) => d.toISOString().slice(0, 10);
 const finite = (x: number, what: string) => {
@@ -369,7 +384,8 @@ export class PnlLedger {
         let held: { owner?: string; at?: number } = {};
         try { held = JSON.parse(readFileSync(lock, "utf8")); } catch { /* treat unreadable as stale */ }
         if (held.owner === owner) return true;
-        if (typeof held.at === "number" && this.clock().getTime() - held.at < LOCK_STALE_MS) return false;
+        const fresh = typeof held.at === "number" && this.clock().getTime() - held.at < LOCK_STALE_MS;
+        if (fresh && holderAlive(held.owner)) return false;
         try { unlinkSync(lock); } catch { /* raced with another releaser */ }
       }
     }

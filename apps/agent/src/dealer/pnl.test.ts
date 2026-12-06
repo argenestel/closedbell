@@ -121,6 +121,17 @@ test("the risk lock is exclusive until released or stale", () => {
   assert.ok(l.tryAcquireLock("c"));
 });
 
+test("a lock held by a process that has exited is free at once", () => {
+  const { l } = ledger();
+  // Live holder (this test process): still exclusive.
+  assert.ok(l.tryAcquireLock(`${process.pid}:live`));
+  assert.equal(l.tryAcquireLock("2:other"), false);
+  l.releaseLock(`${process.pid}:live`);
+  // Holder pid that cannot exist (above the kernel's pid_max): a restart or crash mid-tick.
+  assert.ok(l.tryAcquireLock("2147483646:gone"));
+  assert.ok(l.tryAcquireLock(`${process.pid}:next`));
+});
+
 test("mirror fee refresh counts only vault-paid transactions and advances the cursor", async () => {
   const { l } = ledger();
   const vault = "0.0.11684059";
