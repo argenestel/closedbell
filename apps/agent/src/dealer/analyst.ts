@@ -285,8 +285,8 @@ async function callProvider(p: Provider, user: string, system: string): Promise<
     body: JSON.stringify({
       model: p.model,
       temperature: 0.1,
-      // Reasoning models spend part of this on hidden thinking; eight stocks' views need the rest.
-      max_tokens: 8000,
+      // Reasoning models (GLM especially) spend much of this on hidden thinking; eight stocks' views need the rest.
+      max_tokens: 16000,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
     }),
