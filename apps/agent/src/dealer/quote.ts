@@ -149,7 +149,7 @@ const round = (x: number, d = 4) => Math.round(x * 10 ** d) / 10 ** d;
  * 27-33% of weekend gaps exceeded the engine's half-spread; the 0.5 floor plus the measured
  * vols and stalenessZ = 1.05 bring every symbol below ~10% on two years of data.
  */
-function driftDays(m: MarketState, cfg: QuoteConfig): number {
+export function driftDays(m: MarketState, cfg: QuoteConfig = DEFAULT_CONFIG): number {
   const hours = Math.max(0, (m.now.getTime() - m.referenceTime.getTime()) / 3_600_000);
   if (m.cashOpen) return hours / 6.5; // live session: drift accumulates at trading speed
   const dayWeight = cfg.closedDayWeight ?? 0.25;

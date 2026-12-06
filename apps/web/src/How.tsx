@@ -133,6 +133,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   const earn = useLive(api.earnings, 120_000).data;
   const ledger = useLive(api.ledger, 60_000).data;
   const x402 = useLive(api.x402, 60_000).data;
+  const oracle = useLive(api.oracle, 60_000).data;
   const analyst = useLive(api.analyst, 120_000).data;
   const positions = useLive(api.agent, 120_000).data;
   const real = useLive(api.hederaStocks, 600_000).data;
@@ -216,7 +217,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={7} title="The agent that runs the desk">
-        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes an AI analyst reads earnings dates and headlines and rates each stock’s event risk. Every 15 minutes a position agent decides how much of each stock to hold through the next closure, and the desk trades toward it through the issuer, with moves over $400 waiting for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also sells a risk signal to other agents and buys its own price data, both over x402.</p>
+        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes an AI analyst reads earnings dates and headlines and rates each stock’s event risk. Every 15 minutes a position agent decides how much of each stock to hold through the next closure, and the desk trades toward it through the issuer, with moves over $400 waiting for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a Hedera contract that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
           <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
@@ -228,6 +229,11 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
             ok={positions ? positions.configured && !!positions.lastRun?.ok : null}
             label="Position agent"
             value={positions?.lastRun ? `${positions.stances.filter((s) => s.stance !== "normal").length} of ${positions.stances.length} stocks away from normal, ${positions.executions.length} trades, ${ago(positions.lastRun.at, now)}` : positions ? "no run yet" : "—"}
+          />
+          <Status
+            ok={oracle ? !!oracle.contract && !oracle.lastError && !!oracle.posts[0] : null}
+            label="Prices on-chain for other contracts"
+            value={oracle?.contract ? <>{oracle.posts[0] ? `last write ${ago(oracle.posts[0].at, now)}` : "no write yet"} <ExtLink href={`https://hashscan.io/${network}/contract/${oracle.contract.contractId}`}>contract</ExtLink></> : oracle ? "not deployed" : "—"}
           />
         </ul>
         {net?.hcsTopic && <p className="mt-4 text-[15px]">Decision log: <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>topic {net.hcsTopic}</ExtLink></p>}

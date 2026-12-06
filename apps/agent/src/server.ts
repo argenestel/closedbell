@@ -5,6 +5,7 @@
  *   POST /api/fill/prepare|submit  atomic settlement against the vault
  *   GET  /api/vault (+ deposit/withdraw)   LP vault at NAV
  *   GET  /api/pnl  /api/risk/events  /api/analyst   books, risk loop, AI event-risk analyst
+ *   GET  /api/oracle  /api/oracle/:symbol/history   on-chain marks contract: latest marks and posts
  *   GET  /api/market  /api/pools  /api/tape  /api/network  /llms.txt
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -30,6 +31,7 @@ import { confirmDeposit, confirmWithdraw, depositInstructions, vaultSummary, wit
 import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { analystSummary, runAnalyst, startAnalystLoop } from "./dealer/analyst.js";
 import { decideApproval, positionSummary, startPositionAgent } from "./dealer/position-agent.js";
+import { markHistory, oracleContract, oracleView, startOracleLoop } from "./oracle/marks.js";
 import { LLMS_TXT } from "./llms.js";
 import { balancesOf } from "./chain/balances.js";
 import { drip } from "./faucet.js";
@@ -343,7 +345,16 @@ app.get("/api/x402/signal/:symbol", async (c) => {
     reference: { price: session.reference.price, ageSec: session.reference.ageSec, source: session.reference.source },
     desk: row ? { bid: row.bid, ask: row.ask, fairValue: row.fairValue, halfSpreadBps: row.halfSpreadBps, mode: row.riskMode, inventoryTokens: row.inventoryTokens } : null,
     analyst: view?.live ? { risk: view.risk, extraBps: view.extraBps, pause: view.pause, reason: view.reason } : null,
+    onchain: oracleContract() ? { ...oracleContract(), read: `latestOf("${s}")`, abi: "/api/oracle" } : null,
   });
+});
+
+// ---- on-chain marks: what the desk has posted to the ClosedBellMarks contract ----
+app.get("/api/oracle", async (c) => c.json(await cachedView("oracle", 20_000, oracleView)));
+app.get("/api/oracle/:symbol/history", async (c) => {
+  const s = c.req.param("symbol").toUpperCase() as Symbol;
+  if (!SYMBOLS.includes(s)) return c.json({ error: "unknown symbol" }, 404);
+  return c.json({ symbol: s, marks: await cachedView(`oracle-${s}`, 60_000, () => markHistory(s, 100)) });
 });
 
 app.get("/api/x402", async (c) => {
@@ -424,6 +435,7 @@ serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefine
     const account = deskAccountId();
     if (account && networkConfig()?.ledgerTopic) startLedgerLoop(account);
     startNavHistory();
+    if (startOracleLoop()) console.log("on-chain marks loop started");
   }
   if ((env.LLM_API_KEY || env.LLM_FALLBACK_API_KEY) && process.env.ANALYST_LOOP !== "0") {
     startAnalystLoop();

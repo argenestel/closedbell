@@ -19,6 +19,7 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 | HCS decision tape | `0.0.11684073` |
 | HCS revenue and cost ledger (hourly) | `0.0.11722149` |
 | HCS agent profile (HCS-14 UAID) | `0.0.11722150` |
+| ClosedBellMarks (on-chain stock marks) | `0.0.11753911` (`0x…b359b7`) |
 
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
@@ -48,7 +49,8 @@ The event runs Dec 3 to Dec 10, 2026. Commit dates are left as they happened; `g
 7. **Books** — P&L split into spread earned, x402 service revenue, inventory gains/losses, and costs (Hedera fees from the mirror node, x402 data, inference, issuer fees). Deposits never count as profit.
 8. **Paid signal (x402)** — `GET /api/x402/signal/:symbol` answers `402 Payment Required`; other agents pay 0.05 HBAR per call over x402 (Blocky402 facilitator, which pays the network fee) and get the desk's live bid/ask, fair value, price staleness and AI event risk. Listed in the facilitator's discovery directory.
 9. **Pays for its own data** — the desk buys the HBAR-USD price it uses to value HBAR income and fees from another agent's x402 oracle, capped at 0.02 HBAR per payment and 1 HBAR per day, and falls back to the network exchange rate if the purchase fails or the price is more than 50% off.
-10. **Identity and ledger on HCS** — an HCS-14 UAID (`uaid:aid:…`, SHA-384 of the canonical agent data) in a profile on its own topic, served at `/api/identity` and `/.well-known/agent.json`. Every hour the desk publishes what it earned and spent in that period, with running totals, to the ledger topic.
+10. **On-chain marks** — the desk writes each stock's price, an uncertainty band and whether the exchange is open to `ClosedBellMarks` (`contracts/src/ClosedBellMarks.sol`), so other contracts can value stock tokens while the exchange is closed. The band is the same uncertainty the desk charges for in its spread: one standard deviation of the drift since the last print, plus the analyst's event risk. Contracts call `latestOf("NVDA")`, or `lowerBound("NVDA", 6 hours, 200)` for price minus two bands, which reverts on a stale or paused mark. A stock is rewritten when its price moves 0.5%, its band changes by a quarter, its status flips, or its heartbeat runs out (30 min open, 6 h closed); rewriting all eight costs about 0.2 HBAR in gas (about $0.01; the first write, which creates the storage, cost 0.75), paid by the vault and counted in the books. One signer, the desk, which also trades on these prices: it is the desk's signed mark, not a neutral oracle. `GET /api/oracle`, `/api/oracle/:symbol/history`, Activity › On-chain prices.
+11. **Identity and ledger on HCS** — an HCS-14 UAID (`uaid:aid:…`, SHA-384 of the canonical agent data) in a profile on its own topic, served at `/api/identity` and `/.well-known/agent.json`. Every hour the desk publishes what it earned and spent in that period, with running totals, to the ledger topic.
 
 ## Economic model
 | | Source | Recorded as |
@@ -65,6 +67,7 @@ Inventory is marked to market separately: it is risk the vault carries, not inco
 ## For agents
 - `GET /llms.txt` — how to trade with the desk, in plain text.
 - `GET /.well-known/agent.json` — agent card; `did` is the desk's HCS-14 UAID.
+- On-chain marks: read `ClosedBellMarks` at `0x0000000000000000000000000000000000b359b7` (testnet) from any contract or `eth_call`; the ABI is in `apps/agent/src/oracle/ClosedBellMarks.json`.
 - Paid signal: `pnpm --filter @closedbell/agent x402:buy AAPL` pays for one signal over x402 as any outside agent would (set `BUYER_ACCOUNT_ID` / `BUYER_PRIVATE_KEY`).
 - MCP server (stdio): `CLOSEDBELL_URL=https://<host> pnpm --filter @closedbell/agent mcp` — tools `closedbell_markets`, `closedbell_quote`, `closedbell_trade`, `closedbell_vault`, `closedbell_analyst`, `closedbell_faucet`.
 - Agent skill: `docs/agent-skill/SKILL.md`. SDK: `apps/agent/src/sdk/client.ts`.
@@ -77,6 +80,7 @@ Closed-market spreads are fitted to 2 years of real close→open gaps: the gap b
 
 ## Layout
 - `apps/agent` — Hono API: `src/dealer` (quote, fill, risk, pnl, issuer), `src/vault`, `src/market` (session clocks from Pyth schedules, reference prices), `src/saucerswap` (mainnet pool reads), `src/sdk/client.ts` (taker SDK for other agents).
+- `contracts` — `ClosedBellMarks.sol` and its Foundry tests (`forge test`); `pnpm --filter @closedbell/agent setup:oracle` deploys it from the vault account.
 - `apps/web` — the app: Trade, Vault, Activity, Pools, Books. Theme and component catalog in `docs/ui-components.json`.
 - `docs/` — strategy, build briefs, research.
 
@@ -86,6 +90,7 @@ pnpm install
 # repo-root .env: PRIVATE_KEY (funded testnet ECDSA key), PYTH_API_KEY (optional)
 pnpm --filter @closedbell/agent setup:testnet   # idempotent: accounts, tokens, seed, HCS
 pnpm --filter @closedbell/agent setup:identity  # ledger + profile topics, publishes the HCS-14 profile
+pnpm --filter @closedbell/agent setup:oracle    # deploys ClosedBellMarks from the vault
 pnpm --filter @closedbell/agent start          # API + risk loop on :8787
 pnpm dev:web                                    # app on :5173
 ```
@@ -112,7 +117,8 @@ No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a ran
 ## Checks
 ```bash
 cd apps/agent
-pnpm test            # 92 unit tests
+pnpm test            # 110 unit tests
+(cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
 pnpm e2e:vault       # live testnet: deposit then withdraw
 pnpm risk:smoke      # one risk tick against the live vault

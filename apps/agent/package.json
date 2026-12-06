@@ -21,7 +21,9 @@
     "risk:smoke": "tsx scripts/risk-smoke.ts",
     "backtest:gaps": "tsx scripts/backtest-gaps.ts",
     "x402:buy": "tsx scripts/x402-buy.ts",
-    "setup:identity": "tsx scripts/setup-identity.ts"
+    "setup:identity": "tsx scripts/setup-identity.ts",
+    "setup:oracle": "tsx scripts/setup-oracle.ts",
+    "oracle:post": "tsx scripts/post-marks.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",

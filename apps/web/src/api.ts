@@ -197,6 +197,21 @@ export interface PositionAgent {
   lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number } | null;
 }
 
+export interface OnchainMark { symbol: string; price: number; bandBps: number; status: "none" | "open" | "closed" | "paused"; priceTime: string | null; postedAt: string | null; nextOpen: string | null }
+export interface Oracle {
+  network: string;
+  contract: { contractId: string; evmAddress: string } | null;
+  signer: string | null;
+  decimals: number;
+  rules: { checkEverySec: number; heartbeatOpenMin: number; heartbeatClosedMin: number; priceMoveBps: number; bandChangeShare: number };
+  marks: OnchainMark[] | null;
+  lastCheck: string | null;
+  lastError: { at: string; message: string } | null;
+  posts: { at: string; txId: string; symbols: string[]; reason: string; feeHbar: number | null; gasUsed: number | null }[];
+  postCount: number;
+  avgFeeHbar: number | null;
+}
+
 export interface PricePoint { t: number; p: number }
 
 export const api = {
@@ -217,6 +232,7 @@ export const api = {
   x402: () => get<X402Status>("/api/x402"),
   hederaStocks: () => get<HederaStocks>("/api/hedera-stocks"),
   agent: () => get<PositionAgent>("/api/agent"),
+  oracle: () => get<Oracle>("/api/oracle"),
   decideApproval: async (id: string, approve: boolean, token: string) => {
     const res = await fetch(`/api/agent/approvals/${id}`, { method: "POST", headers: { "content-type": "application/json", "x-admin-token": token }, body: JSON.stringify({ approve }) });
     const body = (await res.json().catch(() => ({}))) as { error?: string };

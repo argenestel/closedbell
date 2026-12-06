@@ -35,6 +35,16 @@ Blocky402 facilitator (it pays the network fee). Pay with any x402 client (@x402
 @x402/hedera) and get the desk's live bid/ask, fair value, price staleness and AI event risk.
 Listed in the facilitator's discovery directory. Earnings and spend: GET /api/x402.
 
+## On-chain marks (for contracts)
+The desk writes each stock's price, uncertainty band and session status to the ClosedBellMarks contract
+on Hedera (address and history: GET /api/oracle). latestOf("NVDA") returns the raw mark: price (USD,
+8 decimals), bandBps (one standard deviation of where the price could really be; while the exchange is
+closed it covers the drift since the last print), status (1 open, 2 closed, 3 paused), priceTime,
+postedAt, nextOpen. lowerBound("NVDA", maxAge, 200) returns price minus two bands and reverts when the
+mark is older than maxAge or paused. A stock is rewritten when its price moves 0.5%, its band changes by
+a quarter, its status flips, or 30 minutes pass while open (6 hours while closed). One signer, the desk,
+which also trades at these prices: treat it as the desk's mark, not a neutral oracle.
+
 ## MCP
 An MCP server (stdio) wraps these tools: run \`pnpm --filter @closedbell/agent mcp\` with CLOSEDBELL_URL set.
 

@@ -9,6 +9,7 @@ import { LineChart } from "./chart";
 import { age, etTime, localDateTime } from "./format";
 import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Pnl, Row, Section, SPRING, Stats, TextTabs } from "./kit";
 import { useOutcome, WhatIf } from "./WhatIf";
+import { OnchainLine } from "./Oracle";
 import { linkProps } from "./route";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
@@ -58,7 +59,7 @@ const PRESETS = [50, 100, 500, 1000];
 
 type Step = "edit" | "review" | "working" | "done";
 
-export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFilled, onOpenFill }: {
+export function Trade({ symbol, onSymbol, reports, dealer, fills, network, wallet, onFilled, onOpenFill }: {
   symbol: string;
   onSymbol: (s: string) => void;
   reports: SessionReport[];
@@ -250,6 +251,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, wallet, onFill
               ? "The exchange is open, so the price is live and the spread is small."
               : `The exchange is closed. The desk keeps quoting from the last real price, and the spread widens the longer it has been, because m${symbol} could open somewhere else.`}
           </p>
+          <OnchainLine symbol={symbol} network={network} />
         </Section>
 
         <Section title="Recent trades">

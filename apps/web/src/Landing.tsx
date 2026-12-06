@@ -23,6 +23,7 @@ export function Landing() {
   const dealer = useLive(api.dealer, 15_000);
   const net = useLive(api.network, 300_000);
   const x402 = useLive(api.x402, 300_000);
+  const oracle = useLive(api.oracle, 300_000);
   const earn = useLive(api.earnings, 300_000);
   const real = useLive(api.hederaStocks, 600_000).data;
   const realValue = real ? real.tokens.reduce((s, t) => s + (t.valueUsd ?? 0), 0) : null;
@@ -165,7 +166,7 @@ export function Landing() {
         <section id="agents" className="grid scroll-mt-20 gap-10 border-t py-16 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div>
             <h2 className="text-[32px] font-bold tracking-tight">Built for agents too</h2>
-            <p className="mt-3 text-lg leading-relaxed text-muted-foreground">The same prices over HTTP.{signalHbar != null && ` The after-hours risk signal costs ${signalHbar} HBAR a call over x402.`}</p>
+            <p className="mt-3 text-lg leading-relaxed text-muted-foreground">The same prices over HTTP.{signalHbar != null && ` The after-hours risk signal costs ${signalHbar} HBAR a call over x402.`} Contracts can read each stock’s price and uncertainty band on-chain, so a lender can value stock tokens over a weekend.</p>
             <p className="mt-5 flex gap-6"><ExtLink href="/llms.txt">llms.txt</ExtLink><ExtLink href="/.well-known/agent.json">Agent card</ExtLink></p>
           </div>
           <div className="relative min-w-0 rounded-2xl bg-secondary">
@@ -181,6 +182,7 @@ export function Landing() {
           <span className="flex gap-5">
             {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault</ExtLink>}
             {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Decision log</ExtLink>}
+            {oracle.data?.contract && <ExtLink href={`https://hashscan.io/${network}/contract/${oracle.data.contract.contractId}`}>Price contract</ExtLink>}
             <a {...linkProps("/books")} className="font-semibold no-underline hover:underline">Books</a>
           </span>
         </div>

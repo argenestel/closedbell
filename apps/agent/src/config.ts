@@ -80,6 +80,8 @@ export interface NetworkConfig {
   ledgerTopic?: string;
   /** The desk's agent profile (HCS-14 UAID). */
   identityTopic?: string;
+  /** ClosedBellMarks contract the desk posts stock marks to (scripts/setup-oracle.ts). */
+  oracle?: { contractId: string; evmAddress: string; deployedAt: string; txId: string };
   tokens: {
     usd: { id: string; symbol: string; decimals: number };
     lp: { id: string; symbol: string; decimals: number };
