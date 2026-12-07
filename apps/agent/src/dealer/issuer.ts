@@ -3,7 +3,7 @@ import { balancesOf, invalidateBalances } from "../chain/balances.js";
 import { env, networkConfig } from "../config.js";
 import { canonicalTxId, HASHSCAN, issuerClient, MIRROR, parseKey } from "../hedera/client.js";
 import { getFeedMeta, type Symbol } from "../market/reference.js";
-import { isOpen, nextTransition } from "../market/schedule.js";
+import { isOpen, nextTransition, withHours } from "../market/schedule.js";
 import { marketState } from "./desk.js";
 import { riskCheckpoint, updateRiskCheckpoint } from "./pnl.js";
 
@@ -114,7 +114,8 @@ async function settle({ symbol, side, tokens, expectedTokens }: SwapRequest) {
     throw new Error("insufficient testnet vault balance for issuer swap");
   }
 
-  const { schedule } = await getFeedMeta(symbol);
+  // The issuer window follows the hours the desk sees live prices (PRICE_HOURS), the same hours as cashOpen above.
+  const schedule = withHours((await getFeedMeta(symbol)).schedule, env.PRICE_HOURS);
   const now = new Date();
   if (!isOpen(schedule, now)) throw new Error("issuer window closed during pricing");
   const close = nextTransition(schedule, now);
