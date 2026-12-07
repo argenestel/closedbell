@@ -14,7 +14,7 @@ import { NAMES, Trade } from "./Trade";
 import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
 import { Logo, ThemeToggle } from "./brand";
-import { compactUsd, duration, localDateTime, price } from "./format";
+import { compactUsd, duration, localDateTime, marketLine, price } from "./format";
 import { CopyButton, ExtLink, money, pctText, Row, RowsSkeleton } from "./kit";
 import { useLive, useNow } from "./useLive";
 import { linkProps, navigate, pathFor, type Page } from "./route";
@@ -121,7 +121,6 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   }, [market.data]);
   const network = net.data?.network ?? "testnet";
   const anyOpen = reports.some((r) => r.cashOpen);
-  const nextChange = reports.find((r) => r.nextCashChange)?.nextCashChange;
   const refreshAll = () => {
     void wallet.refresh(true);
     void pnl.refresh();
@@ -163,8 +162,8 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
           )}
 
           <main className="mx-auto w-full max-w-[1200px] flex-1 px-5 pt-8 pb-28 md:pb-16">
-            {!anyOpen && nextChange && page !== "trade" && page !== "how" && (
-              <p className="mb-6 text-sm text-muted-foreground">After hours. The exchange opens in {duration(Date.parse(nextChange.at) - now.getTime())}.</p>
+            {!anyOpen && reports.length > 0 && page !== "trade" && page !== "how" && (
+              <p className="mb-6 text-sm text-muted-foreground">{marketLine(reports, now.getTime())}.</p>
             )}
             {page === "trade" && <Trade symbol={symbol} onSymbol={goTrade} reports={reports} dealer={dealer.data} fills={pnl.data?.fills ?? []} network={network} wallet={wallet} onFilled={refreshAll} onOpenFill={setOpenFill} />}
             {page === "vault" && <Earn nav={nav.data} navError={nav.error} wallet={wallet} network={network} onChanged={refreshAll} />}

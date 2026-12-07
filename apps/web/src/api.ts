@@ -16,6 +16,8 @@ export interface SessionReport {
   referenceFresh: boolean;
   halfDay: boolean;
   nextCashChange: { at: string; opens: boolean } | null;
+  /** The exchange itself (23 hours a day on weekdays); cashOpen is when the desk can see live prices. */
+  venue?: { open: boolean; hours: string; nextChange: { at: string; opens: boolean } | null };
   week: { weekStart: string; weekEnd: string; windows: { start: string; end: string }[] };
   timezone: string;
   error?: string;

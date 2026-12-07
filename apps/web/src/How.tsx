@@ -30,8 +30,8 @@ function Part({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 /**
- * The trading week as one bar: regular sessions, pre-market (4:00 to 9:30 New York) and after-hours
- * (16:00 to 20:00) on the same days, and the hours nothing trades, with a marker at now.
+ * The trading week as one bar: the exchange's sessions (Sunday 21:00 to Friday 20:00 New York, with a
+ * one-hour pause each evening) and the hours nothing trades, with a marker at now.
  */
 function WeekBar({ report, now }: { report: SessionReport; now: number }) {
   const s = Date.parse(report.week.weekStart), e = Date.parse(report.week.weekEnd), span = e - s;
@@ -39,19 +39,17 @@ function WeekBar({ report, now }: { report: SessionReport; now: number }) {
   const at = (t: number) => `${((t - s) / span) * 100}%`;
   const wd = (a: number, b: number) => `${((b - a) / span) * 100}%`;
   const sessions = report.week.windows.map((w) => ({ open: Date.parse(w.start), close: Date.parse(w.end) }));
-  const regularH = sessions.reduce((n, w) => n + (w.close - w.open), 0) / H;
-  const extendedH = sessions.length * 9.5;
-  const totalH = span / H;
-  const closedH = totalH - regularH - extendedH;
-  const lastClose = sessions.length ? sessions[sessions.length - 1]!.close + 4 * H : null;
-  const weekendH = lastClose ? (e - lastClose) / H + 4 : null; // through 4:00 Monday
+  const tradingH = sessions.reduce((n, w) => n + (w.close - w.open), 0) / H;
+  const closedH = span / H - tradingH;
+  // The longest closure: Friday 20:00 to Sunday 21:00 in a normal week.
+  const gaps = sessions.slice(1).map((w, i) => (w.open - sessions[i]!.close) / H);
+  const weekendH = gaps.length ? Math.max(...gaps) : null;
   const days = Array.from({ length: 7 }, (_, i) => new Date(s + i * 86_400_000 + 12 * H).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/New_York" }));
   return (
     <div className="mt-6 text-foreground">
       <div className="relative h-12 overflow-hidden rounded-xl bg-night/15">
         {sessions.map((w) => (
           <motion.div key={w.open} initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.5 }} className="absolute inset-0 origin-bottom">
-            <div className="absolute inset-y-0 bg-move/35" style={{ left: at(w.open - 5.5 * H), width: wd(w.open - 5.5 * H, w.close + 4 * H) }} />
             <div className="absolute inset-y-0 bg-move" style={{ left: at(w.open), width: wd(w.open, w.close) }} />
           </motion.div>
         ))}
@@ -59,11 +57,10 @@ function WeekBar({ report, now }: { report: SessionReport; now: number }) {
       </div>
       <div className="mt-2 grid grid-cols-7 text-center text-xs text-muted-foreground">{days.map((d) => <span key={d}>{d}</span>)}</div>
       <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-[15px]">
-        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move align-middle" /><b>{regularH.toFixed(1)} h</b> regular session</span>
-        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move/35 align-middle" /><b>{extendedH.toFixed(1)} h</b> pre-market and after-hours</span>
-        <span><span className="mr-2 inline-block size-3 rounded-sm bg-night/40 align-middle" /><b>{closedH.toFixed(1)} h</b> nothing trades</span>
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-move align-middle" /><b>{Math.round(tradingH)} h</b> trading</span>
+        <span><span className="mr-2 inline-block size-3 rounded-sm bg-night/40 align-middle" /><b>{Math.round(closedH)} h</b> nothing trades</span>
       </div>
-      {weekendH != null && <p className="mt-3 text-[15px]">The longest stretch: Friday 8 PM to Monday 4 AM, <b>{Math.round(weekendH)} hours</b> with no price at all.</p>}
+      {weekendH != null && <p className="mt-3 text-[15px]">The longest stretch: Friday 8 PM to Sunday 9 PM, <b>{Math.round(weekendH)} hours</b> with no price at all.</p>}
     </div>
   );
 }
@@ -120,7 +117,7 @@ function Status({ ok, label, value }: { ok: boolean | null; label: string; value
 
 const FAQ = [
   ["What is a stock token?", "A token on Hedera that tracks one share-equivalent of a US stock. On testnet these are test tokens (mAAPL, mNVDA and so on), priced from the real market."],
-  ["What about pre-market, after-hours and overnight trading?", "They cover more of the weekday, and some brokers and venues are extending weekday hours further. Weekends and holidays stay closed, and none of that trading happens on Hedera, which is where these tokens live."],
+  ["What about pre-market, after-hours and overnight trading?", "Since December 6, 2026, Nasdaq trades 23 hours a day on weekdays. Weekends and holidays stay closed, and none of that trading happens on Hedera, where these tokens live. The desk's price feed covers 4 AM to 8 PM New York time; overnight it quotes as it does on weekends, with the spread covering the possible move."],
   ["Why is the price different from the last close?", "When the exchange is closed, nobody knows where the stock will open. The desk keeps quoting around the last real price and widens its buy and sell prices to cover how far the stock typically moves in that time."],
   ["Can I skip the after-hours spread?", "Yes: choose At the open on the order card. Your money waits in a separate order account, and at the open the desk fills you at the first live price plus 0.15% (minus for a sell), wherever the stock opens. Set a limit and you get everything back if it opens past it. You can cancel until two minutes before the open."],
   ["Can I lose money?", "Yes. If you buy after hours and the stock opens lower, or not high enough to cover the spread, you lose. The order card shows your break-even and the odds before you confirm."],
@@ -159,8 +156,8 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       <h1 className="text-[40px] leading-tight font-extrabold tracking-tight sm:text-[52px]">How ClosedBell works</h1>
       <p className="mt-3 text-lg text-muted-foreground">Eight short parts. Every number on this page is live, including the ones read from Hedera mainnet.</p>
 
-      <Part n={1} title="Stocks stop trading every night and all weekend">
-        <p>US stocks trade 9:30 AM to 4 PM New York time, with thinner pre-market and after-hours sessions around it, Monday to Friday. Some brokers are stretching weekday hours further. But <b>from Friday evening to Monday morning, and on holidays, nothing trades anywhere</b>, and none of it trades on Hedera.</p>
+      <Part n={1} title="Stocks still stop trading every weekend">
+        <p>Since December 6, 2026, Nasdaq trades US stocks 23 hours a day: from Sunday 9 PM to Friday 8 PM New York time, with a one-hour pause each evening. But <b>from Friday 8 PM to Sunday 9 PM, and on holidays, nothing trades anywhere</b>, and none of it trades on Hedera.</p>
         {report && <WeekBar report={report} now={now} />}
       </Part>
 

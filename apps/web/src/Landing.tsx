@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { api, type PricePoint, type SessionReport } from "./api";
 import { Logo, ThemeToggle } from "./brand";
 import { LineChart } from "./chart";
-import { duration } from "./format";
+import { marketLine } from "./format";
 import { Change, CopyButton, ExtLink, moveStyle, Num } from "./kit";
 import { EarnSteps, WeekStrip } from "./viz";
 import { NAMES } from "./names";
@@ -36,7 +36,6 @@ export function Landing() {
 
   const reports = (market.data ?? []).filter((r) => !r.error);
   const open = reports.some((r) => r.cashOpen);
-  const next = reports.find((r) => r.nextCashChange)?.nextCashChange;
   // The preview shows the day's biggest mover.
   const mover = [...reports].sort((a, b) => Math.abs(change(b) ?? 0) - Math.abs(change(a) ?? 0))[0];
   const sym = mover?.symbol;
@@ -78,13 +77,13 @@ export function Landing() {
           <div>
             <h1 className="max-w-[12ch] text-[48px] leading-[1.02] font-extrabold tracking-[-0.03em] sm:text-[68px]">Trade stocks after the bell.</h1>
             <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
-              Buy and sell tokenized US stocks at night, on weekends and on holidays. Settled on Hedera.
+              Buy and sell tokenized US stocks on weekends, on holidays and overnight. Settled on Hedera.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading</a>
               <a className={cn(pill, "border hover:bg-accent")} {...linkProps("/vault")}>Earn</a>
             </div>
-            <p className="mt-6 text-sm text-muted-foreground">{open ? "Exchange open now" : next ? `Exchange opens in ${duration(Date.parse(next.at) - now.getTime())}. Trading now.` : "Trading around the clock"}</p>
+            <p className="mt-6 text-sm text-muted-foreground">{open ? "Market open, live prices" : `${marketLine(reports, now.getTime()) ?? "Exchange closed"}. ClosedBell is trading now.`}</p>
           </div>
 
           <a {...linkProps(sym ? `/trade/${sym}` : "/trade")} style={moveStyle(ch == null ? null : ch >= 0)} className="block rounded-3xl border p-7 no-underline shadow-[0_20px_60px_-20px_rgb(0_0_0/0.18)] transition-transform hover:-translate-y-0.5">

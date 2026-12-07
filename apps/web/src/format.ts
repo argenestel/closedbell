@@ -26,6 +26,20 @@ export function age(sec: number): string {
   return `${Math.round(sec / 86400)} days`;
 }
 
+/**
+ * One line on where the market stands: live prices, the overnight session (trading, but outside the desk's
+ * price feed), or closed with the time until the exchange reopens.
+ */
+export function marketLine(reports: { cashOpen: boolean; nextCashChange: { at: string; opens: boolean } | null; venue?: { open: boolean; nextChange: { at: string; opens: boolean } | null } }[], now: number): string | null {
+  const r = reports[0];
+  if (!r) return null;
+  if (reports.some((x) => x.cashOpen)) return "Market open, live prices";
+  const live = r.nextCashChange?.opens ? r.nextCashChange.at : null;
+  if (r.venue?.open) return `Overnight session. Live prices from ${live ? etTime(live) : "4 AM ET"}`;
+  const reopen = r.venue?.nextChange?.opens ? r.venue.nextChange.at : live;
+  return reopen ? `Exchange closed. Opens in ${duration(Date.parse(reopen) - now)}` : "Exchange closed";
+}
+
 /** "Tue 9:30 AM ET" */
 export const etTime = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";

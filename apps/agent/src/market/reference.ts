@@ -77,23 +77,42 @@ async function fromPyth(symbol: Symbol): Promise<Reference> {
 }
 
 async function fromYahoo(symbol: Symbol): Promise<Reference> {
-  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d`, {
+  // includePrePost: the last trade of pre-market (from 4:00) and after-hours (to 20:00), not only the regular session.
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d&includePrePost=true`, {
     headers: { "User-Agent": "Mozilla/5.0 (ClosedBell desk)" },
   });
   if (!res.ok) throw new Error(`yahoo ${res.status}`);
   const body = (await res.json()) as {
-    chart: { result: { meta: { regularMarketPrice: number; regularMarketTime: number; previousClose?: number; chartPreviousClose?: number } }[] };
+    chart: {
+      result: {
+        meta: { regularMarketPrice: number; regularMarketTime: number; previousClose?: number; chartPreviousClose?: number };
+        timestamp?: number[];
+        indicators?: { quote?: { close?: (number | null)[] }[] };
+      }[];
+    };
   };
-  const m = body.chart.result[0]!.meta;
+  const r = body.chart.result[0]!;
+  const m = r.meta;
+  const last = lastBar(r.timestamp ?? [], r.indicators?.quote?.[0]?.close ?? []);
+  const [price, time] = last && last.t > m.regularMarketTime ? [last.p, last.t] : [m.regularMarketPrice, m.regularMarketTime];
   return {
     symbol,
-    price: m.regularMarketPrice,
+    price,
     confidence: null,
-    publishTime: m.regularMarketTime,
-    ageSec: Math.max(0, Math.floor(Date.now() / 1000) - m.regularMarketTime),
+    publishTime: time,
+    ageSec: Math.max(0, Math.floor(Date.now() / 1000) - time),
     source: "yahoo-unofficial",
     previousClose: m.previousClose ?? m.chartPreviousClose ?? null,
   };
+}
+
+/** The latest 1-minute bar with a price. A bar is stamped at its start, so its close printed up to a minute later. */
+export function lastBar(ts: number[], close: (number | null)[]): { t: number; p: number } | null {
+  for (let i = ts.length - 1; i >= 0; i--) {
+    const p = close[i];
+    if (p != null && Number.isFinite(p) && p > 0) return { t: ts[i]! + 59, p };
+  }
+  return null;
 }
 
 /** Set when Pyth says the plan isn't entitled to equity feeds, so we stop retrying every call. */
@@ -140,11 +159,11 @@ export async function getReference(symbol: Symbol): Promise<Reference> {
 export interface PricePoint { t: number; p: number }
 const historyCache = new Map<Symbol, { at: number; points: PricePoint[] }>();
 
-/** Regular-session prices (15-minute bars) for the last few sessions; gaps between them are closures. */
+/** Prices (15-minute bars, pre-market through after-hours) for the last few sessions; gaps between them are closures. */
 export async function priceHistory(symbol: Symbol): Promise<PricePoint[]> {
   const hit = historyCache.get(symbol);
   if (hit && Date.now() - hit.at < 60_000) return hit.points;
-  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=5d`, {
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=5d&includePrePost=true`, {
     headers: { "User-Agent": "Mozilla/5.0 (ClosedBell desk)" },
     signal: AbortSignal.timeout(10_000),
   });

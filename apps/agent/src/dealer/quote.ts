@@ -80,7 +80,9 @@ export interface MarketState {
   referencePrice: number; // last real price of one share
   referenceTime: Date; // when that price printed
   sharesPerToken: number;
-  cashOpen: boolean;
+  cashOpen: boolean; // the desk can see live prices (its price feed's hours)
+  /** The exchange is trading, e.g. Nasdaq's overnight session, even if the desk's feed can't see it. */
+  venueOpen?: boolean;
   nextOpen: Date | null;
   unitAnomaly: boolean; // split-like move not yet reconciled
   eventRisk?: { label: string; extraBps: number }; // e.g. earnings tonight
@@ -178,7 +180,7 @@ export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cf
   // Staleness: charge a fraction of the plausible drift since the last print.
   const drift = vol * Math.sqrt(driftDays(m, cfg));
   const stalenessBps = m.cashOpen && (m.now.getTime() - m.referenceTime.getTime()) < 120_000 ? 0 : cfg.stalenessZ * drift * 10_000;
-  if (!m.cashOpen) reasons.push("exchange closed: spread includes possible drift since the last print");
+  if (!m.cashOpen) reasons.push(m.venueOpen ? "the stock is trading overnight, where the desk can't see the price: spread includes possible drift since the last price it saw" : "exchange closed: spread includes possible drift since the last print");
   else if (stalenessBps > 0) reasons.push("reference price is not fresh: spread widened");
 
   // Event width: ramps up linearly through the pre-open window, plus any flagged event.

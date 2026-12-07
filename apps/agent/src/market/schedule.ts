@@ -13,7 +13,20 @@ export interface Schedule {
   weekly: DaySpec[]; // index 0 = Monday
   holidays: Map<string, DaySpec>; // "MMDD"
   raw: string;
+  /**
+   * Which hours count as open, on the trading-day calendar above (weekdays minus holidays, early closes):
+   *  - regular (default): the weekly windows as published (9:30-16:00 for US stocks)
+   *  - extended: 4:00-20:00 on trading days (17:00 on early-close days), pre-market through after-hours
+   *  - 23x5: extended plus the overnight session from 21:00 the evening before each trading day,
+   *    so trading runs Sunday 21:00 to Friday 20:00 with a one-hour pause at 20:00 (Nasdaq, Dec 2026)
+   */
+  hours?: Hours;
 }
+
+export type Hours = "regular" | "extended" | "23x5";
+
+/** The same trading-day calendar with different hours. */
+export const withHours = (s: Schedule, hours: Hours): Schedule => ({ ...s, hours });
 
 function parseDay(s: string): DaySpec {
   const t = s.trim();
@@ -68,7 +81,20 @@ function specFor(s: Schedule, date: Date): DaySpec {
   return s.holidays.get(mmdd) ?? s.weekly[dow]!;
 }
 
+const tradingDay = (s: Schedule, d: { mmdd: string; dow: number }) => d.dow <= 4 && s.holidays.get(d.mmdd) !== "closed";
+const earlyClose = (s: Schedule, mmdd: string) => {
+  const h = s.holidays.get(mmdd);
+  return Array.isArray(h) && h.some((w) => w.end < 16 * 60);
+};
+
 export function isOpen(s: Schedule, date = new Date()): boolean {
+  if (s.hours === "extended" || s.hours === "23x5") {
+    const today = localParts(date, s.tz);
+    const close = earlyClose(s, today.mmdd) ? 17 * 60 : 20 * 60;
+    if (tradingDay(s, today) && today.minutes < close && (s.hours === "23x5" || today.minutes >= 4 * 60)) return true;
+    // The overnight session from 21:00 belongs to the next trading day.
+    return s.hours === "23x5" && today.minutes >= 21 * 60 && tradingDay(s, localParts(new Date(date.getTime() + 86_400_000), s.tz));
+  }
   const spec = specFor(s, date);
   if (spec === "closed") return false;
   if (spec === "open") return true;

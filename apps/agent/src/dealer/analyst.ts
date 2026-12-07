@@ -340,8 +340,9 @@ async function buildPrompt(now: Date) {
       symbol,
       price: r?.reference.price ?? null,
       changeVsPrevClosePct: r && prev ? Math.round(((r.reference.price - prev) / prev) * 10_000) / 100 : null,
-      exchangeOpen: r?.cashOpen ?? null,
-      hoursToNextOpen: r?.nextCashChange?.opens ? Math.round(((Date.parse(r.nextCashChange.at) - now.getTime()) / 3_600_000) * 10) / 10 : null,
+      exchangeOpen: r?.venue.open ?? null,
+      deskSeesLivePrice: r?.cashOpen ?? null,
+      hoursToNextLivePrice: r?.nextCashChange?.opens ? Math.round(((Date.parse(r.nextCashChange.at) - now.getTime()) / 3_600_000) * 10) / 10 : null,
       earnings: earnings[symbol] ?? null,
       headlines: news[i],
     };

@@ -59,6 +59,15 @@ const Env = z.object({
   ADMIN_TOKEN: z.string().optional(),
   PORT: z.coerce.number().default(8787),
   MAX_REFERENCE_AGE_SEC: z.coerce.number().default(120),
+  /**
+   * Hours the desk's price source covers, which is when the desk treats the stock as open: "extended"
+   * (4:00-20:00 New York, the Yahoo chart feed with pre and post-market), "regular" (9:30-16:00, e.g. Pyth's
+   * Equity.US feeds) or "23x5" (a feed that also covers the overnight session). Outside these hours the desk
+   * quotes as if closed, even while the stock trades overnight somewhere it can't see.
+   */
+  PRICE_HOURS: z.enum(["regular", "extended", "23x5"]).default("extended"),
+  /** Hours the stock exchange itself trades, shown to users and the AI agents. Nasdaq went 23/5 on Dec 6, 2026. */
+  VENUE_HOURS: z.enum(["regular", "extended", "23x5"]).default("23x5"),
   MAX_PREMIUM_BPS: z.coerce.number().default(100),
   MIN_CASH_RESERVE_HBAR: z.coerce.number().default(5),
   ALLOW_MAINNET_EXECUTION: z.string().optional(),

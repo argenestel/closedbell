@@ -50,6 +50,7 @@ export async function marketState(symbol: Symbol, now = new Date()): Promise<Mar
     referenceTime: new Date(r.reference.publishTime * 1000),
     sharesPerToken: corp.sharesPerToken,
     cashOpen: r.cashOpen,
+    venueOpen: r.venue.open,
     nextOpen: r.nextCashChange?.opens ? new Date(r.nextCashChange.at) : null,
     unitAnomaly: anomaly,
     eventRisk: analystEventRisk(symbol, now),

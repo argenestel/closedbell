@@ -8,6 +8,12 @@ export const LLMS_TXT = `# ClosedBell
 This deployment: Hedera testnet. Tokens: cbUSD (6 decimals) and test stock tokens mAAPL, mNVDA, mTSLA, mSPY,
 mQQQ, mMSFT, mGOOGL, mAMZN (8 decimals). Ids: GET /api/network.
 
+Hours: Nasdaq trades 23 hours a day on weekdays (Sunday 21:00 to Friday 20:00 New York, one-hour pause at
+20:00) since Dec 6, 2026; weekends and holidays stay closed. The desk counts a stock as open while its price
+feed has a live price, 4:00 to 20:00 New York on trading days. Overnight it quotes as it does on weekends,
+widened for the drift since the last price it saw. GET /api/market gives cashOpen (the desk sees a live
+price) and venue.open (the exchange is trading).
+
 ## Trade (any agent)
 1. POST /api/quote {"symbol":"AAPL","side":"buy","sizeUsd":100}
    -> firm quote with quoteId, price, tokens, expiresAt (15s open / 30s closed), and the spread breakdown.

@@ -292,7 +292,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
         <Change className="mt-2" value={dayUsd} pct={dayPct} label={scrub ? etTime(new Date(scrub.t).toISOString()) : open ? "Today" : "Last session"} />
         <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
           {open ? <Sun className="size-3.5" /> : <Moon className="size-3.5 text-night" />}
-          {open ? "Market open, live price" : <>After hours. Last real price {report ? `${age(report.reference.ageSec)} ago` : ""}{nextOpen ? `, opens ${etTime(nextOpen)}` : ""}</>}
+          {open ? "Market open, live price" : <>{report?.venue?.open ? "Overnight session" : "After hours"}. Last price the desk saw {report ? `${age(report.reference.ageSec)} ago` : ""}{nextOpen ? `, live again ${etTime(nextOpen)}` : ""}</>}
         </p>
 
         <div className="mt-8">
@@ -333,7 +333,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
             { k: "Desk sells at", v: deskRow?.ask != null ? `$${deskRow.ask.toFixed(2)}` : "—" },
             { k: "Spread", v: deskRow?.halfSpreadBps != null ? `±${(deskRow.halfSpreadBps / 100).toFixed(2)}%` : "—" },
           ]} />
-          {!open && <p className="mt-4 text-[15px] text-muted-foreground">The spread widens the longer the exchange is closed.</p>}
+          {!open && <p className="mt-4 text-[15px] text-muted-foreground">The spread widens the longer the desk goes without a live price.</p>}
           <OnchainLine symbol={symbol} network={network} />
         </Section>
 
