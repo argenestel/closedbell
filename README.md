@@ -139,7 +139,7 @@ No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a ran
 GitHub Actions runs the typecheck, both test suites, the web build, the contract build and tests, and checks that the agent's copy of the contract ABI and bytecode matches the source, on every push.
 ```bash
 cd apps/agent
-pnpm test            # 136 unit tests
+pnpm test            # 137 unit tests
 pnpm --filter @closedbell/web test   # 7 tests: the order card math and deep links
 (cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault

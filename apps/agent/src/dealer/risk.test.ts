@@ -33,6 +33,14 @@ test("no rebalance inside the ±35% band", () => {
   assert.equal(rebalanceOrder(book(4.1), "AAPL"), null); // −34.4%
 });
 
+test("a flat call redeems what's left even inside the band, but not dust", () => {
+  const order = rebalanceOrder(book(2), "AAPL", undefined, 0); // $200 held, target $0, inside the $219 band
+  assert.equal(order?.side, "redeem");
+  assert.ok(Math.abs(order!.tokens - 2) < 1e-9);
+  assert.equal(rebalanceOrder(book(0.15), "AAPL", undefined, 0), null); // $15 left: not worth the fee
+  assert.equal(rebalanceOrder(book(3), "AAPL", undefined, 0.5), null); // light: $312 target, $300 held
+});
+
 test("drift above the band redeems the excess back to target", () => {
   const ctx = book(10); // $1,000 vs $625 target in a $10,000 book
   const order = rebalanceOrder(ctx, "AAPL");

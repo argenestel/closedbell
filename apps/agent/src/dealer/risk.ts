@@ -62,17 +62,22 @@ async function announce(event: StateChange | Rebalance) {
   return result.txId;
 }
 
-/** Drift is relative to the target stock allocation, independent of the other symbols' prices. */
-export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd) {
+/**
+ * Drift is relative to the target stock allocation, independent of the other symbols' prices. Inside a ±35%
+ * band the desk leaves the holding alone to save issuer fees, except when the target is zero: a "flat" call
+ * means hold none, so anything left above $20 is redeemed.
+ */
+export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd, multiplier = targetMultiplier(symbol)) {
   const m = ctx.markets[symbol];
   if (ctx.book.source !== "onchain" || !m.cashOpen || m.unitAnomaly) return null;
   // The position agent scales the usual target: flat 0, light 0.5, normal 1, heavy 1.5.
   const base = ctx.bookValueUsd / (2 * SYMBOLS.length);
-  const targetUsd = base * targetMultiplier(symbol);
+  const targetUsd = base * multiplier;
   const fair = ctx.prices[symbol];
   const expectedTokens = ctx.book.tokens[symbol] ?? 0;
   const differenceUsd = targetUsd - expectedTokens * fair;
-  if (!(base > 0 && fair > 0) || Math.abs(differenceUsd) <= base * 0.35) return null;
+  const band = targetUsd === 0 ? Math.min(base * 0.35, 20) : base * 0.35;
+  if (!(base > 0 && fair > 0) || Math.abs(differenceUsd) <= band) return null;
   const side = differenceUsd > 0 ? "mint" as const : "redeem" as const;
   const notional = side === "mint"
     ? Math.min(differenceUsd, cashUsd / (1 + ISSUER_FEE_BPS / 10_000))
