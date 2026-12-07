@@ -37,6 +37,5 @@ Spread captured on fills, minus inventory losses from price moves, minus costs (
 6. UI: live two-sided quotes, spread meter, LP view, P&L split.
 
 ## Guardrails
-- Claude (the assistant building this) writes and tests code; it does not place trades or move funds. Live trading is run by the owner.
 - Mainnet execution stays off unless `ALLOW_MAINNET_EXECUTION=true`.
 - Check jurisdiction: Robinhood tokens are reportedly not offered to US persons; market-making in tokenized securities may be regulated.
