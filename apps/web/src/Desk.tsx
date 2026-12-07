@@ -1,3 +1,4 @@
+import { botName } from "./bots";
 import { MotionConfig } from "motion/react";
 import { CircleHelp, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -50,7 +51,7 @@ function FillSheet({ fill, network, bots, onClose }: { fill: Fill | null; networ
                 <Row k="Fair value then">${f.fairValue.toFixed(2)}</Row>
                 <Row k="Kept by the vault"><span className="text-up">{money(fillEdge(f), 3)}</span></Row>
                 <Row k="Filled">{localDateTime(f.at ?? f.consensusAt ?? "")}</Row>
-                <Row k={bots.includes(f.taker) ? "Test trader (run by the desk team)" : "Trader"}><ExtLink href={`https://hashscan.io/${network}/account/${f.taker}`}>{f.taker}</ExtLink></Row>
+                <Row k="Trader"><ExtLink href={`https://hashscan.io/${network}/account/${f.taker}`}>{botName(f.taker, bots) ? `${botName(f.taker, bots)}, a desk bot (${f.taker})` : f.taker}</ExtLink></Row>
                 <Row k="Transaction"><span className="flex items-center justify-end gap-3"><span className="truncate text-sm">{f.txId}</span><CopyButton text={f.txId} /></span></Row>
               </div>
               <a href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer" className="mt-6 flex h-11 items-center justify-center rounded-full border font-semibold hover:bg-accent">View on HashScan</a>

@@ -1,3 +1,4 @@
+import { botName } from "./bots";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -272,7 +273,7 @@ function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: st
       out.push({
         id: `f${f.txId}`, at: fillAt(f), kind: "trade",
         title: <>{f.side === "buy" ? "Buy" : "Sell"} m{f.symbol}</>,
-        sub: bots.includes(f.taker) ? `Test trader ${short(f.taker)}` : short(f.taker),
+        sub: botName(f.taker, bots) ? `${botName(f.taker, bots)} (bot)` : short(f.taker),
         right: <><span className="block font-semibold tabular-nums">{money(f.notionalUsd)}</span><span className="block text-xs text-up tabular-nums">+{money(fillEdge(f))} kept</span></>,
         onClick: () => onOpenFill(f),
       });
