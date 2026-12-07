@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseBots, pickMove } from "./traders.js";
+import { parseBots, pickDeposit, pickMove } from "./traders.js";
 
 const prices = { AAPL: 300, NVDA: 130 };
 const seq = (...xs: number[]) => { let i = 0; return () => xs[i++ % xs.length]!; };
@@ -26,4 +26,12 @@ test("parses bot accounts and rejects malformed ones", () => {
   assert.deepEqual(parseBots("0.0.1:aa, 0.0.2:bb"), [{ id: "0.0.1", key: "aa" }, { id: "0.0.2", key: "bb" }]);
   assert.deepEqual(parseBots(undefined), []);
   assert.throws(() => parseBots("alice:aa"));
+});
+
+test("deposits the opening amount once, then small top-ups only with cash to spare", () => {
+  assert.equal(pickDeposit(0, 10_000, 2_500), 2_500);
+  assert.equal(pickDeposit(0, 2_000, 2_500), null);
+  assert.equal(pickDeposit(100, 10_000, 2_500, seq(0.5)), null);
+  assert.equal(pickDeposit(100, 10_000, 2_500, seq(0, 0.5)), 300);
+  assert.equal(pickDeposit(100, 3_200, 2_500, seq(0, 0.5)), null);
 });

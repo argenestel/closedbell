@@ -22,7 +22,7 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 | Escrow for orders filling at the open | `0.0.11754680` |
 | ClosedBellMarks (on-chain stock marks, source verified on Sourcify) | `0.0.11753911` (`0x…b359b7`) |
 
-Test traders: `0.0.11773124`, `0.0.11773126`, `0.0.11773127` and `0.0.11773128` are accounts the team runs. They trade against the desk through the public SDK every 20 to 60 minutes so the books see steady flow between outside users, and the app labels their trades "Test trader". The other takers are outside users and the two end-to-end test accounts.
+Test traders: `0.0.11773124`, `0.0.11773126`, `0.0.11773127` and `0.0.11773128` are accounts the team runs. They trade against the desk through the public SDK every 20 to 60 minutes so the books see steady flow between outside users, and the app labels their trades "Test trader". Each also deposits $2,500 of cbUSD into the vault through the same memo flow the app uses, and adds $100 to $500 now and then, so part of the vault's cbLP is held by the team. The other takers are outside users and the two end-to-end test accounts.
 
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
@@ -135,7 +135,7 @@ No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a ran
 GitHub Actions runs the typecheck, both test suites, the web build, the contract build and tests, and checks that the agent's copy of the contract ABI and bytecode matches the source, on every push.
 ```bash
 cd apps/agent
-pnpm test            # 135 unit tests
+pnpm test            # 136 unit tests
 pnpm --filter @closedbell/web test   # 6 tests for the order card's math
 (cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
