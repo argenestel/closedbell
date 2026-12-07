@@ -10,7 +10,7 @@ ClosedBell is the dealer for those hours: firm two-sided prices that widen with 
 
 ![Buying mGOOGL during the overnight session: the desk's price, and what a $50 buy needs to break even](docs/media/02-trade-GOOGL-overnight.png)
 
-Demo video (2.5 min, a real wallet on testnet: get test dollars, buy, deposit into the vault): [`docs/media/closedbell-demo.mp4`](docs/media/closedbell-demo.mp4). More screenshots in [`docs/media`](docs/media).
+Demo video (2.5 min, narrated, a real wallet on testnet: get test dollars, buy, deposit into the vault): [`docs/media/closedbell-demo.mp4`](docs/media/closedbell-demo.mp4). More screenshots in [`docs/media`](docs/media).
 
 App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it) (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
 | | id |
