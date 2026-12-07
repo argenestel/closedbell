@@ -110,8 +110,8 @@ export function summarize(grades: Grade[]) {
 /** One line per stock for the position agent: how its last closure call played out. */
 export function lessonFor(g: Grade): string {
   const held = g.normalTokens > 0 ? Math.round((g.heldTokens / g.normalTokens) * 100) : 0;
-  const effect = g.holdingEffectUsd === 0 ? "no difference" : `${g.holdingEffectUsd > 0 ? "made or saved" : "cost"} $${Math.abs(g.holdingEffectUsd).toFixed(2)} against normal`;
-  return `stance ${g.stance}, held ${held}% of normal, opened ${g.gapPct >= 0 ? "+" : ""}${g.gapPct.toFixed(2)}% (${g.bands.toFixed(1)} bands): ${effect}`;
+  const effect = g.holdingEffectUsd === 0 ? "no difference" : `${g.holdingEffectUsd > 0 ? "made or saved" : "cost"} $${Math.abs(g.holdingEffectUsd).toFixed(2)} against an even split`;
+  return `stance ${g.stance}, held ${held}% of an even split, opened ${g.gapPct >= 0 ? "+" : ""}${g.gapPct.toFixed(2)}% (${g.bands.toFixed(1)} bands): ${effect}`;
 }
 
 // ---- state ----

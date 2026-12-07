@@ -4,8 +4,8 @@ import { fillEdge, type Fill } from "./fills";
 /** The position agent's stance, in the words the app uses everywhere. */
 export const STANCE: Record<Stance, { label: string; c: string }> = {
   flat: { label: "Hold none", c: "text-down" },
-  light: { label: "Hold half", c: "text-night" },
-  normal: { label: "Normal", c: "text-muted-foreground" },
+  light: { label: "Hold less", c: "text-night" },
+  normal: { label: "About even", c: "text-muted-foreground" },
   heavy: { label: "Hold more", c: "text-up" },
 };
 

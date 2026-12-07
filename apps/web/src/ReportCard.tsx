@@ -5,10 +5,10 @@ import { Empty, ExtLink, money, Stats } from "./kit";
 import { hashscanTx } from "./Oracle";
 import { useLive } from "./useLive";
 
-const STANCE_WORD = { flat: "Hold none", light: "Hold half", normal: "Normal", heavy: "Hold more" } as const;
+const STANCE_WORD = { flat: "Hold none", light: "Hold less", normal: "About even", heavy: "Hold more" } as const;
 const RISK_WORD = { none: "No concern", low: "Low risk", elevated: "Elevated risk", high: "High risk" } as const;
 const pct = (x: number, d = 2) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}%`;
-const share = (held: number, normal: number) => (normal > 0 ? `${Math.round((held / normal) * 100)}% of normal` : "—");
+const share = (held: number, normal: number) => (normal > 0 ? `${Math.round((held / normal) * 100)}% of an even split` : "—");
 
 /** Where the open landed against the half-spread (the tick) and two bands (the end of the bar). */
 function GapBar({ g }: { g: OpenGrade }) {
@@ -33,7 +33,7 @@ function Graded({ card, network }: { card: Card["cards"][number]; network: strin
       <Stats cols={4} items={[
         { k: "Spread covered the gap", v: `${s.spreadCovered} of ${s.spreadQuoted}` },
         { k: "Opened within two bands", v: `${s.withinTwoBands} of ${s.stocks}` },
-        { k: "Holding choices vs normal", v: <span className={s.holdingEffectUsd >= 0 ? "text-up" : "text-down"}>{s.holdingEffectUsd >= 0 ? "+" : "−"}{money(Math.abs(s.holdingEffectUsd))}</span> },
+        { k: "Holding choices vs an even split", v: <span className={s.holdingEffectUsd >= 0 ? "text-up" : "text-down"}>{s.holdingEffectUsd >= 0 ? "+" : "−"}{money(Math.abs(s.holdingEffectUsd))}</span> },
         { k: "Analyst", v: `${s.analystCalled} called, ${s.analystMissed} missed` },
       ]} />
       <ul className="mt-2 divide-y">
@@ -52,7 +52,7 @@ function Graded({ card, network }: { card: Card["cards"][number]; network: strin
         ))}
       </ul>
       <p className="mt-2 text-sm text-muted-foreground">
-        Dot: where it opened. Dark band: the after-hours half-spread. Light band: two bands of expected drift. Saved or cost compares what the vault held with a normal holding.
+        Dot: where it opened. Dark band: the after-hours half-spread. Light band: two bands of expected drift. Saved or cost compares what the vault held with an even split of half the vault across the stocks.
         {card.hcsTxId && <> <ExtLink href={hashscanTx(network, card.hcsTxId)}>Published to HCS</ExtLink></>}
       </p>
     </div>

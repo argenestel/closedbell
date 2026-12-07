@@ -215,7 +215,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={7} title="The agent that runs the desk">
-        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent decides how much of each stock to hold through the next closure, and the desk trades toward it through the issuer, with moves over $400 waiting for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a Hedera contract that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
+        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent decides what share of the vault to hold in each stock, from the news risk, the hours to the next open, how much each stock trades and which way, and whether the vault is making its money on spread or losing it on stock held. The desk trades toward those targets through the issuer. Code caps each stock at 12.5% of the vault and all of them at 60%; cuts apply at once, and a raise over $400 waits for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a Hedera contract that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
           <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
@@ -230,7 +230,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
           <Status
             ok={positions ? positions.configured && !!positions.lastRun?.ok : null}
             label="Position agent"
-            value={positions?.lastRun ? `${positions.stances.filter((s) => s.stance !== "normal").length} of ${positions.stances.length} stocks away from normal, ${positions.executions.length} trades, ${ago(positions.lastRun.at, now)}` : positions ? "no run yet" : "—"}
+            value={positions?.lastRun ? `${Math.round(positions.stances.reduce((s, x) => s + (x.pct ?? 0), 0))}% of the vault targeted in stocks, ${positions.executions.length} trades, ${ago(positions.lastRun.at, now)}` : positions ? "no run yet" : "—"}
           />
           <Status
             ok={oracle ? !!oracle.contract && !oracle.lastError && !!oracle.posts[0] : null}

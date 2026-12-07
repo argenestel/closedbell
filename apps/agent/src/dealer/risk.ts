@@ -7,7 +7,7 @@ import { publish } from "../hedera/hcs.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { markedBook, symbolRiskState, type MarkedBook, type SymbolRiskState } from "./desk.js";
 import { issuerSwap, ISSUER_FEE_BPS } from "./issuer.js";
-import { clearOrder, recordExecution, targetMultiplier } from "./position-agent.js";
+import { pctOf, recordExecution } from "./position-agent.js";
 import {
   dailyRiskLimits, pnlSummary, recordPnlCost, refreshPnlCosts, releaseRiskTick,
   riskCheckpoint, snapshotPnl, subscribePnl, tryAcquireRiskTick, updateRiskCheckpoint,
@@ -63,21 +63,19 @@ async function announce(event: StateChange | Rebalance) {
 }
 
 /**
- * Drift is relative to the target stock allocation, independent of the other symbols' prices. Inside a ±35%
- * band the desk leaves the holding alone to save issuer fees, except when the target is zero: a "flat" call
- * means hold none, so anything left above $20 is redeemed.
+ * Drift is relative to the position agent's target for the stock, a share of the vault it chose. Inside a ±35%
+ * band the desk leaves the holding alone to save issuer fees, except when the target is zero: holding none means
+ * none, so anything left above $20 is redeemed.
  */
-export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd, multiplier = targetMultiplier(symbol)) {
+export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd, pct = pctOf(symbol)) {
   const m = ctx.markets[symbol];
   if (ctx.book.source !== "onchain" || !m.cashOpen || m.unitAnomaly) return null;
-  // The position agent scales the usual target: flat 0, light 0.5, normal 1, heavy 1.5.
-  const base = ctx.bookValueUsd / (2 * SYMBOLS.length);
-  const targetUsd = base * multiplier;
+  const targetUsd = (ctx.bookValueUsd * pct) / 100;
   const fair = ctx.prices[symbol];
   const expectedTokens = ctx.book.tokens[symbol] ?? 0;
   const differenceUsd = targetUsd - expectedTokens * fair;
-  const band = targetUsd === 0 ? Math.min(base * 0.35, 20) : base * 0.35;
-  if (!(base > 0 && fair > 0) || Math.abs(differenceUsd) <= band) return null;
+  const band = targetUsd === 0 ? 20 : Math.max(20, targetUsd * 0.35);
+  if (!(ctx.bookValueUsd > 0 && fair > 0) || Math.abs(differenceUsd) <= band) return null;
   const side = differenceUsd > 0 ? "mint" as const : "redeem" as const;
   const notional = side === "mint"
     ? Math.min(differenceUsd, cashUsd / (1 + ISSUER_FEE_BPS / 10_000))
@@ -133,12 +131,10 @@ async function tick({ now }: RiskTickOptions = {}) {
       for (const symbol of SYMBOLS) {
         const wanted = rebalanceOrder(ctx, symbol, cashUsd);
         if (!wanted || wanted.side !== side) continue;
-        const cleared = clearOrder(wanted, ctx.prices[symbol]!);
-        if (!cleared.ok) continue;
-        const order = { ...wanted, tokens: cleared.tokens };
+        const order = wanted;
         try {
           const result = await issuerSwap(order);
-          if (targetMultiplier(symbol) !== 1) recordExecution({ at: new Date().toISOString(), symbol, side, tokens: result.tokens, usd: result.cashUsd, txId: result.txId, hashscan: result.hashscan, approvalId: cleared.approvalId });
+          recordExecution({ at: new Date().toISOString(), symbol, side, tokens: result.tokens, usd: result.cashUsd, txId: result.txId, hashscan: result.hashscan });
           if (result.feeUsd > 0) recordPnlCost(result.txId, "issuer-fee", result.feeUsd);
           cashUsd += side === "mint" ? -result.cashUsd : result.cashUsd;
           const event: Rebalance = { kind: "rebalance", at: new Date().toISOString(), symbol, side, ...result };

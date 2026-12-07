@@ -1,49 +1,64 @@
 /**
- * Position agent: decides how much of each stock the vault should carry, and has the desk trade to it.
+ * Position agent: decides how much of the vault goes into each stock, and the desk trades to it.
  *
- * The vault holds stock tokens between trades, and the risk it can't price away is the gap: the
- * stock moving while the exchange is shut. Every POSITION_INTERVAL_MIN this agent reads each stock's
- * holdings, price, hours to the next open or close, the AI analyst's risk view and the day's P&L, and
- * asks the model for a stance per stock: flat (none), light (half), normal or heavy (1.5x the usual
- * inventory target). The risk loop then restocks or redeems through the issuer toward that target, an
- * on-chain Hedera transaction, while the issuer window is open; a decision made overnight executes at
- * the next open.
+ * There is no fixed inventory target. Every POSITION_INTERVAL_MIN the agent reads the whole picture: the
+ * vault's size and cash, each stock's holding, price, hours to the next open, typical daily move and the AI
+ * analyst's risk view, the last 24 hours of trading in each stock (outside customers and the team's bots
+ * counted apart), and the vault's P&L split into spread earned, gains and losses on stock held, and costs.
+ * It answers with a share of the vault to hold in each stock, 0% to MAX_PCT. The risk loop then restocks or
+ * redeems through the issuer toward those targets, an on-chain Hedera transaction, while the issuer window
+ * is open; a decision made overnight executes at the next open.
  *
  * Guardrails (code, not prompt):
- *   - a stock the analyst rates high or has paused can't be held above light;
- *   - heavy only while the exchange is open and the analyst sees no risk;
- *   - once half the daily loss limit is used, no stance may add exposure;
- *   - a move above POSITION_AUTO_USD waits for human approval; agent moves stop at POSITION_DAILY_USD a day;
- *   - malformed answers and unknown symbols are dropped (the stance stays as it was);
- *   - every stance change, approval and execution is published to the HCS decision topic.
+ *   - at most MAX_PCT of the vault in one stock and TOTAL_MAX_PCT across all of them;
+ *   - a stock the analyst rates high or has paused is capped at RISKY_MAX_PCT;
+ *   - more than EVEN_PCT only while the exchange is open and the analyst sees little or no risk;
+ *   - once half the daily loss limit is used, no target may go up;
+ *   - cutting a target applies at once; raising one by more than POSITION_AUTO_USD waits for a person's
+ *     approval, and raises stop at POSITION_DAILY_USD a day;
+ *   - malformed answers and unknown symbols are dropped (the target stays as it was);
+ *   - every decision, approval and execution is published to the HCS decision topic.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { env } from "../config.js";
+import { env, networkConfig } from "../config.js";
 import { publish } from "../hedera/hcs.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystSummary, callModel, providers } from "./analyst.js";
-import { dailyRiskLimits, recordPnlCost } from "./pnl.js";
+import { dailyRiskLimits, fillsSince, pnlSummary, recordPnlCost } from "./pnl.js";
 import { DAILY_VOL, type MarketState } from "./quote.js";
 import { lastGrade, lessonFor } from "./report-card.js";
 import type { MarkedBook } from "./desk.js";
 
+/** A plain-words label for a target, for the app and the report card. */
 export type Stance = "flat" | "light" | "normal" | "heavy";
-export const STANCE_MULT: Record<Stance, number> = { flat: 0, light: 0.5, normal: 1, heavy: 1.5 };
-const ORDER: Stance[] = ["flat", "light", "normal", "heavy"];
+/** Half the vault split evenly across the stocks: where a stock starts before the agent's first call, and the report card's yardstick. */
+export const EVEN_PCT = 100 / (2 * SYMBOLS.length);
+export const MAX_PCT = 12.5;
+export const TOTAL_MAX_PCT = 60;
+export const RISKY_MAX_PCT = 3;
+const LEGACY_MULT: Record<Stance, number> = { flat: 0, light: 0.5, normal: 1, heavy: 1.5 };
 
-export interface StanceDecision { symbol: Symbol; stance: Stance; previous: Stance; reason: string; at: string; model: string; hcsTxId?: string | null }
+export const stanceFor = (pct: number): Stance => (pct <= 0 ? "flat" : pct < EVEN_PCT * 0.75 ? "light" : pct <= EVEN_PCT * 1.25 ? "normal" : "heavy");
+
+export interface TargetDecision {
+  symbol: Symbol; pct: number; previousPct: number; stance: Stance; previous: Stance;
+  /** How much this raised the target in dollars when it was applied (0 for a cut). */
+  addedUsd: number;
+  reason: string; at: string; model: string; hcsTxId?: string | null;
+}
 export interface Approval {
   id: string; symbol: Symbol; side: "mint" | "redeem"; tokens: number; usd: number; reason: string;
+  fromPct?: number; toPct?: number; model?: string;
   createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string;
 }
 export interface Execution { at: string; symbol: Symbol; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; hashscan: string; reason: string; approvalId?: string }
 export interface PositionRun { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number }
 
 interface State {
-  stances: Partial<Record<Symbol, StanceDecision>>;
+  stances: Partial<Record<Symbol, TargetDecision>>;
   approvals: Approval[];
   executions: Execution[];
   runs: PositionRun[];
@@ -55,7 +70,17 @@ function load(): State {
   try {
     if (existsSync(DATA)) {
       const d = JSON.parse(readFileSync(DATA, "utf8")) as Partial<State>;
-      return { stances: d.stances ?? {}, approvals: d.approvals ?? [], executions: d.executions ?? [], runs: d.runs ?? [] };
+      const stances: State["stances"] = {};
+      for (const [k, v] of Object.entries(d.stances ?? {})) {
+        if (!v) continue;
+        // Decisions saved as a stance (flat/light/normal/heavy) before targets became a share of the vault.
+        const pct = typeof v.pct === "number" ? v.pct : EVEN_PCT * (LEGACY_MULT[v.stance] ?? 1);
+        const previousPct = typeof v.previousPct === "number" ? v.previousPct : EVEN_PCT * (LEGACY_MULT[v.previous] ?? 1);
+        stances[k as Symbol] = { ...v, pct, previousPct, addedUsd: v.addedUsd ?? 0 };
+      }
+      // Requests to cut a holding no longer wait for anyone: cuts apply at once.
+      const approvals = (d.approvals ?? []).map((a) => (a.status === "pending" && a.toPct === undefined ? { ...a, status: "expired" as const } : a));
+      return { stances, approvals, executions: d.executions ?? [], runs: d.runs ?? [] };
     }
   } catch {}
   return { stances: {}, approvals: [], executions: [], runs: [] };
@@ -67,43 +92,65 @@ function save() {
   renameSync(tmp, DATA);
 }
 
-export const stanceOf = (symbol: Symbol): Stance => state.stances[symbol]?.stance ?? "normal";
-export const targetMultiplier = (symbol: Symbol) => STANCE_MULT[stanceOf(symbol)];
+export const pctOf = (symbol: Symbol): number => state.stances[symbol]?.pct ?? EVEN_PCT;
+export const stanceOf = (symbol: Symbol): Stance => stanceFor(pctOf(symbol));
+/** What the vault aims to hold of a stock, in dollars. */
+export const targetUsdOf = (bookValueUsd: number, symbol: Symbol) => (bookValueUsd * pctOf(symbol)) / 100;
 
 /* ---------------- decide ---------------- */
 
-const SYSTEM = `You manage the stock inventory of a dealer that quotes tokenized US stocks around the clock.
-Between trades the dealer's vault holds some of each stock. Its usual holding per stock is "normal".
-The risk it cannot price away is the GAP: holding stock while the exchange is closed, when earnings or news
-can move the price before anyone can trade. You choose, per stock, how much to carry:
-- flat: hold none. For earnings before the next open, a material negative or uncertain headline, or a paused stock.
-- light: hold half. For elevated risk, a large recent move, or a long closure ahead (weekend, holiday).
-- normal: the usual inventory. When nothing beyond ordinary volatility is known.
-- heavy: 1.5x. Only while the exchange is open, with no event risk, when buyers have been taking the stock.
-Trading toward your choice happens through the issuer only while the exchange is open; a choice made while it
-is closed executes at the next open, so decide for the period ahead.
-lastOpen, when present, is how your choice for the previous closure played out once the stock opened. Learn
-from it, but one open is one sample: don't overreact to it.
-Answer ONLY JSON: {"decisions":[{"symbol":"AAPL","stance":"normal","reason":"one sentence naming the evidence"}]}
+const SYSTEM = `You run the inventory of a dealer that quotes tokenized US stocks around the clock, and you decide
+how much of its vault to hold in each stock. Nothing is fixed: you choose a percentage of the vault per stock.
+The dealer earns the spread on every trade, and it can only sell a stock to buyers if it holds some. Holding
+stock also carries market risk: when prices fall the vault loses, and the worst risk is the GAP, holding while
+the exchange is closed, when earnings or news can move the price before anyone can trade.
+Weigh, per stock: how much trading it gets and which way (buyers need inventory to sell to; flow from the
+team's own bots is real trading but it is the team's money, so weigh outside customers more), the analyst's
+risk view, the typical daily move, hours until the next open, and how the vault's P&L splits between spread
+earned and gains or losses on stock held. If stock held is losing far more than spread earns, hold less.
+Hard limits enforced in code: 0 to ${MAX_PCT}% per stock, ${TOTAL_MAX_PCT}% across all stocks, at most ${RISKY_MAX_PCT}% in a
+stock the analyst rates high or paused, more than ${EVEN_PCT}% only while the exchange is open and risk is none
+or low. Cuts apply at once; a raise worth more than $${env.POSITION_AUTO_USD} waits for a person to approve.
+Trading toward your targets happens through the issuer only while the exchange is open; a choice made while it
+is closed executes at the next open, so decide for the period ahead. Each issuer trade costs a small fee, so
+don't churn: change a target only when the evidence moved.
+lastOpen, when present, is how your choice for the previous closure played out once the stock opened against an
+even split. Learn from it, but one open is one sample.
+Answer ONLY JSON: {"decisions":[{"symbol":"AAPL","pct":4,"reason":"one sentence naming the evidence"}]}
 One entry per symbol. Do not invent news; use only what is given.`;
 
-export interface StanceContext {
+export interface TargetContext {
   symbol: Symbol;
   exchangeOpen: boolean;
   analystRisk: "none" | "low" | "elevated" | "high";
   analystPaused: boolean;
   lossUsedShare: number;
-  current: Stance;
+  currentPct: number;
 }
 
-/** The rules the model can't override. Returns the stance to apply, or null to keep the current one. */
-export function guardStance(proposed: unknown, ctx: StanceContext): Stance | null {
-  if (typeof proposed !== "string" || !(ORDER as string[]).includes(proposed)) return null;
-  let s = proposed as Stance;
-  if ((ctx.analystRisk === "high" || ctx.analystPaused) && ORDER.indexOf(s) > ORDER.indexOf("light")) s = "light";
-  if (s === "heavy" && (!ctx.exchangeOpen || ctx.analystRisk !== "none")) s = "normal";
-  if (ctx.lossUsedShare >= 0.5 && ORDER.indexOf(s) > ORDER.indexOf(ctx.current)) s = ctx.current;
-  return s;
+/** The rules the model can't override. Returns the share of the vault to apply, or null to keep the current one. */
+export function guardTarget(proposed: unknown, ctx: TargetContext): number | null {
+  const n = typeof proposed === "string" && proposed.trim() !== "" ? Number(proposed) : proposed;
+  if (typeof n !== "number" || !Number.isFinite(n)) return null;
+  let pct = Math.round(Math.min(MAX_PCT, Math.max(0, n)) * 4) / 4;
+  if (ctx.analystRisk === "high" || ctx.analystPaused) pct = Math.min(pct, RISKY_MAX_PCT);
+  if (!ctx.exchangeOpen || ctx.analystRisk === "elevated" || ctx.analystRisk === "high") pct = Math.min(pct, EVEN_PCT);
+  if (ctx.lossUsedShare >= 0.5 && pct > ctx.currentPct) pct = ctx.currentPct;
+  return pct;
+}
+
+/** Trading in each stock over the last 24 hours, outside customers and the team's bots apart. */
+export function flowBySymbol(fills: { symbol: string; side: "buy" | "sell"; notionalUsd: number; spreadUsd: number; taker: string }[], bots: string[]) {
+  const out: Record<string, { customerBuysUsd: number; customerSellsUsd: number; botBuysUsd: number; botSellsUsd: number; trades: number; spreadEarnedUsd: number }> = {};
+  for (const f of fills) {
+    const o = (out[f.symbol] ??= { customerBuysUsd: 0, customerSellsUsd: 0, botBuysUsd: 0, botSellsUsd: 0, trades: 0, spreadEarnedUsd: 0 });
+    const who = bots.includes(f.taker) ? "bot" : "customer";
+    o[`${who}${f.side === "buy" ? "Buys" : "Sells"}Usd`] += f.notionalUsd;
+    o.trades++;
+    o.spreadEarnedUsd += f.spreadUsd;
+  }
+  for (const o of Object.values(out)) for (const k of Object.keys(o) as (keyof typeof o)[]) o[k] = Math.round(o[k] * 100) / 100;
+  return out;
 }
 
 async function announce(kind: string, body: Record<string, unknown>): Promise<string | null> {
@@ -111,6 +158,18 @@ async function announce(kind: string, body: Record<string, unknown>): Promise<st
   if (res.offline || !res.txId) return null;
   recordPnlCost(res.txId, "hedera", 0.00025);
   return res.txId;
+}
+
+const day = (iso: string) => iso.slice(0, 10);
+/** Dollars the agent's targets went up today: the daily limit counts raises, not cuts or restocks after trades. */
+export const usedTodayUsd = (now = new Date()) =>
+  Object.values(state.stances).filter((d) => d && day(d.at) === day(now.toISOString())).reduce((s, d) => s + (d?.addedUsd ?? 0), 0);
+
+async function apply(symbol: Symbol, pct: number, reason: string, model: string, at: string, addedUsd: number) {
+  const previousPct = pctOf(symbol);
+  const d: TargetDecision = { symbol, pct, previousPct, stance: stanceFor(pct), previous: stanceFor(previousPct), addedUsd, reason, at, model };
+  d.hcsTxId = await announce("target", { at, symbol, pct, previousPct, reason: reason.slice(0, 180), model: model.slice(0, 60) });
+  state.stances[symbol] = d;
 }
 
 let running: Promise<PositionRun> | undefined;
@@ -123,10 +182,13 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
   const t0 = Date.now();
   const run: PositionRun = { at: now.toISOString(), ok: false, model: env.LLM_MODEL, latencyMs: 0, changes: 0 };
   try {
+    expireApprovals(now);
     const views = new Map(analystSummary(now).views.map((v) => [v.symbol, v]));
     const limits = dailyRiskLimits(ctx.bookValueUsd);
     const lossUsedShare = limits.dailyLossLimitUsd > 0 ? Math.max(0, -limits.dailyPnlUsd) / limits.dailyLossLimitUsd : 0;
-    const normalUsd = ctx.bookValueUsd / (2 * SYMBOLS.length);
+    const bots = networkConfig()?.bots ?? [];
+    const flow = flowBySymbol(fillsSince(new Date(now.getTime() - 24 * 3_600_000).toISOString()), bots);
+    const pnl = pnlSummary();
     const rows = SYMBOLS.map((symbol) => {
       const m: MarketState | undefined = ctx.markets[symbol];
       const v = views.get(symbol);
@@ -138,32 +200,63 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
         hoursToNextOpen: m?.nextOpen ? Math.round(((m.nextOpen.getTime() - now.getTime()) / 3_600_000) * 10) / 10 : null,
         typicalDailyMovePct: Math.round((DAILY_VOL[symbol] ?? 0.025) * 1000) / 10,
         holdingUsd: Math.round(value),
-        normalHoldingUsd: Math.round(normalUsd),
-        currentStance: stanceOf(symbol),
+        currentTargetPct: pctOf(symbol),
+        last24h: flow[symbol] ?? { trades: 0 },
         analyst: v && "live" in v && v.live ? { risk: v.risk, paused: v.pause, reason: v.reason } : { risk: "none", paused: false, reason: "no live view" },
         lastOpen: (() => { const g = lastGrade(symbol); return g ? lessonFor(g) : null; })(),
       };
     });
-    const user = `Now: ${now.toISOString()}.\nDaily loss limit used: ${Math.round(lossUsedShare * 100)}%.\nStocks:\n${JSON.stringify(rows)}`;
+    const vault = {
+      valueUsd: Math.round(ctx.bookValueUsd), cashUsd: Math.round(ctx.book.cashUsd),
+      pnlSince: pnl.since, spreadEarnedUsd: Math.round(pnl.spreadEarnedUsd * 100) / 100,
+      stockHeldGainLossUsd: Math.round(pnl.inventoryPnlUsd * 100) / 100, costsUsd: Math.round(pnl.costsUsd * 100) / 100,
+      todayPnlUsd: Math.round(limits.dailyPnlUsd * 100) / 100, dailyLossLimitUsedPct: Math.round(lossUsedShare * 100),
+      raisesLeftTodayUsd: Math.max(0, Math.round(env.POSITION_DAILY_USD - usedTodayUsd(now))),
+    };
+    const user = `Now: ${now.toISOString()}.\nVault: ${JSON.stringify(vault)}\nStocks:\n${JSON.stringify(rows)}`;
     const { json, model } = await callModel(user, SYSTEM);
     run.model = model;
-    const list = (json as { decisions?: { symbol?: unknown; stance?: unknown; reason?: unknown }[] })?.decisions ?? [];
-    for (const d of list) {
+    const list = (json as { decisions?: { symbol?: unknown; pct?: unknown; reason?: unknown }[] })?.decisions ?? [];
+    // Cuts first, so the room they free counts toward raises in the same run.
+    const proposals = list.flatMap((d) => {
       const symbol = SYMBOLS.find((s) => s === d.symbol);
-      if (!symbol) continue;
+      if (!symbol) return [];
       const v = views.get(symbol);
-      const current = stanceOf(symbol);
-      const stance = guardStance(d.stance, {
-        symbol, current, lossUsedShare,
+      const currentPct = pctOf(symbol);
+      const pct = guardTarget(d.pct, {
+        symbol, currentPct, lossUsedShare,
         exchangeOpen: ctx.markets[symbol]?.cashOpen ?? false,
         analystRisk: v && "live" in v && v.live ? v.risk : "none",
         analystPaused: !!(v && "live" in v && v.live && v.pause),
       });
-      if (!stance || stance === current) continue;
+      if (pct === null || Math.abs(pct - currentPct) < 0.25) return [];
       const reason = String(d.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || "no reason given";
-      const decision: StanceDecision = { symbol, stance, previous: current, reason, at: now.toISOString(), model };
-      decision.hcsTxId = await announce("position", { at: decision.at, symbol, stance, previous: current, reason: reason.slice(0, 180), model: model.slice(0, 60) });
-      state.stances[symbol] = decision;
+      return [{ symbol, pct, currentPct, reason }];
+    }).sort((a, b) => (a.pct - a.currentPct) - (b.pct - b.currentPct));
+    for (const p of proposals) {
+      const totalOthers = SYMBOLS.filter((s) => s !== p.symbol).reduce((s, x) => s + pctOf(x), 0);
+      let pct = Math.min(p.pct, Math.max(p.currentPct, TOTAL_MAX_PCT - totalOthers));
+      const addedUsd = Math.max(0, ((pct - p.currentPct) / 100) * ctx.bookValueUsd);
+      if (addedUsd > 0) {
+        const room = env.POSITION_DAILY_USD - usedTodayUsd(now);
+        if (room < 1) continue;
+        if (addedUsd > room) pct = p.currentPct + (room / ctx.bookValueUsd) * 100;
+      }
+      const added = Math.max(0, ((pct - p.currentPct) / 100) * ctx.bookValueUsd);
+      if (Math.abs(pct - p.currentPct) < 0.25) continue;
+      if (added > env.POSITION_AUTO_USD) {
+        // One open request per stock: a newer call replaces an older one still waiting.
+        for (const a of state.approvals) if (a.status === "pending" && a.symbol === p.symbol) a.status = "expired";
+        const fair = ctx.prices[p.symbol] ?? 0;
+        const a: Approval = {
+          id: randomUUID(), symbol: p.symbol, side: "mint", tokens: fair > 0 ? added / fair : 0, usd: Math.round(added * 100) / 100,
+          fromPct: p.currentPct, toPct: pct, model, reason: p.reason, createdAt: now.toISOString(), status: "pending",
+        };
+        state.approvals = [a, ...state.approvals].slice(0, 50);
+        void announce("approval-requested", { at: a.createdAt, symbol: a.symbol, fromPct: a.fromPct, toPct: a.toPct, usd: a.usd, reason: a.reason.slice(0, 160) });
+        continue;
+      }
+      await apply(p.symbol, pct, p.reason, model, now.toISOString(), added);
       run.changes++;
     }
     run.ok = true;
@@ -176,60 +269,18 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
   return run;
 }
 
-/* ---------------- execute (called by the risk loop for each restock or redeem it wants to make) ---------------- */
+/* ---------------- executions (the risk loop's issuer trades toward the targets) ---------------- */
 
-const day = (iso: string) => iso.slice(0, 10);
-export const usedTodayUsd = (now = new Date()) => state.executions.filter((e) => day(e.at) === day(now.toISOString())).reduce((s, e) => s + e.usd, 0);
-
-/**
- * Whether the risk loop may send this issuer order now. Orders that follow the normal target pass
- * untouched. Agent-driven orders (any stance but normal) are capped by the daily limit, and above the
- * auto limit they need an approved request, which this creates if missing.
- */
-export function clearOrder(order: { symbol: Symbol; side: "mint" | "redeem"; tokens: number }, fair: number, now = new Date()):
-  { ok: true; approvalId?: string; tokens: number } | { ok: false; reason: string } {
-  const stance = stanceOf(order.symbol);
-  if (stance === "normal") return { ok: true, tokens: order.tokens };
-  const room = env.POSITION_DAILY_USD - usedTodayUsd(now);
-  if (room <= 1) return { ok: false, reason: "position agent's daily limit reached" };
-  let tokens = Math.min(order.tokens, room / fair);
-  const usd = tokens * fair;
-  if (usd <= env.POSITION_AUTO_USD) return { ok: true, tokens };
-  expireApprovals(now);
-  const approved = state.approvals.find((a) => a.status === "approved" && a.symbol === order.symbol && a.side === order.side);
-  if (approved) {
-    tokens = Math.min(tokens, approved.tokens * 1.05);
-    return { ok: true, approvalId: approved.id, tokens };
-  }
-  const pending = state.approvals.find((a) => a.status === "pending" && a.symbol === order.symbol && a.side === order.side);
-  if (!pending) {
-    const a: Approval = {
-      id: randomUUID(), symbol: order.symbol, side: order.side, tokens, usd: Math.round(usd * 100) / 100,
-      reason: state.stances[order.symbol]?.reason ?? "position change", createdAt: now.toISOString(), status: "pending",
-    };
-    state.approvals = [a, ...state.approvals].slice(0, 50);
-    save();
-    void announce("approval-requested", { at: a.createdAt, symbol: a.symbol, side: a.side, usd: a.usd, reason: a.reason.slice(0, 160) });
-  }
-  return { ok: false, reason: `waiting for approval: ${order.side} $${usd.toFixed(0)} of ${order.symbol}` };
-}
-
-export function recordExecution(e: Omit<Execution, "reason"> & { approvalId?: string }) {
-  const reason = state.stances[e.symbol]?.reason ?? "position change";
+export function recordExecution(e: Omit<Execution, "reason">) {
+  const reason = state.stances[e.symbol]?.reason ?? "restock after trades";
   state.executions = [{ ...e, reason }, ...state.executions].slice(0, 100);
-  if (e.approvalId) {
-    const a = state.approvals.find((x) => x.id === e.approvalId);
-    if (a) { a.status = "used"; a.decidedAt ??= e.at; }
-  }
   save();
 }
 
 function expireApprovals(now: Date) {
   let changed = false;
   for (const a of state.approvals) {
-    if ((a.status === "pending" || a.status === "approved") && now.getTime() - Date.parse(a.createdAt) > 24 * 3_600_000) { a.status = "expired"; changed = true; }
-    // A pending move the stance no longer wants is withdrawn.
-    if (a.status === "pending" && stanceOf(a.symbol) === "normal") { a.status = "expired"; changed = true; }
+    if (a.status === "pending" && now.getTime() - Date.parse(a.createdAt) > 24 * 3_600_000) { a.status = "expired"; changed = true; }
   }
   if (changed) save();
 }
@@ -239,10 +290,11 @@ export async function decideApproval(id: string, approve: boolean, now = new Dat
   const a = state.approvals.find((x) => x.id === id);
   if (!a) throw new Error("no such approval");
   if (a.status !== "pending") throw new Error(`this request is already ${a.status}`);
-  a.status = approve ? "approved" : "rejected";
+  a.status = approve ? "used" : "rejected";
   a.decidedAt = now.toISOString();
+  if (approve && a.toPct !== undefined) await apply(a.symbol, a.toPct, a.reason, `${a.model ?? "agent"}, approved`, a.decidedAt, a.usd);
   save();
-  await announce(approve ? "approval-granted" : "approval-rejected", { at: a.decidedAt, symbol: a.symbol, side: a.side, usd: a.usd });
+  await announce(approve ? "approval-granted" : "approval-rejected", { at: a.decidedAt, symbol: a.symbol, toPct: a.toPct, usd: a.usd });
   return a;
 }
 
@@ -273,7 +325,8 @@ export function positionSummary(now = new Date()) {
     autoLimitUsd: env.POSITION_AUTO_USD,
     dailyLimitUsd: env.POSITION_DAILY_USD,
     usedTodayUsd: Math.round(usedTodayUsd(now) * 100) / 100,
-    stances: SYMBOLS.map((s) => state.stances[s] ?? { symbol: s, stance: "normal" as Stance, previous: "normal" as Stance, reason: "no decision yet", at: null, model: null }),
+    maxPct: MAX_PCT, totalMaxPct: TOTAL_MAX_PCT,
+    stances: SYMBOLS.map((s) => state.stances[s] ?? { symbol: s, pct: EVEN_PCT, previousPct: EVEN_PCT, stance: stanceFor(EVEN_PCT), previous: stanceFor(EVEN_PCT), reason: "no decision yet", at: null, model: null }),
     approvals: state.approvals.slice(0, 20),
     executions: state.executions.slice(0, 20),
     lastRun: state.runs[0] ?? null,

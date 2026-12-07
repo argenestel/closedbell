@@ -36,5 +36,5 @@ test("a card sums up the open, and each stock gets a one-line lesson", () => {
   assert.equal(s.withinTwoBands, 1);
   assert.equal(s.biggestGap, "AAPL");
   assert.equal(s.holdingEffectUsd, 4);
-  assert.match(lessonFor(grade(carry(), 90)), /stance light, held 50% of normal, opened -10.00% \(4.0 bands\): made or saved \$10.00/);
+  assert.match(lessonFor(grade(carry(), 90)), /stance light, held 50% of an even split, opened -10.00% \(4.0 bands\): made or saved \$10.00/);
 });

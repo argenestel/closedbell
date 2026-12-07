@@ -28,17 +28,17 @@ function book(aaplTokens: number, opts: { cashOpen?: boolean; cashUsd?: number; 
   };
 }
 
-test("no rebalance inside the ±35% band", () => {
+test("no rebalance inside the ±35% band around the agent's target", () => {
   assert.equal(rebalanceOrder(book(8.4), "AAPL"), null); // +34.4%
   assert.equal(rebalanceOrder(book(4.1), "AAPL"), null); // −34.4%
 });
 
-test("a flat call redeems what's left even inside the band, but not dust", () => {
-  const order = rebalanceOrder(book(2), "AAPL", undefined, 0); // $200 held, target $0, inside the $219 band
+test("a zero target redeems what's left even inside the band, but not dust", () => {
+  const order = rebalanceOrder(book(2), "AAPL", undefined, 0); // $200 held, target $0
   assert.equal(order?.side, "redeem");
   assert.ok(Math.abs(order!.tokens - 2) < 1e-9);
   assert.equal(rebalanceOrder(book(0.15), "AAPL", undefined, 0), null); // $15 left: not worth the fee
-  assert.equal(rebalanceOrder(book(3), "AAPL", undefined, 0.5), null); // light: $312 target, $300 held
+  assert.equal(rebalanceOrder(book(3), "AAPL", undefined, 3.125), null); // 3.125%: $312 target, $300 held
 });
 
 test("drift above the band redeems the excess back to target", () => {

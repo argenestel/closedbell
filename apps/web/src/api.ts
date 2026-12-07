@@ -203,8 +203,8 @@ export interface PositionAgent {
   autoLimitUsd: number;
   dailyLimitUsd: number;
   usedTodayUsd: number;
-  stances: { symbol: string; stance: Stance; previous: Stance; reason: string; at: string | null; model: string | null; hcsTxId?: string | null }[];
-  approvals: { id: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; reason: string; createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string }[];
+  stances: { symbol: string; pct?: number; previousPct?: number; stance: Stance; previous: Stance; reason: string; at: string | null; model: string | null; hcsTxId?: string | null }[];
+  approvals: { id: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; reason: string; fromPct?: number; toPct?: number; createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string }[];
   executions: { at: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; hashscan: string; reason: string }[];
   lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number } | null;
   timeline?: { at: string; ok: boolean; changes: number }[];

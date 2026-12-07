@@ -180,7 +180,7 @@ function AiGrid() {
           <ul className="mt-2 divide-y">
             {pending.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-                <span className="font-semibold">{x.side === "redeem" ? "Sell" : "Buy"} {money(x.usd, 0)} of m{x.symbol}</span>
+                <span><span className="block font-semibold">{x.toPct !== undefined ? <>Raise m{x.symbol} to {pctText(x.toPct)}% of the vault (+{money(x.usd, 0)})</> : <>{x.side === "redeem" ? "Sell" : "Buy"} {money(x.usd, 0)} of m{x.symbol}</>}</span><span className="block text-sm text-muted-foreground">{x.reason}</span></span>
                 <span className="flex gap-2">
                   <button disabled={busy === x.id} onClick={() => void decide(x.id, true)} className="h-9 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">Approve</button>
                   <button disabled={busy === x.id} onClick={() => void decide(x.id, false)} className="h-9 rounded-full border px-4 text-sm font-bold disabled:opacity-50">Reject</button>
@@ -199,7 +199,7 @@ function AiGrid() {
             <button key={v.symbol} onClick={() => setPick(v.symbol)} aria-pressed={on} className={cn("rounded-xl border p-3 text-left transition-colors hover:bg-accent/50", on && "border-foreground")}>
               <span className="flex items-baseline justify-between gap-2">
                 <span className="font-bold">m{v.symbol}</span>
-                <span className={cn("text-xs font-bold", stance ? STANCE[stance.stance].c : "text-muted-foreground")}>{stance ? STANCE[stance.stance].label : ""}</span>
+                <span className={cn("text-xs font-bold", stance ? STANCE[stance.stance].c : "text-muted-foreground")}>{stance ? (stance.pct !== undefined ? `${pctText(stance.pct)}%` : STANCE[stance.stance].label) : ""}</span>
               </span>
               <span className="mt-1.5 flex items-center justify-between gap-2">
                 <span className={cn("text-sm font-semibold", RISK[v.risk].c)}>{RISK[v.risk].word}</span>
@@ -215,7 +215,7 @@ function AiGrid() {
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Dots: {members.map((m) => m.label.split(" ")[0]).join(", ")}. Bar: what the vault holds, the line is its target.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Dots: {members.map((m) => m.label.split(" ")[0]).join(", ")}. Bar: what the vault holds; the line is the target the AI chose.</p>
 
       {sel && (
         <div className="mt-5 grid gap-6 border-t pt-5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -236,7 +236,7 @@ function AiGrid() {
               <div className="flex justify-between"><dt className="text-muted-foreground">Extra spread</dt><dd className="font-semibold tabular-nums">{sel.v.extraBps > 0 ? `+${(sel.v.extraBps / 100).toFixed(2)}%` : "none"}</dd></div>
               <div className="flex justify-between"><dt className="text-muted-foreground">Trading</dt><dd className="font-semibold">{sel.v.pause ? "Paused" : "On"}</dd></div>
               {sel.hold && <div className="flex justify-between"><dt className="text-muted-foreground">Holds / target</dt><dd className="font-semibold tabular-nums">{money(sel.hold.inventoryValueUsd, 0)} / {money(sel.hold.targetUsd ?? 0, 0)}</dd></div>}
-              <div className="flex justify-between"><dt className="text-muted-foreground">Plan</dt><dd className={cn("font-semibold", sel.stance ? STANCE[sel.stance.stance].c : "")}>{sel.stance ? STANCE[sel.stance.stance].label : "—"}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">Plan</dt><dd className={cn("font-semibold", sel.stance ? STANCE[sel.stance.stance].c : "")}>{sel.stance ? (sel.stance.pct !== undefined ? `${pctText(sel.stance.pct)}% of the vault` : STANCE[sel.stance.stance].label) : "—"}</dd></div>
             </dl>
             {sel.stance?.reason && <p className="mt-3 text-sm text-muted-foreground">{sel.stance.reason}</p>}
           </div>
@@ -258,6 +258,7 @@ const KIND: Record<Kind, { l: string; dot: string }> = {
 };
 
 const NONE: string[] = [];
+const pctText = (p: number) => String(Math.round(p * 100) / 100);
 
 function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: string; bots: string[]; onOpenFill: (f: Fill) => void }) {
   const risk = useLive(api.riskEvents, 30_000).data;
@@ -282,7 +283,7 @@ function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: st
       out.push({ id: `x${x.txId}`, at: x.at, kind: "desk", title: <>{x.side === "redeem" ? "Sold" : "Bought"} m{x.symbol} with the issuer</>, sub: "Following the holding plan", right: <span className="font-semibold tabular-nums">{money(x.usd)}</span>, href: x.hashscan });
     }
     for (const s of agent?.stances ?? []) {
-      if (s.at && s.stance !== s.previous) out.push({ id: `s${s.symbol}${s.at}`, at: s.at, kind: "ai", title: <>Plan for m{s.symbol}: <span className={STANCE[s.stance].c}>{STANCE[s.stance].label.toLowerCase()}</span></>, sub: s.reason });
+      if (s.at && (s.pct !== undefined ? s.pct !== s.previousPct : s.stance !== s.previous)) out.push({ id: `s${s.symbol}${s.at}`, at: s.at, kind: "ai", title: s.pct !== undefined ? <>Target for m{s.symbol}: <span className={STANCE[s.stance].c}>{pctText(s.pct)}% of the vault</span>{s.previousPct !== undefined && <span className="text-muted-foreground"> (was {pctText(s.previousPct)}%)</span>}</> : <>Plan for m{s.symbol}: <span className={STANCE[s.stance].c}>{STANCE[s.stance].label.toLowerCase()}</span></>, sub: s.reason });
     }
     for (const v of analyst?.views ?? []) {
       if (v.at && v.live && v.risk !== "none") out.push({ id: `v${v.symbol}${v.at}`, at: v.at, kind: "ai", title: <>m{v.symbol} risk: <span className={RISK[v.risk].c}>{RISK[v.risk].word.toLowerCase()}</span></>, sub: v.of ? `${v.votes?.filter((x) => x.risk !== "none").length ?? 0} of ${v.of} models flagged it` : v.reason });

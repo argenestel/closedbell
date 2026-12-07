@@ -8,7 +8,7 @@ import { sessionReport } from "../market/clocks.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystEventRisk, analystPause } from "./analyst.js";
 import { dailyRiskLimits } from "./pnl.js";
-import { targetMultiplier } from "./position-agent.js";
+import { targetUsdOf } from "./position-agent.js";
 import { DEFAULT_CONFIG, quote, type MarketState, type Quote, type TakerSide } from "./quote.js";
 
 export interface Book {
@@ -103,8 +103,8 @@ export async function currentBook(): Promise<Book> {
 }
 
 /** Both the RFQ and the risk/status views apply the rails to the same marked inventory. */
-/** What the vault aims to hold of a stock: half the book spread across the stocks, times the position agent's stance. */
-export const targetUsdFor = (bookValueUsd: number, symbol: Symbol) => (bookValueUsd / (2 * SYMBOLS.length)) * targetMultiplier(symbol);
+/** What the vault aims to hold of a stock: the share of the vault the position agent chose. */
+export const targetUsdFor = (bookValueUsd: number, symbol: Symbol) => targetUsdOf(bookValueUsd, symbol);
 
 function bookQuote(ctx: MarkedBook, symbol: Symbol, side: TakerSide, sizeUsd: number): Quote {
   const { book, bookValueUsd } = ctx;
