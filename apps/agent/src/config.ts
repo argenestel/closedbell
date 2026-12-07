@@ -111,6 +111,8 @@ export interface NetworkConfig {
     stocks: Record<string, { id: string; symbol: string; decimals: number }>;
   };
   takers?: Record<string, string>;
+  /** Test traders the team runs (scripts/setup-bots.ts); the app labels their trades. */
+  bots?: string[];
   createdAt: string;
 }
 

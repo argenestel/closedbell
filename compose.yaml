@@ -25,6 +25,27 @@ services:
     pids_limit: 256
     restart: unless-stopped
 
+  # Test traders the team runs on testnet (apps/agent/scripts/setup-bots.ts creates them): they trade against
+  # the desk through the public SDK and the app labels their trades. Gets only the traders' own keys.
+  #   docker compose --profile traders up -d traders
+  traders:
+    profiles: [traders]
+    image: closedbell-desk
+    command: ["node", "--import", "tsx", "src/bots/traders.ts"]
+    environment:
+      DESK_URL: http://desk:8787
+      HEDERA_NETWORK: testnet
+    env_file: [apps/agent/.env.traders]
+    depends_on: [desk]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    healthcheck: { disable: true }
+    restart: unless-stopped
+
   tunnel:
     profiles: [cloudflare]
     image: cloudflare/cloudflared:latest

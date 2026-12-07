@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseBots, pickMove } from "./traders.js";
+
+const prices = { AAPL: 300, NVDA: 130 };
+const seq = (...xs: number[]) => { let i = 0; return () => xs[i++ % xs.length]!; };
+
+test("buys a random stock for $15 to $150 when it holds nothing", () => {
+  const m = pickMove({}, prices, 5_000, seq(0, 0.9));
+  assert.deepEqual(m, { symbol: "NVDA", side: "buy", usd: 15 });
+});
+
+test("sells part of a holding, never more than 90% of it", () => {
+  const m = pickMove({ AAPL: 0.1 }, prices, 5_000, seq(1, 0.1, 0));
+  assert.equal(m?.side, "sell");
+  assert.equal(m?.symbol, "AAPL");
+  assert.ok(m!.usd <= 27);
+});
+
+test("sells instead of buying when cash runs low, and stops with nothing to sell", () => {
+  assert.equal(pickMove({ NVDA: 1 }, prices, 10, seq(0.5, 0.9, 0))?.side, "sell");
+  assert.equal(pickMove({}, prices, 10, seq(0.5)), null);
+});
+
+test("parses bot accounts and rejects malformed ones", () => {
+  assert.deepEqual(parseBots("0.0.1:aa, 0.0.2:bb"), [{ id: "0.0.1", key: "aa" }, { id: "0.0.2", key: "bb" }]);
+  assert.deepEqual(parseBots(undefined), []);
+  assert.throws(() => parseBots("alice:aa"));
+});

@@ -22,6 +22,8 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 | Escrow for orders filling at the open | `0.0.11754680` |
 | ClosedBellMarks (on-chain stock marks, source verified on Sourcify) | `0.0.11753911` (`0x…b359b7`) |
 
+Test traders: `0.0.11773124`, `0.0.11773126`, `0.0.11773127` and `0.0.11773128` are accounts the team runs. They trade against the desk through the public SDK every 20 to 60 minutes so the books see steady flow between outside users, and the app labels their trades "Test trader". The other takers are outside users and the two end-to-end test accounts.
+
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
 ## Before and during Agentic Markets
@@ -125,13 +127,15 @@ TS_AUTHKEY=tskey-auth-... docker compose up -d   # first run; the login is kept 
 docker compose up -d                             # after that
 ./deploy/deploy-vercel.sh                        # the site forwards to https://closedbell.tail1be00b.ts.net by default
 ```
+Test traders: `(cd apps/agent && npx tsx scripts/setup-bots.ts 4 10000)` creates four testnet accounts funded with HBAR and $10,000 cbUSD each, writes their keys to `apps/agent/.env.traders` and lists them in the network config; `docker compose --profile traders up -d traders` runs them in their own container, which gets only those keys. Re-running the script tops each back up to $10,000.
+
 No Tailscale? `docker compose --profile cloudflare up -d tunnel` publishes a random trycloudflare.com URL instead; `deploy/docker/publish.sh` points the site at it. Run one desk per vault: stop any other host first and copy its `apps/agent/data` into the volume.
 
 ## Checks
 GitHub Actions runs the typecheck, both test suites, the web build, the contract build and tests, and checks that the agent's copy of the contract ABI and bytecode matches the source, on every push.
 ```bash
 cd apps/agent
-pnpm test            # 131 unit tests
+pnpm test            # 135 unit tests
 pnpm --filter @closedbell/web test   # 6 tests for the order card's math
 (cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault

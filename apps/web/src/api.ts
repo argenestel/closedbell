@@ -79,6 +79,8 @@ export interface NetworkInfo {
   identityTopic?: string;
   /** "off" when this server won't sign (mainnet before ALLOW_MAINNET_EXECUTION). */
   execution?: "on" | "off";
+  /** Test traders the team runs on testnet; their trades are labeled. */
+  bots?: string[];
   tokens: { usd: { id: string; symbol: string }; lp: { id: string; symbol: string }; stocks: Record<string, { id: string; symbol: string; decimals: number }> };
 }
 

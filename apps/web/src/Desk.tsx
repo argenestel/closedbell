@@ -28,7 +28,7 @@ const PAGES: { id: Page; label: string }[] = [
 const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools", how: "How it works" };
 const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
 
-function FillSheet({ fill, network, onClose }: { fill: Fill | null; network: string; onClose: () => void }) {
+function FillSheet({ fill, network, bots, onClose }: { fill: Fill | null; network: string; bots: string[]; onClose: () => void }) {
   const [narrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
   const last = useRef<Fill | null>(null);
   if (fill) last.current = fill;
@@ -50,7 +50,7 @@ function FillSheet({ fill, network, onClose }: { fill: Fill | null; network: str
                 <Row k="Fair value then">${f.fairValue.toFixed(2)}</Row>
                 <Row k="Kept by the vault"><span className="text-up">{money(fillEdge(f), 3)}</span></Row>
                 <Row k="Filled">{localDateTime(f.at ?? f.consensusAt ?? "")}</Row>
-                <Row k="Trader"><ExtLink href={`https://hashscan.io/${network}/account/${f.taker}`}>{f.taker}</ExtLink></Row>
+                <Row k={bots.includes(f.taker) ? "Test trader (run by the desk team)" : "Trader"}><ExtLink href={`https://hashscan.io/${network}/account/${f.taker}`}>{f.taker}</ExtLink></Row>
                 <Row k="Transaction"><span className="flex items-center justify-end gap-3"><span className="truncate text-sm">{f.txId}</span><CopyButton text={f.txId} /></span></Row>
               </div>
               <a href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer" className="mt-6 flex h-11 items-center justify-center rounded-full border font-semibold hover:bg-accent">View on HashScan</a>
@@ -212,7 +212,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
             </div>
           </footer>
           <StockSearch open={searching} onOpenChange={setSearching} reports={reports} onPick={goTrade} />
-          <FillSheet fill={openFill} network={network} onClose={() => setOpenFill(null)} />
+          <FillSheet fill={openFill} network={network} bots={net.data?.bots ?? []} onClose={() => setOpenFill(null)} />
         </div>
       </TooltipProvider>
     </MotionConfig>

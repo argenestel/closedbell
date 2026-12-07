@@ -151,6 +151,7 @@ app.get("/api/network", (c) => {
   if (!cfg) return c.json({ error: "network not set up" }, 503);
   return c.json({
     network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, ledgerTopic: cfg.ledgerTopic, identityTopic: cfg.identityTopic, tokens: cfg.tokens,
+    bots: cfg.bots ?? [],
     execution: executionBlocked(cfg) ? "off" : "on",
   });
 });

@@ -256,7 +256,9 @@ const KIND: Record<Kind, { l: string; dot: string }> = {
   pay: { l: "Payments", dot: "bg-muted-foreground" },
 };
 
-function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; onOpenFill: (f: Fill) => void }) {
+const NONE: string[] = [];
+
+function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: string; bots: string[]; onOpenFill: (f: Fill) => void }) {
   const risk = useLive(api.riskEvents, 30_000).data;
   const agent = useLive(api.agent, 60_000).data;
   const analyst = useLive(api.analyst, 60_000).data;
@@ -270,7 +272,7 @@ function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; 
       out.push({
         id: `f${f.txId}`, at: fillAt(f), kind: "trade",
         title: <>{f.side === "buy" ? "Buy" : "Sell"} m{f.symbol}</>,
-        sub: short(f.taker),
+        sub: bots.includes(f.taker) ? `Test trader ${short(f.taker)}` : short(f.taker),
         right: <><span className="block font-semibold tabular-nums">{money(f.notionalUsd)}</span><span className="block text-xs text-up tabular-nums">+{money(fillEdge(f))} kept</span></>,
         onClick: () => onOpenFill(f),
       });
@@ -307,7 +309,7 @@ function Feed({ fills, network, onOpenFill }: { fills: Fill[]; network: string; 
     const buys = (x402?.spending.recent ?? []).filter((r) => r.ok);
     if (buys.length) out.push({ id: "pbuys", at: buys[0].at, kind: "pay", title: <>Bought the HBAR price {buys.length} times</>, sub: "From a price service, over x402", right: <span className="font-semibold tabular-nums">−{buys.reduce((s, r) => s + hbarOf(r.tinybars), 0).toFixed(2)} HBAR</span> });
     return out.filter((i) => i.at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  }, [fills, agent, analyst, risk, x402, network, onOpenFill]);
+  }, [fills, bots, agent, analyst, risk, x402, network, onOpenFill]);
 
   const counts = items.reduce((m, i) => ({ ...m, [i.kind]: (m[i.kind] ?? 0) + 1 }), {} as Record<Kind, number>);
   const list = items.filter((i) => kind === "all" || i.kind === kind);
@@ -379,7 +381,7 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
       <Section title="The AI, stock by stock"><AiGrid /></Section>
 
       <Section title={<Toggle label="Show" value={more} onChange={setMore} options={[{ v: "log", l: "Latest" }, { v: "report", l: "Report card" }, { v: "onchain", l: "On-chain prices" }]} />} right={more === "onchain" && net?.hcsTopic ? <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>Decision log</ExtLink> : undefined}>
-        {more === "log" ? <Feed fills={fills} network={network} onOpenFill={onOpenFill} /> : more === "report" ? <ReportCardSection network={network} /> : <OnchainPrices network={network} />}
+        {more === "log" ? <Feed fills={fills} network={network} bots={net?.bots ?? NONE} onOpenFill={onOpenFill} /> : more === "report" ? <ReportCardSection network={network} /> : <OnchainPrices network={network} />}
       </Section>
     </div>
   );
