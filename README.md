@@ -136,7 +136,7 @@ GitHub Actions runs the typecheck, both test suites, the web build, the contract
 ```bash
 cd apps/agent
 pnpm test            # 136 unit tests
-pnpm --filter @closedbell/web test   # 6 tests for the order card's math
+pnpm --filter @closedbell/web test   # 7 tests: the order card math and deep links
 (cd ../../contracts && forge test)   # 6 contract tests
 pnpm e2e:fill        # live testnet: taker buys and sells against the vault
 pnpm e2e:vault       # live testnet: deposit then withdraw

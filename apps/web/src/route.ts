@@ -13,7 +13,9 @@ export function parse(pathname: string): Route {
   const page = parts[0].toLowerCase() as Page;
   if (!PAGES.has(page)) return { page: "notfound" };
   if (page === "trade" && parts[1]) {
-    const sym = parts[1].toUpperCase().replace(/^M(?=[A-Z]{2,})/, "");
+    // Strip the token's "m" only when what's left is a stock, so MSFT stays MSFT and mNVDA becomes NVDA.
+    const raw = parts[1].toUpperCase();
+    const sym = SYMBOLS.includes(raw) ? raw : raw.replace(/^M/, "");
     return SYMBOLS.includes(sym) ? { page, symbol: sym } : { page: "notfound" };
   }
   return parts.length === 1 ? { page } : { page: "notfound" };
