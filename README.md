@@ -8,6 +8,10 @@ ClosedBell is the dealer for those hours: firm two-sided prices that widen with 
 
 ## Live on Hedera testnet
 
+![Buying mGOOGL during the overnight session: the desk's price, and what a $50 buy needs to break even](docs/media/02-trade-GOOGL-overnight.png)
+
+Demo video (2.5 min, a real wallet on testnet: get test dollars, buy, deposit into the vault): [`docs/media/closedbell-demo.mp4`](docs/media/closedbell-demo.mp4). More screenshots in [`docs/media`](docs/media).
+
 App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it) (agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`).
 | | id |
 |---|---|
@@ -22,7 +26,7 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 | Escrow for orders filling at the open | `0.0.11754680` |
 | ClosedBellMarks (on-chain stock marks, source verified on Sourcify) | `0.0.11753911` (`0x…b359b7`) |
 
-Test traders: `0.0.11773124`, `0.0.11773126`, `0.0.11773127` and `0.0.11773128` are accounts the team runs. They trade against the desk through the public SDK every 20 to 60 minutes so the books see steady flow between outside users, and the app labels their trades "Test trader". Each also deposits $2,500 of cbUSD into the vault through the same memo flow the app uses, and adds $100 to $500 now and then, so part of the vault's cbLP is held by the team. The other takers are outside users and the two end-to-end test accounts.
+Test traders: `0.0.11773124`, `0.0.11773126`, `0.0.11773127` and `0.0.11773128` are accounts the team runs, and `0.0.11774428` is the wallet used to record the demo video. They trade against the desk through the public SDK every 20 to 60 minutes so the books see steady flow between outside users, and the app labels their trades "Test trader". Each also deposits $2,500 of cbUSD into the vault through the same memo flow the app uses, and adds $100 to $500 now and then, so part of the vault's cbLP is held by the team. The other takers are outside users and the two end-to-end test accounts.
 
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
