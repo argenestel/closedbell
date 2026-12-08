@@ -42,14 +42,27 @@ const FRAMES = [
 ];
 const FRAME_MS = 7000;
 
+/** Downloads and decodes one frame at the size the browser would pick, so switching to it never shows a gap. */
+function decodeFrame(name: string): Promise<void> {
+  const img = new Image();
+  img.sizes = "100vw";
+  img.srcset = `/art/${name}-800.webp 800w, /art/${name}-1600.webp 1600w`;
+  img.src = `/art/${name}-1600.webp`;
+  return img.decode().catch(() => {});
+}
+
 function HeroFrames() {
   const [i, setI] = useState(0);
-  // The later frames load after the first is on screen, so they never hold up the first paint.
+  // The later frames load after the first is on screen, so they never hold up the first paint; the
+  // time-lapse only starts once they're all decoded, and a slow connection simply stays on dusk.
   const [more, setMore] = useState(false);
   useEffect(() => {
     if (prefersReducedMotion()) return;
-    const t = setTimeout(() => setMore(true), 1500);
-    return () => clearTimeout(t);
+    let live = true;
+    const t = setTimeout(() => {
+      void Promise.all(FRAMES.slice(1).map((f) => decodeFrame(f.name))).then(() => live && setMore(true));
+    }, 1500);
+    return () => { live = false; clearTimeout(t); };
   }, []);
   useEffect(() => {
     if (!more) return;
@@ -60,7 +73,7 @@ function HeroFrames() {
     <div className="scene-drift absolute inset-0">
       {FRAMES.slice(0, more ? FRAMES.length : 1).map((f, k) => (
         <div key={f.name} className="frame absolute inset-0" style={{ opacity: k === i ? 1 : 0 }} aria-hidden={k !== i || undefined}>
-          <Scene name={f.name} alt={k === i ? f.alt : ""} position="80% center" sizes="100vw" />
+          <Scene name={f.name} alt={k === i ? f.alt : ""} position="80% center" sizes="100vw" priority={k === 0} />
         </div>
       ))}
     </div>

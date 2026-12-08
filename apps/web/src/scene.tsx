@@ -1,16 +1,29 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Reveal } from "./reveal";
 
-/** A painted scene from art/, served as WebP with a smaller file for phones. */
-export function Scene({ name, alt, position = "center", sizes = "(min-width: 1024px) 70vw, 100vw", className }: { name: string; alt: string; position?: string; sizes?: string; className?: string }) {
+/**
+ * A painted scene from art/, served as WebP with a smaller file for phones. It fades in once it has
+ * actually loaded (until then the dusk gradient behind it shows). Paintings below the fold load lazily so
+ * they don't compete with the first screen; pass `eager` for the ones on it, and `priority` for the hero.
+ */
+export function Scene({ name, alt, position = "center", sizes = "(min-width: 1024px) 70vw, 100vw", className, eager, priority }: { name: string; alt: string; position?: string; sizes?: string; className?: string; eager?: boolean; priority?: boolean }) {
+  const ref = useRef<HTMLImageElement>(null);
+  const [ready, setReady] = useState(false);
+  // An image from cache can finish before React attaches onLoad.
+  useEffect(() => { if (ref.current?.complete && ref.current.naturalWidth) setReady(true); }, []);
   return (
     <img
+      ref={ref}
       src={`/art/${name}-1600.webp`}
       srcSet={`/art/${name}-800.webp 800w, /art/${name}-1600.webp 1600w`}
       sizes={sizes}
       alt={alt}
-      className={cn("scene-in absolute inset-0 size-full object-cover", className)}
+      loading={eager || priority ? "eager" : "lazy"}
+      decoding="async"
+      fetchPriority={priority ? "high" : undefined}
+      onLoad={() => setReady(true)}
+      className={cn("scene-img absolute inset-0 size-full object-cover", ready && "is-ready", className)}
       style={{ objectPosition: position }}
     />
   );
@@ -61,7 +74,7 @@ export function SceneCard({ scene, sizes = "(min-width: 1024px) 780px, 100vw", c
   return (
     <div className={cn("dusk relative isolate overflow-hidden rounded-[22px]", className)}>
       {/* Keyed by scene so a change of hour fades the new painting in. */}
-      <Scene key={scene.name} name={scene.name} alt={scene.alt} position={scene.position} sizes={sizes} className="scene-drift" />
+      <Scene key={scene.name} name={scene.name} alt={scene.alt} position={scene.position} sizes={sizes} className="scene-drift" eager />
       <Motes count={8} left={40} width={56} />
       <div className="grain" aria-hidden="true" />
       <div className="absolute inset-0 bg-gradient-to-t from-[#0b1024]/70 via-[#0b1024]/10 to-transparent" aria-hidden="true" />
