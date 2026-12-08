@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { api, type PricePoint, type SessionReport } from "./api";
 import { Logo, ThemeToggle } from "./brand";
@@ -18,6 +18,31 @@ function lastSession(points: PricePoint[]) {
   return points;
 }
 
+const ago = (iso: string, now: number) => {
+  const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  return m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+};
+
+/** A painted scene from art/, served as WebP with a smaller file for phones. */
+function Scene({ name, alt, position = "center", className }: { name: string; alt: string; position?: string; className?: string }) {
+  return (
+    <img
+      src={`/art/${name}-1600.webp`}
+      srcSet={`/art/${name}-800.webp 800w, /art/${name}-1600.webp 1600w`}
+      sizes="(min-width: 1024px) 70vw, 100vw"
+      alt={alt}
+      className={cn("absolute inset-0 size-full object-cover", className)}
+      style={{ objectPosition: position }}
+    />
+  );
+}
+
+const Arrow = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+
+type Chapter = { key: string; step: string; title: string; scene: string; alt: string; position: string; right?: boolean; card: ReactNode };
+
 export function Landing() {
   const now = useNow(30_000);
   const market = useLive(api.market, 15_000);
@@ -26,12 +51,22 @@ export function Landing() {
   const x402 = useLive(api.x402, 300_000);
   const oracle = useLive(api.oracle, 300_000);
   const earn = useLive(api.earnings, 300_000);
+  const analyst = useLive(api.analyst, 300_000);
+  const agent = useLive(api.agent, 120_000);
   const real = useLive(api.hederaStocks, 600_000).data;
   const realValue = real ? real.tokens.reduce((s, t) => s + (t.valueUsd ?? 0), 0) : null;
   const [history, setHistory] = useState<PricePoint[]>([]);
+  const [scrolled, setScrolled] = useState(false);
+  const [chapter, setChapter] = useState("night");
 
   useEffect(() => {
     document.title = "ClosedBell: trade tokenized US stocks after the bell";
+  }, []);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 24);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
   }, []);
 
   const reports = (market.data ?? []).filter((r) => !r.error);
@@ -53,109 +88,222 @@ export function Landing() {
   const signalHbar = x402.data ? Number(x402.data.signal.priceTinybars) / 1e8 : null;
   const origin = typeof location !== "undefined" ? location.origin : "";
   const curl = `curl ${origin}/api/quote \\\n  -H 'content-type: application/json' \\\n  -d '{"symbol":"NVDA","side":"buy","sizeUsd":100}'`;
-  const pill = "inline-flex h-12 items-center rounded-full px-7 text-[15px] font-bold no-underline";
+  const status = open ? "Market open, live prices" : `${marketLine(reports, now.getTime()) ?? "Exchange closed"}. ClosedBell is trading now.`;
+
+  // What the analysts flagged most recently, riskiest first.
+  const rank = { high: 0, elevated: 1, low: 2, none: 3 } as Record<string, number>;
+  const views = [...(analyst.data?.views ?? [])].sort((a, b) => (rank[a.risk] ?? 4) - (rank[b.risk] ?? 4)).slice(0, 4);
+  const panelSize = analyst.data?.panel?.length ?? 0;
+  const moves = (agent.data?.executions ?? []).slice(0, 3);
+  const targets = agent.data?.stances ?? [];
+  const inStocks = targets.reduce((s, t) => s + (t.pct ?? 0), 0);
+
+  const riskDot: Record<string, string> = { high: "bg-down", elevated: "bg-warn", low: "bg-up", none: "bg-up/60" };
+  const chapters: Chapter[] = [
+    {
+      key: "night", step: "2 AM", title: "The analysts read the news", scene: "analyst", position: "68% center",
+      alt: "A robot reads newspapers under a desk lamp late at night",
+      card: (
+        <>
+          <p className="glass-ink text-sm leading-snug">{panelSize ? `${panelSize} models` : "A panel of models"} read every headline and filing for the eight stocks, and vote on how risky each one is tonight.</p>
+          <ul className="mt-3 divide-y divide-black/8 dark:divide-white/10">
+            {views.map((v) => (
+              <li key={v.symbol} className="flex items-start gap-3 py-2.5">
+                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", riskDot[v.risk] ?? "bg-muted-foreground")} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex justify-between gap-3 text-sm font-semibold"><span>m{v.symbol}</span><span className="font-normal opacity-70">{v.risk === "none" ? "Calm" : `${v.risk[0]!.toUpperCase()}${v.risk.slice(1)} risk`}</span></span>
+                  <span className="line-clamp-1 text-[13px] opacity-75">{v.reason}</span>
+                </span>
+              </li>
+            ))}
+            {!views.length && <li className="py-3 text-sm opacity-70">Loading the latest read</li>}
+          </ul>
+        </>
+      ),
+    },
+    {
+      key: "dawn", step: "4 AM", title: "The dealer restocks before the open", scene: "restock", position: "45% center",
+      alt: "At dawn a robot pushes a cart of parcels toward a street stall",
+      card: (
+        <>
+          <p className="glass-ink text-sm leading-snug">An agent decides how much of the vault to hold in each stock, then buys from or sells back to the issuer. Right now {inStocks ? `${Math.round(inStocks * 10) / 10}%` : "a small share"} of the vault is in stocks.</p>
+          <ul className="mt-3 divide-y divide-black/8 dark:divide-white/10">
+            {moves.map((m) => (
+              <li key={m.txId} className="py-2.5">
+                <a href={m.hashscan} target="_blank" rel="noreferrer" className="flex justify-between gap-3 text-sm font-semibold no-underline hover:underline">
+                  <span>{m.side === "mint" ? "Bought" : "Sold back"} m{m.symbol}</span>
+                  <span className="tabular-nums">${m.usd.toFixed(2)} <span className="font-normal opacity-60">{ago(m.at, now.getTime())}</span></span>
+                </a>
+                <span className="line-clamp-1 text-[13px] opacity-75">{m.reason}</span>
+              </li>
+            ))}
+            {!moves.length && <li className="py-3 text-sm opacity-70">No restocks yet today</li>}
+          </ul>
+        </>
+      ),
+    },
+    {
+      key: "day", step: "All day", title: "The vault keeps the spread", scene: "vault", position: "22% center", right: true,
+      alt: "A robot counts coins into jars in a lamp-lit vault while a cat sleeps",
+      card: (
+        <>
+          <p className="glass-ink text-sm leading-snug">Every trade pays a small spread. It goes to the vault, and the vault belongs to whoever deposits.</p>
+          <dl className="mt-4 grid grid-cols-2 gap-4">
+            <div><dt className="text-[13px] opacity-70">Fee yield so far</dt><dd className="text-[30px] leading-tight font-semibold tracking-tight text-up tabular-nums">{e?.fees.apr != null ? `${(e.fees.apr * 100).toFixed(1)}%` : "—"}</dd></div>
+            <div><dt className="text-[13px] opacity-70">Kept from traders</dt><dd className="text-[30px] leading-tight font-semibold tracking-tight tabular-nums">{e ? `$${e.fees.spreadUsd.toFixed(2)}` : "—"}</dd></div>
+          </dl>
+          <a className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground no-underline hover:opacity-90" {...linkProps("/vault")}>Start earning <Arrow /></a>
+        </>
+      ),
+    },
+  ];
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-5">
-          <a className="flex items-center gap-2 text-[17px] font-bold no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
-          <nav className="hidden items-center gap-7 text-[15px] font-semibold text-muted-foreground md:flex" aria-label="Sections">
-            <a {...linkProps("/how")} className="no-underline hover:text-foreground">How it works</a>
-            <a href="#earn" className="no-underline hover:text-foreground">Earn</a>
-            <a href="#agents" className="no-underline hover:text-foreground">For agents</a>
+    <div className="painted min-h-screen">
+      <header className={cn("fixed inset-x-0 top-0 z-30 transition-colors duration-300", scrolled ? "border-b bg-background/80 text-foreground backdrop-blur-xl" : "text-white")}>
+        <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-8 px-5">
+          <a className="wordmark flex items-center gap-2 text-[22px] no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
+          <nav className={cn("hidden items-center gap-7 text-[15px] font-medium md:flex", scrolled ? "text-muted-foreground" : "text-white/85")} aria-label="Sections">
+            <a {...linkProps("/how")} className="no-underline hover:opacity-100 hover:text-current">How it works</a>
+            <a href="#night" className="no-underline">A night at the desk</a>
+            <a href="#agents" className="no-underline">For agents</a>
           </nav>
           <div className="ml-auto flex items-center gap-2">
-            <ThemeToggle />
-            <a className="inline-flex h-10 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground no-underline hover:opacity-90" {...linkProps("/trade")}>Open the app</a>
+            <span className={scrolled ? "" : "[&_button]:text-white/85 [&_button:hover]:bg-white/15"}><ThemeToggle /></span>
+            <a className={cn("inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-sm font-semibold no-underline", scrolled ? "bg-primary text-primary-foreground" : "glass text-foreground")} {...linkProps("/trade")}>Open the app <Arrow /></a>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1200px] px-5">
-        <section className="grid items-center gap-12 py-16 lg:grid-cols-[minmax(0,1fr)_440px] lg:py-24">
-          <div>
-            <h1 className="max-w-[12ch] text-[48px] leading-[1.02] font-extrabold tracking-[-0.03em] sm:text-[68px]">Trade stocks after the bell.</h1>
-            <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
-              Buy and sell tokenized US stocks on weekends, on holidays and overnight. Settled on Hedera.
-            </p>
-            <div className="mt-9 flex flex-wrap gap-3">
-              <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading</a>
-              <a className={cn(pill, "border hover:bg-accent")} {...linkProps("/vault")}>Earn</a>
-            </div>
-            <p className="mt-6 text-sm text-muted-foreground">{open ? "Market open, live prices" : `${marketLine(reports, now.getTime()) ?? "Exchange closed"}. ClosedBell is trading now.`}</p>
+      <section className="relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]" aria-label="ClosedBell">
+        <Scene name="hero" alt="A robot runs a lit street stall at dusk beside the closed stock exchange" position="80% center" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#1b2550]/45 via-transparent to-transparent" aria-hidden="true" />
+        <div className="relative mx-auto flex h-full max-w-[1320px] flex-col px-5 pt-36 sm:pt-40">
+          <h1 className="hero-title max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]">Trade stocks after the bell.</h1>
+          <p className="hero-title mt-5 max-w-[40ch] text-lg text-white/90">Tokenized US stocks on weekends, holidays and overnight. Settled on Hedera.</p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#14161b] no-underline shadow-sm hover:bg-white/90" {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading <Arrow /></a>
+            <a className="glass inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold no-underline" {...linkProps("/vault")}>Earn from trades</a>
           </div>
 
-          <a {...linkProps(sym ? `/trade/${sym}` : "/trade")} style={moveStyle(ch == null ? null : ch >= 0)} className="block rounded-3xl border p-7 no-underline shadow-[0_20px_60px_-20px_rgb(0_0_0/0.18)] transition-transform hover:-translate-y-0.5">
-            <p className="text-sm font-semibold text-muted-foreground">{sym ? `m${sym}, ${NAMES[sym]}` : "Loading"}</p>
-            <p className="mt-1 text-[36px] leading-none font-bold tracking-tight">{mover ? <Num value={mover.reference.price} /> : "—"}</p>
-            {mover && <Change className="mt-1.5" value={mover.reference.previousClose ? mover.reference.price - mover.reference.previousClose : null} pct={ch} label="last session" />}
-            <div className="mt-6"><LineChart points={points} height={170} reference={mover?.reference.previousClose ?? null} held={!open} label={sym ? `m${sym} price, last session` : "Price"} /></div>
-            <div className="mt-6 grid grid-cols-2 gap-4 border-t pt-4 text-sm">
-              <div><p className="text-muted-foreground">Desk sells at</p><p className="text-base font-semibold tabular-nums">{row?.ask != null ? `$${row.ask.toFixed(2)}` : "—"}</p></div>
-              <div><p className="text-muted-foreground">Desk buys at</p><p className="text-base font-semibold tabular-nums">{row?.bid != null ? `$${row.bid.toFixed(2)}` : "—"}</p></div>
+          {/* The live quote rests on the wet street, left of the stall. */}
+          <a
+            {...linkProps(sym ? `/trade/${sym}` : "/trade")}
+            style={moveStyle(ch == null ? null : ch >= 0)}
+            className="glass mt-auto mb-24 hidden w-[340px] rounded-[22px] p-5 no-underline transition-transform hover:-translate-y-0.5 md:block"
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-sm font-semibold">{sym ? `m${sym}` : "Loading"} <span className="font-normal opacity-65">{sym ? NAMES[sym] : ""}</span></p>
+              <p className="text-[13px] opacity-65">{open ? "Live" : "After hours"}</p>
             </div>
-            <span className="mt-5 flex h-12 items-center justify-center rounded-full bg-move text-[15px] font-bold text-white dark:text-black">Buy m{sym ?? ""}</span>
+            <p className="mt-1 text-[30px] leading-none font-semibold tracking-tight">{mover ? <Num value={mover.reference.price} /> : "—"}</p>
+            {mover && <Change className="mt-1 text-sm" value={mover.reference.previousClose ? mover.reference.price - mover.reference.previousClose : null} pct={ch} label="last session" />}
+            <div className="mt-3"><LineChart points={points} height={84} reference={mover?.reference.previousClose ?? null} held={!open} label={sym ? `m${sym} price, last session` : "Price"} /></div>
+            <div className="mt-3 flex items-center justify-between gap-3 border-t border-black/10 pt-3 text-sm dark:border-white/15">
+              <span><span className="opacity-65">Buy at </span><span className="font-semibold tabular-nums">{row?.ask != null ? `$${row.ask.toFixed(2)}` : row ? "sold out" : "—"}</span></span>
+              <span><span className="opacity-65">Sell at </span><span className="font-semibold tabular-nums">{row?.bid != null ? `$${row.bid.toFixed(2)}` : "—"}</span></span>
+            </div>
           </a>
-        </section>
 
-        {reports[0]?.week && (
-          <section className="border-t py-16">
-            <h2 className="text-[32px] font-bold tracking-tight">The market closes. ClosedBell doesn’t.</h2>
-            <div className="mt-10"><WeekStrip week={reports[0].week} now={now} /></div>
-          </section>
-        )}
+          <a href="#night" className="glass absolute bottom-7 left-1/2 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-medium whitespace-nowrap no-underline">
+            <span className={cn("size-2 rounded-full", open ? "bg-up" : "bg-[#f3b54a]")} aria-hidden="true" />
+            <span className="max-w-[70vw] truncate">{status}</span>
+          </a>
+        </div>
+      </section>
 
-        <section id="earn" className="scroll-mt-20 border-t py-16" style={moveStyle(true)}>
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <h2 className="text-[32px] font-bold tracking-tight">Earn from every trade</h2>
-            <a className={cn(pill, "bg-primary text-primary-foreground hover:opacity-90")} {...linkProps("/vault")}>Start earning</a>
+      <main>
+        <section id="night" className="scroll-mt-20 px-2 pt-24 pb-16 sm:px-3">
+          <div className="mx-auto max-w-[720px] px-3 text-center">
+            <h2 className="text-[34px] leading-[1.15] font-medium tracking-[-0.02em] sm:text-[44px]">While the exchange sleeps, the desk keeps working.</h2>
+            <p className="mt-5 text-lg text-muted-foreground">AI agents watch the news, move the vault in and out of stocks, and quote you a price all night. Every call they make is written to Hedera.</p>
           </div>
-          <dl className="mt-8 grid grid-cols-2 gap-6 sm:max-w-xl">
-              <div><dt className="text-muted-foreground">Fee yield so far</dt><dd className="text-[44px] leading-none font-extrabold tracking-tight text-up tabular-nums">{e?.fees.apr != null ? `${(e.fees.apr * 100).toFixed(1)}%` : "—"}</dd></div>
-              <div><dt className="text-muted-foreground">Kept from traders</dt><dd className="text-[44px] leading-none font-extrabold tracking-tight tabular-nums">{e ? `$${e.fees.spreadUsd.toFixed(2)}` : "—"}</dd></div>
-          </dl>
-          <div className="mt-12"><EarnSteps spreadPct={e?.volume.avgSpreadBps != null ? e.volume.avgSpreadBps / 100 : null} vaultUsd={e?.bookValueUsd} navPerShare={e?.navPerShare} /></div>
-        </section>
 
-        <section className="border-t py-16">
-          <h2 className="text-[32px] font-bold tracking-tight">Eight stocks</h2>
-          <ul className="mt-6 grid gap-x-12 sm:grid-cols-2">
-            {reports.map((r) => {
-              const c = change(r);
+          <div className="mx-auto mt-14 flex max-w-[1500px] flex-col gap-2 lg:h-[min(760px,84vh)] lg:min-h-[600px] lg:flex-row">
+            {chapters.map((c, i) => {
+              const active = chapter === c.key;
               return (
-                <li key={r.symbol} className="border-b">
-                  <button onClick={() => navigate(`/trade/${r.symbol}`)} className="flex w-full items-center justify-between gap-4 py-4 text-left hover:opacity-80">
-                    <span><span className="block font-bold">m{r.symbol}</span><span className="block text-sm text-muted-foreground">{NAMES[r.symbol]}</span></span>
-                    <span className={cn("min-w-[84px] rounded-lg px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums", c == null ? "bg-secondary" : c >= 0 ? "bg-up/12 text-up" : "bg-down/12 text-down")}>${r.reference.price.toFixed(2)}</span>
-                  </button>
-                </li>
+                <article
+                  key={c.key}
+                  className={cn("chapter relative isolate min-h-[560px] overflow-hidden rounded-[18px] lg:min-h-0", active ? "lg:flex-[5]" : "lg:flex-[1] lg:cursor-pointer")}
+                  onClick={() => setChapter(c.key)}
+                  onMouseEnter={() => matchMedia("(hover: hover) and (min-width: 1024px)").matches && setChapter(c.key)}
+                >
+                  <Scene name={c.scene} alt={c.alt} position={c.position} />
+                  <div className="absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/35 to-transparent" aria-hidden="true" />
+                  <div className="relative flex h-full flex-col p-5 sm:p-6">
+                    <button
+                      type="button"
+                      onClick={() => setChapter(c.key)}
+                      aria-expanded={active}
+                      className={cn("inline-flex w-fit items-center gap-2 rounded-full px-3.5 py-2 text-[15px] font-semibold", active ? "bg-white text-[#14161b]" : "glass")}
+                    >
+                      <span className="opacity-50 tabular-nums">{i + 1}</span>{c.step}
+                    </button>
+                    <h3 className={cn("hero-title mt-4 max-w-[18ch] text-[30px] leading-[1.1] font-medium tracking-[-0.02em] text-white sm:text-[38px]", !active && "lg:hidden")}>{c.title}</h3>
+                    <div className={cn("glass mt-auto w-full max-w-[420px] rounded-[20px] p-5", c.right && "lg:ml-auto", !active && "lg:hidden")}>{c.card}</div>
+                  </div>
+                </article>
               );
             })}
-          </ul>
-        </section>
-
-        <section className="border-t py-16">
-          <h2 className="text-[32px] font-bold tracking-tight">Stock tokens on Hedera mainnet today</h2>
-          <dl className="mt-10 grid gap-8 sm:grid-cols-3">
-            <div><dt className="text-muted-foreground">Robinhood stock tokens issued</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{realValue ? `$${Math.round(realValue / 1000)}k` : "—"}</dd></div>
-            <div><dt className="text-muted-foreground">Liquidity to trade them</dt><dd className="mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums">{real?.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
-            <div><dt className="text-muted-foreground">That pool’s NVDA price is off by</dt><dd className={cn("mt-1 text-[40px] leading-none font-extrabold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}>{real?.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
-          </dl>
-          {real && <p className="mt-6 text-sm text-muted-foreground">Read live from the {real.pool.venue} {real.pool.pair} pool, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>.</p>}
-        </section>
-
-        <section id="agents" className="grid scroll-mt-20 gap-10 border-t py-16 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div>
-            <h2 className="text-[32px] font-bold tracking-tight">Built for agents too</h2>
-            <p className="mt-3 text-lg leading-relaxed text-muted-foreground">Same prices over HTTP{signalHbar != null && `; the risk signal is ${signalHbar} HBAR a call over x402`}.</p>
-            <p className="mt-5 flex gap-6"><ExtLink href="/llms.txt">llms.txt</ExtLink><ExtLink href="/.well-known/agent.json">Agent card</ExtLink></p>
-          </div>
-          <div className="relative min-w-0 rounded-2xl bg-secondary">
-            <pre className="overflow-x-auto p-6 text-sm leading-relaxed"><code>{curl}</code></pre>
-            <span className="absolute top-4 right-5"><CopyButton text={curl} /></span>
           </div>
         </section>
+
+        <div className="mx-auto max-w-[1200px] px-5">
+          {reports[0]?.week && (
+            <section className="py-16">
+              <h2 className="text-[32px] font-medium tracking-[-0.02em]">The market closes. ClosedBell doesn’t.</h2>
+              <div className="mt-10"><WeekStrip week={reports[0].week} now={now} /></div>
+            </section>
+          )}
+
+          <section id="earn" className="scroll-mt-20 border-t py-16" style={moveStyle(true)}>
+            <div className="flex flex-wrap items-end justify-between gap-6">
+              <h2 className="text-[32px] font-medium tracking-[-0.02em]">Earn from every trade</h2>
+              <a className="inline-flex h-11 items-center gap-1.5 rounded-full bg-primary px-6 text-[15px] font-semibold text-primary-foreground no-underline hover:opacity-90" {...linkProps("/vault")}>Start earning <Arrow /></a>
+            </div>
+            <div className="mt-10"><EarnSteps spreadPct={e?.volume.avgSpreadBps != null ? e.volume.avgSpreadBps / 100 : null} vaultUsd={e?.bookValueUsd} navPerShare={e?.navPerShare} /></div>
+          </section>
+
+          <section className="border-t py-16">
+            <h2 className="text-[32px] font-medium tracking-[-0.02em]">Eight stocks</h2>
+            <ul className="mt-6 grid gap-x-12 sm:grid-cols-2">
+              {reports.map((r) => {
+                const c = change(r);
+                return (
+                  <li key={r.symbol} className="border-b">
+                    <button onClick={() => navigate(`/trade/${r.symbol}`)} className="flex w-full items-center justify-between gap-4 py-4 text-left hover:opacity-80">
+                      <span><span className="block font-semibold">m{r.symbol}</span><span className="block text-sm text-muted-foreground">{NAMES[r.symbol]}</span></span>
+                      <span className={cn("min-w-[84px] rounded-full px-3 py-1.5 text-center text-sm font-semibold tabular-nums", c == null ? "bg-secondary" : c >= 0 ? "bg-up/12 text-up" : "bg-down/12 text-down")}>${r.reference.price.toFixed(2)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <section className="border-t py-16">
+            <h2 className="text-[32px] font-medium tracking-[-0.02em]">Stock tokens on Hedera mainnet today</h2>
+            <dl className="mt-10 grid gap-8 sm:grid-cols-3">
+              <div><dt className="text-muted-foreground">Robinhood stock tokens issued</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums">{realValue ? `$${Math.round(realValue / 1000)}k` : "—"}</dd></div>
+              <div><dt className="text-muted-foreground">Liquidity to trade them</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums">{real?.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
+              <div><dt className="text-muted-foreground">That pool’s NVDA price is off by</dt><dd className={cn("mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}>{real?.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
+            </dl>
+            {real && <p className="mt-6 text-sm text-muted-foreground">Read live from the {real.pool.venue} {real.pool.pair} pool, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>.</p>}
+          </section>
+
+          <section id="agents" className="grid scroll-mt-20 gap-10 border-t py-16 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div>
+              <h2 className="text-[32px] font-medium tracking-[-0.02em]">Built for agents too</h2>
+              <p className="mt-3 text-lg leading-relaxed text-muted-foreground">Same prices over HTTP{signalHbar != null && `; the risk signal is ${signalHbar} HBAR a call over x402`}.</p>
+              <p className="mt-5 flex gap-6"><ExtLink href="/llms.txt">llms.txt</ExtLink><ExtLink href="/.well-known/agent.json">Agent card</ExtLink></p>
+            </div>
+            <div className="relative min-w-0 rounded-[18px] bg-secondary">
+              <pre className="overflow-x-auto p-6 text-sm leading-relaxed"><code>{curl}</code></pre>
+              <span className="absolute top-4 right-5"><CopyButton text={curl} /></span>
+            </div>
+          </section>
+        </div>
       </main>
 
       <footer className="border-t">

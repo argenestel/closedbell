@@ -1,30 +1,30 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* ClosedBell, consumer broker. White (or true black) and ink; the day's direction colours the chart
+/* ClosedBell, painted edition. Warm paper (or blue-hour navy) and ink; the day's direction colours the chart
    and the main button (--move, set per page); indigo marks after-hours and the desk's quote. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --background: #ffffff;
+  --background: #f5f4f0;
   --foreground: #111316;
   --card: #ffffff;
   --card-foreground: #111316;
-  --popover: #ffffff;
+  --popover: #fdfcfa;
   --popover-foreground: #111316;
   --primary: #111316;
   --primary-foreground: #ffffff;
-  --secondary: #f3f4f6;
+  --secondary: #ecebe6;
   --secondary-foreground: #111316;
-  --muted: #f4f5f7;
-  --muted-foreground: #6a6f78;
-  --accent: #f1f2f4;
+  --muted: #efeee9;
+  --muted-foreground: #6b6a66;
+  --accent: #ebe9e3;
   --accent-foreground: #111316;
   --destructive: #e5512e;
-  --border: #ebecef;
-  --input: #e1e3e7;
+  --border: #e3e1da;
+  --input: #d9d7cf;
   --ring: #111316;
   --up: #0c9a60;
   --down: #e5512e;
@@ -41,23 +41,23 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --background: #000000;
+  --background: #0c1020;
   --foreground: #f4f5f6;
-  --card: #0d0e10;
+  --card: #121728;
   --card-foreground: #f4f5f6;
-  --popover: #15171a;
+  --popover: #171d31;
   --popover-foreground: #f4f5f6;
   --primary: #f4f5f6;
-  --primary-foreground: #000000;
-  --secondary: #17191c;
+  --primary-foreground: #0c1020;
+  --secondary: #161c2e;
   --secondary-foreground: #f4f5f6;
-  --muted: #131518;
-  --muted-foreground: #9a9fa8;
-  --accent: #1b1d21;
+  --muted: #141a2b;
+  --muted-foreground: #9aa1b4;
+  --accent: #1b2236;
   --accent-foreground: #f4f5f6;
   --destructive: #ff6a45;
-  --border: #212327;
-  --input: #2b2e33;
+  --border: #222a40;
+  --input: #2c3550;
   --ring: #f4f5f6;
   --up: #22c47b;
   --down: #ff6a45;
@@ -142,4 +142,28 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}
+
+/* Painted edition: scenes carry the mood, frosted cards float on them. */
+.wordmark { font-family: "Instrument Serif", ui-serif, Georgia, serif; font-weight: 400; letter-spacing: -0.01em; }
+.hero-title { text-shadow: 0 1px 24px rgb(10 16 40 / 0.35); }
+.glass {
+  color: #14161b;
+  background: rgb(255 255 255 / 0.62);
+  border: 1px solid rgb(255 255 255 / 0.55);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 12px 40px -12px rgb(10 16 40 / 0.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+}
+[data-theme="dark"] .glass {
+  color: #f4f5f6;
+  background: rgb(14 19 36 / 0.58);
+  border-color: rgb(255 255 255 / 0.14);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 12px 40px -12px rgb(0 0 0 / 0.6);
+}
+.glass-ink { opacity: 0.85; }
+.chapter { transition: flex-grow 600ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: rgb(255 255 255 / 0.92); }
+  [data-theme="dark"] .glass { background: rgb(14 19 36 / 0.92); }
 }

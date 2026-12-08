@@ -10,7 +10,7 @@ export function NotFound() {
     <div className="min-h-screen">
       <header className="border-b">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center px-5">
-          <a className="flex items-center gap-2 text-[17px] font-bold no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
+          <a className="wordmark flex items-center gap-2 text-[21px] no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
           <span className="ml-auto"><ThemeToggle /></span>
         </div>
       </header>

@@ -4,12 +4,15 @@
 # forwards /api, /.well-known and /llms.txt to it, so the site and the API share one origin.
 #   DESK_URL=https://closedbell.tail1be00b.ts.net ./deploy/deploy-vercel.sh
 # Optional: VERCEL_PROJECT (default closedbell), VERCEL_SCOPE (team slug).
+# Staging: VERCEL_PROJECT=closedbell-staging ./deploy/deploy-vercel.sh publishes to its own project and URL,
+# so a branch can be tried in public without touching the production site.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DESK_URL=${DESK_URL:-https://closedbell.tail1be00b.ts.net}
 DESK_URL=${DESK_URL%/}
 PROJECT=${VERCEL_PROJECT:-closedbell}
 OUT="$ROOT/.vercel-deploy"
+[ "$PROJECT" = closedbell ] || OUT="$ROOT/.vercel-deploy-$PROJECT"
 SCOPE=${VERCEL_SCOPE:+--scope $VERCEL_SCOPE}
 
 (cd "$ROOT" && pnpm --filter @closedbell/web exec vite build)

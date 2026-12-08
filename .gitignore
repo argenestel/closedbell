@@ -12,4 +12,5 @@ keys/
 data/
 *.tsbuildinfo
 .vercel-deploy/
+.vercel-deploy-*/
 .vercel/
