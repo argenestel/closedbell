@@ -23,16 +23,6 @@ export interface SessionReport {
   error?: string;
 }
 
-export interface Pool {
-  id: number | string;
-  token0: { symbol: string; id?: string; decimals?: number; priceUsd?: number | null };
-  token1: { symbol: string; id?: string; decimals?: number; priceUsd?: number | null };
-  fee: number;
-  price?: number | null;
-  tvlUsd?: number | null;
-  volume24hUsd?: number | null;
-}
-
 export interface DealerQuote {
   ok: boolean;
   mode: "open" | "closed" | "paused" | "refused";
@@ -67,16 +57,17 @@ export interface DealerStatus {
 export interface FillResult {
   ok: boolean;
   reason?: string;
-  hashscan?: string;
+  txUrl?: string;
   fill?: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; consensusAt: string };
 }
 
 export interface NetworkInfo {
   network: string;
+  chainId?: number;
+  explorer?: string;
   vault: string;
-  hcsTopic?: string;
-  ledgerTopic?: string;
-  identityTopic?: string;
+  operator?: string;
+  oracle?: { contractId: string; evmAddress: string } | null;
   /** "off" when this server won't sign (mainnet before ALLOW_MAINNET_EXECUTION). */
   execution?: "on" | "off";
   /** Test traders the team runs on testnet; their trades are labeled. */
@@ -85,7 +76,7 @@ export interface NetworkInfo {
 }
 
 export interface AccountView {
-  hbar: number;
+  eth: number;
   usd: number;
   lpShares: number;
   stocks: Record<string, number>;
@@ -127,7 +118,7 @@ export interface PnlSummary {
   dailyPnlUsd: number;
   serviceRevenueUsd: number;
   serviceSales: number;
-  costsByKind: { hedera: number; "issuer-fee": number; data: number; inference: number };
+  costsByKind: { gas: number; "issuer-fee": number; data: number; inference: number };
   revenue: { id: string; kind: string; usd: number; amount: string; payer: string; resource: string; at: string }[];
   fills: { quoteId: string; symbol: string; side: string; tokens: number; price: number; notionalUsd: number; fairValue: number; taker: string; txId: string; at?: string; consensusAt?: string; spreadUsd?: number }[];
   snapshots: { at: string; bookValueUsd: number }[];
@@ -136,23 +127,26 @@ export interface PnlSummary {
 export interface LedgerEntry {
   sequence: number;
   at: string;
+  txHash?: string | null;
+  url?: string | null;
   message: {
     kind?: string; from: string | null; to: string;
     revenue: { spreadUsd: number; x402Usd: number; x402Sales: number };
-    costs: { hederaUsd: number; dataUsd: number; inferenceUsd: number; issuerFeeUsd: number };
+    costs: { gasUsd: number; dataUsd: number; inferenceUsd: number; issuerFeeUsd: number };
     periodNetUsd: number;
     total: { revenueUsd: number; costsUsd: number; netPnlUsd: number };
   };
 }
-export interface Identity { uaid: string; nativeId: string; account: string; topics: { decisions: string | null; ledger: string | null; profile: string | null } }
+export interface Identity { uaid: string; nativeId: string; account: string; operator: string | null; chain: { id: number; name: string; explorer: string } }
 export interface X402Status {
   enabled: boolean;
-  signal: { path: string; priceTinybars: string };
-  hbarUsd: { usd: number; source: "x402-oracle" | "network-rate"; at: string; txId?: string | null } | null;
-  sales: { at: string; payer: string; tinybars: string; txId: string; resource: string }[];
+  network: string;
+  /** USDC, 6 decimals: units / 1e6 is dollars. */
+  signal: { path: string; priceUnits: string; priceUsd: number; asset: string };
+  sales: { at: string; payer: string; units: string; txId: string; resource: string }[];
   spending: {
-    oracle: string | null; spentTodayTinybars: string; maxDailyTinybars: string; maxPerPaymentTinybars: string;
-    recent: { at: string; url: string; tinybars: string; txId: string | null; ok: boolean; reason?: string }[];
+    oracle: string | null; spentTodayUnits: string; maxDailyUnits: string; maxPerPaymentUnits: string;
+    recent: { at: string; url: string; units: string; txId: string | null; ok: boolean; reason?: string }[];
   };
 }
 
@@ -190,12 +184,6 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export interface HederaStocks {
-  at: string;
-  tokens: { symbol: string; id: string; name: string; supply: number; holders: number; valueUsd: number | null }[];
-  pool: { id: string; pair: string; venue: string; hbar: number; nvda: number; liquidityUsd: number | null; priceUsd: number | null; offFairPct: number | null };
-}
-
 export type Stance = "flat" | "light" | "normal" | "heavy";
 export interface PositionAgent {
   configured: boolean;
@@ -205,7 +193,7 @@ export interface PositionAgent {
   usedTodayUsd: number;
   stances: { symbol: string; pct?: number; previousPct?: number; stance: Stance; previous: Stance; reason: string; at: string | null; model: string | null; hcsTxId?: string | null }[];
   approvals: { id: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; reason: string; fromPct?: number; toPct?: number; createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string }[];
-  executions: { at: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; hashscan: string; reason: string }[];
+  executions: { at: string; symbol: string; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; txUrl: string; reason: string }[];
   lastRun: { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number } | null;
   timeline?: { at: string; ok: boolean; changes: number }[];
 }
@@ -220,10 +208,10 @@ export interface Oracle {
   marks: OnchainMark[] | null;
   lastCheck: string | null;
   lastError: { at: string; message: string } | null;
-  posts: { at: string; txId: string; symbols: string[]; reason: string; feeHbar: number | null; gasUsed: number | null }[];
+  posts: { at: string; txId: string; symbols: string[]; reason: string; feeUsd: number | null; gasUsed: number | null }[];
   postTimes?: string[];
   postCount: number;
-  avgFeeHbar: number | null;
+  avgFeeUsd: number | null;
 }
 
 export type Risk = "none" | "low" | "elevated" | "high";
@@ -260,8 +248,7 @@ export interface PricePoint { t: number; p: number }
 export const api = {
   history: (symbol: string) => get<{ symbol: string; points: PricePoint[] }>(`/api/history/${symbol}`).then((r) => r.points),
   market: () => get<SessionReport[]>("/api/market"),
-  tape: () => get<{ hcs: { sequence: number; at: string; message: unknown }[] }>("/api/tape"),
-  pools: () => get<Pool[]>("/api/pools"),
+  tape: () => get<{ notes: { sequence: number; at: string; message: unknown; txHash?: string | null; url?: string | null }[] }>("/api/tape"),
   dealer: () => get<DealerStatus>("/api/dealer"),
   network: () => get<NetworkInfo>("/api/network"),
   quote: (symbol: string, side: "buy" | "sell", sizeUsd: number) => post<DealerQuote>("/api/quote", { symbol, side, sizeUsd }),
@@ -270,10 +257,9 @@ export const api = {
   pnl: () => get<PnlSummary>("/api/pnl"),
   riskEvents: () => get<{ events: RiskEvent[] }>("/api/risk/events").then((r) => r.events ?? []),
   analyst: () => get<AnalystSummary>("/api/analyst"),
-  ledger: () => get<{ topic: string | null; entries: LedgerEntry[] }>("/api/ledger"),
+  ledger: () => get<{ contract: string | null; entries: LedgerEntry[] }>("/api/ledger"),
   identity: () => get<Identity>("/api/identity"),
   x402: () => get<X402Status>("/api/x402"),
-  hederaStocks: () => get<HederaStocks>("/api/hedera-stocks"),
   agent: () => get<PositionAgent>("/api/agent"),
   oracle: () => get<Oracle>("/api/oracle"),
   openOrders: () => get<OpenOrdersInfo>("/api/open-orders"),

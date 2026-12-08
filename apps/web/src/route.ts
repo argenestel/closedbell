@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-export type Page = "trade" | "vault" | "activity" | "books" | "pools" | "how";
+export type Page = "trade" | "vault" | "activity" | "books" | "how";
 export type Route = { page: "landing" } | { page: "notfound" } | { page: Page; symbol?: string };
 
-const PAGES = new Set<Page>(["trade", "vault", "activity", "books", "pools", "how"]);
+const PAGES = new Set<Page>(["trade", "vault", "activity", "books", "how"]);
 export const SYMBOLS = ["AAPL", "NVDA", "TSLA", "SPY", "QQQ", "MSFT", "GOOGL", "AMZN"];
 
 /** "/" is the landing page; "/trade/NVDA" deep-links a stock (with or without the m prefix). */

@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react";
+import { addressLink } from "./fills";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { discoverWallets, ensureChain, isUserRejection, personalSign, requestAddress, walletApi, type Eip1193, type WalletConfig, type WalletMe, type WalletOption } from "./evm";
@@ -114,21 +115,21 @@ export function useWallet() {
     setChoices(all);
   }
 
-  /** Testnet: 1,000 cbUSD plus HBAR for fees. The first transfer also creates the Hedera account. */
+  /** Testnet: 1,000 cbUSD a day. No ETH needed: the desk pays the gas for every trade and deposit. */
   async function fund() {
     if (!saved) return;
     setFunding(true);
     try {
       const r = await walletApi.fund(saved.token);
-      if (!r.ok) throw new Error(r.error ?? "Couldn't send test funds.");
+      if (!r.ok) throw new Error(r.reason ?? r.error ?? "Couldn't send test funds.");
       for (let i = 0; i < 15; i++) {
         const m = await refresh(true);
         if (m?.account && (m.balances?.usd ?? 0) > 0) break;
         await sleep(2_000);
       }
       toast.success(`${r.usd?.toLocaleString("en-US")} test cbUSD added`, {
-        description: `Plus ${r.hbar} HBAR for network fees.`,
-        action: r.hashscan ? { label: "HashScan", onClick: () => window.open(r.hashscan, "_blank", "noopener") } : undefined,
+        description: "No ETH needed: the desk pays the gas.",
+        action: r.txUrl ? { label: "BaseScan", onClick: () => window.open(r.txUrl, "_blank", "noopener") } : undefined,
       });
     } catch (e) {
       toast.error("Test funds not sent", { description: e instanceof Error ? e.message : String(e) });
@@ -194,10 +195,9 @@ export function WalletButton({ wallet, network }: { wallet: Wallet; network: str
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72 p-0 text-sm">
         <div className="flex flex-col px-4 py-3">
-          <div className="flex justify-between py-1"><span className="text-muted-foreground">Hedera account</span>{wallet.account ? <a className="hover:underline" href={`https://hashscan.io/${network}/account/${wallet.account}`} target="_blank" rel="noreferrer">{wallet.account}</a> : <span className="text-muted-foreground">not created yet</span>}</div>
-          {wallet.me?.deskAccount && <p className="mb-1 rounded-lg bg-secondary px-2.5 py-2 text-xs">This is the desk's own {wallet.me.deskAccount} account. Switch accounts in your wallet to trade.</p>}
+          <div className="flex justify-between py-1"><span className="text-muted-foreground">Address</span>{wallet.account ? <a className="hover:underline" href={addressLink(network, wallet.account)} target="_blank" rel="noreferrer">{wallet.account.slice(0, 6)}…{wallet.account.slice(-4)}</a> : <span className="text-muted-foreground">—</span>}</div>
+          {wallet.me?.deskAccount && <p className="mb-1 rounded-lg bg-secondary px-2.5 py-2 text-xs">This is the desk's own {wallet.me.deskAccount} address. Switch accounts in your wallet to trade.</p>}
           <div className="flex justify-between py-1"><span className="text-muted-foreground">cbUSD</span><span className="tabular-nums">{b ? b.usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</span></div>
-          <div className="flex justify-between py-1"><span className="text-muted-foreground">HBAR</span><span className="tabular-nums">{b ? b.hbar.toFixed(2) : "—"}</span></div>
           {b && b.lpShares > 0 && <div className="flex justify-between py-1"><span className="text-muted-foreground">Vault shares</span><span className="tabular-nums">{b.lpShares.toFixed(4)}</span></div>}
           {held.map(([s, n]) => <div key={s} className="flex justify-between py-1"><span className="text-muted-foreground">m{s}</span><span className="tabular-nums">{n.toFixed(6)}</span></div>)}
         </div>

@@ -5,9 +5,7 @@ import { duration, etTime, localDateTime } from "./format";
 import { Empty, ExtLink, RowsSkeleton, SPRING, Stats } from "./kit";
 import { useLive } from "./useLive";
 
-export const hashscanTx = (network: string, txId: string) =>
-  `https://hashscan.io/${network}/transaction/${txId.replace("@", "-").replace(/\.(\d+)$/, "-$1")}`;
-export const hashscanContract = (network: string, id: string) => `https://hashscan.io/${network}/contract/${id}`;
+import { addressLink, txLink } from "./fills";
 
 const ago = (iso: string | null) => (iso ? `${duration(Date.now() - Date.parse(iso))} ago` : "never");
 const bandPct = (bps: number) => `±${(bps / 100).toFixed(2)}%`;
@@ -49,13 +47,13 @@ export function OnchainPrices({ network }: { network: string }) {
   return (
     <div className="pt-2">
       <p className="border-b py-3.5 text-sm text-muted-foreground">
-        Each stock’s price and how far off it could be, written to a Hedera contract that lending contracts can read.
+        Each stock’s price and how far off it could be, written to a contract on Base that lending contracts can read.
       </p>
       <Stats cols={4} items={[
-        { k: "Contract", v: <ExtLink href={hashscanContract(network, o.contract.contractId)}>{o.contract.contractId}</ExtLink> },
+        { k: "Contract", v: <ExtLink href={addressLink(network, o.contract.contractId)}>{o.contract.contractId}</ExtLink> },
         { k: "Last write", v: lastPost ? ago(lastPost.at) : "—" },
         { k: "Writes", v: o.postCount },
-        { k: "Cost per write", v: o.avgFeeHbar != null ? `${o.avgFeeHbar.toFixed(2)} HBAR` : "—" },
+        { k: "Cost per write", v: o.avgFeeUsd != null ? `$${o.avgFeeUsd.toFixed(4)} in gas` : "—" },
       ]} />
       {o.lastError && <p className="mt-3 text-sm text-down">Last write failed {ago(o.lastError.at)}: {o.lastError.message}</p>}
 
@@ -89,7 +87,7 @@ export function OnchainPrices({ network }: { network: string }) {
                 <span className="block font-semibold">{p.symbols.length === 1 ? `m${p.symbols[0]}` : `${p.symbols.length} stocks`}</span>
                 <span className="block text-sm text-muted-foreground">{p.reason.replace(/first post/g, "first write").replace(/posted by hand/g, "written by hand")}, {localDateTime(p.at)}</span>
               </span>
-              <ExtLink href={hashscanTx(network, p.txId)} className="shrink-0 text-sm">{p.feeHbar != null ? `${p.feeHbar.toFixed(2)} HBAR` : "View"}</ExtLink>
+              <ExtLink href={txLink(network, p.txId)} className="shrink-0 text-sm">{p.feeUsd != null ? `$${p.feeUsd.toFixed(4)}` : "View"}</ExtLink>
             </li>
           ))}
         </ul>
@@ -124,8 +122,8 @@ export function OnchainLine({ symbol, network }: { symbol: string; network: stri
   if (!o?.contract || !m) return null;
   return (
     <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-      The desk also writes this price to a Hedera contract for other apps to use: <span className="font-semibold text-foreground tabular-nums">${m.price.toFixed(2)} {bandPct(m.bandBps)}</span>, written {ago(m.postedAt)}.{" "}
-      <ExtLink href={hashscanContract(network, o.contract.contractId)}>View contract</ExtLink>
+      The desk also writes this price to a contract on Base for other apps to use: <span className="font-semibold text-foreground tabular-nums">${m.price.toFixed(2)} {bandPct(m.bandBps)}</span>, written {ago(m.postedAt)}.{" "}
+      <ExtLink href={addressLink(network, o.contract.contractId)}>View contract</ExtLink>
     </p>
   );
 }

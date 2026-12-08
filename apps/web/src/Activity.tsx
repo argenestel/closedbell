@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { LOG_SCENE, SceneCard } from "./scene";
 import { api, type NetworkInfo, type PnlSummary } from "./api";
-import { fillEdge, hashscanTx, type Fill } from "./fills";
+import { addressLink, fillEdge, txLink, type Fill } from "./fills";
 import { localDateTime } from "./format";
 import { Empty, ExtLink, money, moveStyle, RowsSkeleton, Section, short } from "./kit";
 import { NAMES } from "./names";
@@ -14,7 +14,7 @@ import { useLive } from "./useLive";
 import { Bars, Chips, Split, TargetBar, Toggle } from "./viz";
 import { byDay, RISK, STANCE } from "./words";
 
-const hbarOf = (t: string | number) => Number(t) / 1e8;
+const usdcOf = (u: string | number) => Number(u) / 1e6;
 const fillAt = (f: Fill) => f.at ?? f.consensusAt ?? "";
 type Metric = "volume" | "kept" | "trades";
 const metricOf = (f: Fill, m: Metric) => (m === "volume" ? f.notionalUsd : m === "kept" ? fillEdge(f) : 1);
@@ -281,7 +281,7 @@ function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: st
       });
     }
     for (const x of agent?.executions ?? []) {
-      out.push({ id: `x${x.txId}`, at: x.at, kind: "desk", title: <>{x.side === "redeem" ? "Sold" : "Bought"} m{x.symbol} with the issuer</>, sub: "Following the holding plan", right: <span className="font-semibold tabular-nums">{money(x.usd)}</span>, href: x.hashscan });
+      out.push({ id: `x${x.txId}`, at: x.at, kind: "desk", title: <>{x.side === "redeem" ? "Sold" : "Bought"} m{x.symbol} with the issuer</>, sub: "Following the holding plan", right: <span className="font-semibold tabular-nums">{money(x.usd)}</span>, href: x.txUrl });
     }
     for (const s of agent?.stances ?? []) {
       if (s.at && (s.pct !== undefined ? s.pct !== s.previousPct : s.stance !== s.previous)) out.push({ id: `s${s.symbol}${s.at}`, at: s.at, kind: "ai", title: s.pct !== undefined ? <>Target for m{s.symbol}: <span className={STANCE[s.stance].c}>{pctText(s.pct)}% of the vault</span>{s.previousPct !== undefined && <span className="text-muted-foreground"> (was {pctText(s.previousPct)}%)</span>}</> : <>Plan for m{s.symbol}: <span className={STANCE[s.stance].c}>{STANCE[s.stance].label.toLowerCase()}</span></>, sub: s.reason });
@@ -294,7 +294,7 @@ function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: st
     for (const e of risk ?? []) {
       if (e.kind === "error") continue;
       if (e.kind === "rebalance") {
-        out.push({ id: `r${e.at}${e.symbol}`, at: e.at, kind: "desk", title: <>Restocked m{e.symbol}</>, sub: `${e.side} ${e.tokens?.toFixed(4)} through the issuer`, right: e.cashUsd != null ? <span className="font-semibold tabular-nums">{money(e.cashUsd)}</span> : undefined, href: e.txId ? hashscanTx(network, e.txId) : undefined });
+        out.push({ id: `r${e.at}${e.symbol}`, at: e.at, kind: "desk", title: <>Restocked m{e.symbol}</>, sub: `${e.side} ${e.tokens?.toFixed(4)} through the issuer`, right: e.cashUsd != null ? <span className="font-semibold tabular-nums">{money(e.cashUsd)}</span> : undefined, href: e.txId ? txLink(network, e.txId) : undefined });
         continue;
       }
       const news = (e.reason ?? "").split("event risk:")[1]?.trim();
@@ -307,10 +307,10 @@ function Feed({ fills, network, bots, onOpenFill }: { fills: Fill[]; network: st
       out.push({ id: `d${key}`, at: e.at, kind: "desk", title: <>{word} m{e.symbol}</>, sub: why ? why.charAt(0).toUpperCase() + why.slice(1) : undefined });
     }
     for (const s of x402?.sales ?? []) {
-      out.push({ id: `p${s.txId}`, at: s.at, kind: "pay", title: <>Agent bought the m{s.resource.split("/").pop()} risk signal</>, sub: short(s.payer), right: <span className="font-semibold text-up tabular-nums">+{hbarOf(s.tinybars)} HBAR</span>, href: hashscanTx(network, s.txId) });
+      out.push({ id: `p${s.txId}`, at: s.at, kind: "pay", title: <>Agent bought the m{s.resource.split("/").pop()} risk signal</>, sub: short(s.payer), right: <span className="font-semibold text-up tabular-nums">+${usdcOf(s.units).toFixed(2)} USDC</span>, href: txLink(network, s.txId) });
     }
     const buys = (x402?.spending.recent ?? []).filter((r) => r.ok);
-    if (buys.length) out.push({ id: "pbuys", at: buys[0].at, kind: "pay", title: <>Bought the HBAR price {buys.length} times</>, sub: "From a price service, over x402", right: <span className="font-semibold tabular-nums">−{buys.reduce((s, r) => s + hbarOf(r.tinybars), 0).toFixed(2)} HBAR</span> });
+    if (buys.length) out.push({ id: "pbuys", at: buys[0].at, kind: "pay", title: <>Bought price data {buys.length} times</>, sub: "From a price service, over x402", right: <span className="font-semibold tabular-nums">−${buys.reduce((s, r) => s + usdcOf(r.units), 0).toFixed(2)} USDC</span> });
     return out.filter((i) => i.at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }, [fills, bots, agent, analyst, risk, x402, network, onOpenFill]);
 
@@ -390,7 +390,7 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
 
       <Section title="The AI, stock by stock"><AiGrid /></Section>
 
-      <Section title={<Toggle label="Show" value={more} onChange={setMore} options={[{ v: "log", l: "Latest" }, { v: "report", l: "Report card" }, { v: "onchain", l: "On-chain prices" }]} />} right={more === "onchain" && net?.hcsTopic ? <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>Decision log</ExtLink> : undefined}>
+      <Section title={<Toggle label="Show" value={more} onChange={setMore} options={[{ v: "log", l: "Latest" }, { v: "report", l: "Report card" }, { v: "onchain", l: "On-chain prices" }]} />} right={more === "onchain" && net?.vault ? <ExtLink href={`${addressLink(network, net.vault)}#events`}>Decision log</ExtLink> : undefined}>
         {more === "log" ? <Feed fills={fills} network={network} bots={net?.bots ?? NONE} onOpenFill={onOpenFill} /> : more === "report" ? <ReportCardSection network={network} /> : <OnchainPrices network={network} />}
       </Section>
     </div>

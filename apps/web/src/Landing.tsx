@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { addressLink } from "./fills";
 import { useInView } from "motion/react";
 import { cn } from "@/lib/utils";
 import { api, type PricePoint, type SessionReport } from "./api";
@@ -79,8 +80,7 @@ export function Landing() {
   const earn = useLive(api.earnings, 300_000);
   const analyst = useLive(api.analyst, 300_000);
   const agent = useLive(api.agent, 120_000);
-  const real = useLive(api.hederaStocks, 600_000).data;
-  const realValue = real ? real.tokens.reduce((s, t) => s + (t.valueUsd ?? 0), 0) : null;
+  const pnl = useLive(api.pnl, 60_000).data;
   const [history, setHistory] = useState<PricePoint[]>([]);
   const [scrolled, setScrolled] = useState(false);
   const [chapter, setChapter] = useState("night");
@@ -114,9 +114,9 @@ export function Landing() {
   const points = useMemo(() => lastSession(history), [history]);
   const row = dealer.data?.symbols.find((s) => s.symbol === sym);
   const ch = mover ? change(mover) : null;
-  const network = net.data?.network ?? "testnet";
+  const network = net.data?.network ?? "base-sepolia";
   const e = earn.data;
-  const signalHbar = x402.data ? Number(x402.data.signal.priceTinybars) / 1e8 : null;
+  const signalUsd = x402.data?.signal.priceUsd ?? null;
   const origin = typeof location !== "undefined" ? location.origin : "";
   const curl = `curl ${origin}/api/quote \\\n  -H 'content-type: application/json' \\\n  -d '{"symbol":"NVDA","side":"buy","sizeUsd":100}'`;
   const status = open ? "Market open, live prices" : `${marketLine(reports, now.getTime()) ?? "Exchange closed"}. ClosedBell is trading now.`;
@@ -161,7 +161,7 @@ export function Landing() {
           <ul className="mt-3 divide-y divide-black/8 dark:divide-white/10">
             {moves.map((m) => (
               <li key={m.txId} className="py-2.5">
-                <a href={m.hashscan} target="_blank" rel="noreferrer" className="flex justify-between gap-3 text-sm font-semibold no-underline hover:underline">
+                <a href={m.txUrl} target="_blank" rel="noreferrer" className="flex justify-between gap-3 text-sm font-semibold no-underline hover:underline">
                   <span>{m.side === "mint" ? "Bought" : "Sold back"} m{m.symbol}</span>
                   <span className="tabular-nums">${m.usd.toFixed(2)} <span className="font-normal opacity-60">{ago(m.at, now.getTime())}</span></span>
                 </a>
@@ -226,7 +226,7 @@ export function Landing() {
           <h1 className="hero-title max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]" aria-label={HEADLINE}>
             {HEADLINE.split(" ").map((w, i) => <span key={i} aria-hidden="true"><span className="word" style={{ ["--w" as string]: i }}>{w}</span>{" "}</span>)}
           </h1>
-          <p className="hero-title rise mt-5 max-w-[40ch] text-lg text-white/90" style={{ ["--i" as string]: 3 }}>Tokenized US stocks on weekends, holidays and overnight. Settled on Hedera.</p>
+          <p className="hero-title rise mt-5 max-w-[40ch] text-lg text-white/90" style={{ ["--i" as string]: 3 }}>Tokenized US stocks on weekends, holidays and overnight. Settled on Base.</p>
           <div className="rise mt-8 flex flex-wrap gap-3" style={{ ["--i" as string]: 4 }}>
             <a className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#14161b] no-underline shadow-sm hover:bg-white/90" {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading <Arrow /></a>
             <a className="glass inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold no-underline" {...linkProps("/vault")}>Earn from trades</a>
@@ -288,7 +288,7 @@ export function Landing() {
         <section id="night" className="scroll-mt-20 px-2 pt-24 pb-16 sm:px-3">
           <div className="mx-auto max-w-[720px] px-3 text-center">
             <h2 className="text-[34px] leading-[1.15] font-medium tracking-[-0.02em] sm:text-[44px]">While the exchange sleeps, the desk keeps working.</h2>
-            <p className="mt-5 text-lg text-muted-foreground">AI agents watch the news, move the vault in and out of stocks, and quote you a price all night. Every call they make is written to Hedera.</p>
+            <p className="mt-5 text-lg text-muted-foreground">AI agents watch the news, move the vault in and out of stocks, and quote you a price all night. Every call they make is written on-chain.</p>
           </div>
 
           <div
@@ -375,19 +375,19 @@ export function Landing() {
           </section>
 
           <section className="border-t py-16">
-            <h2 className="text-[32px] font-medium tracking-[-0.02em]">Stock tokens on Hedera mainnet today</h2>
+            <h2 className="text-[32px] font-medium tracking-[-0.02em]">The desk on Base today</h2>
             <dl className="mt-10 grid gap-8 sm:grid-cols-3">
-              <div><dt className="text-muted-foreground">Robinhood stock tokens issued</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={realValue} format={(n) => `$${Math.round(n / 1000)}k`} /></dd></div>
-              <div><dt className="text-muted-foreground">Liquidity to trade them</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={real?.pool.liquidityUsd} format={(n) => `$${n.toFixed(0)}`} /></dd></div>
-              <div><dt className="text-muted-foreground">That pool’s NVDA price is off by</dt><dd className={cn("mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}><CountUp value={real?.pool.offFairPct} format={(n) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}%`} /></dd></div>
+              <div><dt className="text-muted-foreground">Trades settled</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={pnl?.fills.length} format={(n) => Math.round(n).toLocaleString("en-US")} /></dd></div>
+              <div><dt className="text-muted-foreground">In the vault</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={pnl?.bookValueUsd} format={(n) => `$${Math.round(n).toLocaleString("en-US")}`} /></dd></div>
+              <div><dt className="text-muted-foreground">Gas the desk paid for traders</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={pnl?.costsByKind.gas} format={(n) => `$${n.toFixed(2)}`} /></dd></div>
             </dl>
-            {real && <p className="mt-6 text-sm text-muted-foreground">Read live from the {real.pool.venue} {real.pool.pair} pool, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>.</p>}
+            {net.data && <p className="mt-6 text-sm text-muted-foreground">Every trade is one transaction from the <ExtLink href={addressLink(network, net.data.vault)}>desk contract</ExtLink>. Traders sign; they never need ETH.</p>}
           </section>
 
           <section id="agents" className="grid scroll-mt-20 gap-10 border-t py-16 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div>
               <h2 className="text-[32px] font-medium tracking-[-0.02em]">Built for agents too</h2>
-              <p className="mt-3 text-lg leading-relaxed text-muted-foreground">Same prices over HTTP{signalHbar != null && `; the risk signal is ${signalHbar} HBAR a call over x402`}.</p>
+              <p className="mt-3 text-lg leading-relaxed text-muted-foreground">Same prices over HTTP{signalUsd != null && `; the risk signal is $${signalUsd.toFixed(2)} in USDC a call over x402`}.</p>
               <p className="mt-5 flex gap-6"><ExtLink href="/llms.txt">llms.txt</ExtLink><ExtLink href="/.well-known/agent.json">Agent card</ExtLink></p>
             </div>
             <div className="relative min-w-0 rounded-[18px] bg-secondary">
@@ -415,11 +415,11 @@ export function Landing() {
 
       <footer className="border-t">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-muted-foreground">
-          <span>Hedera {network}. Test stock tokens priced from live markets. Not investment advice.</span>
+          <span>{network === "base" ? "Base" : "Base Sepolia"}. Test stock tokens priced from live markets. Not investment advice.</span>
           <span className="flex gap-5">
-            {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault</ExtLink>}
-            {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Decision log</ExtLink>}
-            {oracle.data?.contract && <ExtLink href={`https://hashscan.io/${network}/contract/${oracle.data.contract.contractId}`}>Price contract</ExtLink>}
+            {net.data && <ExtLink href={addressLink(network, net.data.vault)}>Vault</ExtLink>}
+            {net.data && <ExtLink href={`${addressLink(network, net.data.vault)}#events`}>Decision log</ExtLink>}
+            {oracle.data?.contract && <ExtLink href={addressLink(network, oracle.data.contract.contractId)}>Price contract</ExtLink>}
             <a {...linkProps("/books")} className="font-semibold no-underline hover:underline">Books</a>
           </span>
         </div>

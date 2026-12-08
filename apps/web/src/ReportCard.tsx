@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { api, type OpenGrade, type ReportCard as Card } from "./api";
 import { etTime, localDateTime } from "./format";
 import { Empty, ExtLink, money, Stats } from "./kit";
-import { hashscanTx } from "./Oracle";
+import { txLink } from "./fills";
 import { useLive } from "./useLive";
 
 const STANCE_WORD = { flat: "Hold none", light: "Hold less", normal: "About even", heavy: "Hold more" } as const;
@@ -53,7 +53,7 @@ function Graded({ card, network }: { card: Card["cards"][number]; network: strin
       </ul>
       <p className="mt-2 text-sm text-muted-foreground">
         Dot: where it opened. Dark band: the after-hours half-spread. Light band: two bands of expected drift. Saved or cost compares what the vault held with an even split of half the vault across the stocks.
-        {card.hcsTxId && <> <ExtLink href={hashscanTx(network, card.hcsTxId)}>Published to HCS</ExtLink></>}
+        {card.hcsTxId && <> <ExtLink href={txLink(network, card.hcsTxId)}>Written on-chain</ExtLink></>}
       </p>
     </div>
   );

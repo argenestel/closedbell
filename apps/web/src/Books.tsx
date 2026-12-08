@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { addressLink, txLink } from "./fills";
 import { cn } from "@/lib/utils";
 import { api, type DealerStatus, type NetworkInfo, type PnlSummary } from "./api";
 import { LineChart } from "./chart";
@@ -12,15 +13,15 @@ function Statement({ pnl }: { pnl: PnlSummary }) {
   const x = useLive(api.x402, 120_000).data;
   const c = pnl.costsByKind;
   const revenue = pnl.spreadEarnedUsd + pnl.serviceRevenueUsd;
-  const costs = c.hedera + c.data + c.inference + c["issuer-fee"];
+  const costs = c.gas + c.data + c.inference + c["issuer-fee"];
   const line = (k: string, v: number, sub?: string) => <Row k={<span>{k}{sub && <span className="block text-sm text-muted-foreground">{sub}</span>}</span>}><Pnl value={v} digits={Math.abs(v) < 1 ? 3 : 2} /></Row>;
   return (
     <div>
       {line("Spread on trades", pnl.spreadEarnedUsd, `${pnl.fills.length} trades against the vault`)}
       {line("Risk signals sold to agents", pnl.serviceRevenueUsd, `${pnl.serviceSales} paid over x402`)}
       <Row k="Revenue" strong className="border-t"><Pnl value={revenue} /></Row>
-      {line("Hedera network fees", -c.hedera)}
-      {line("Price data", -c.data, x?.spending.oracle ? "HBAR-USD bought from another agent" : undefined)}
+      {line("Gas on Base", -c.gas, "The desk pays it for every trade and deposit")}
+      {line("Price data", -c.data, x?.spending.oracle ? "Bought from another agent over x402" : undefined)}
       {line("AI analyst", -c.inference)}
       {line("Issuer fees", -c["issuer-fee"])}
       <Row k="Operating result" strong className="border-t"><Pnl value={revenue - costs} /></Row>
@@ -41,7 +42,7 @@ function Ledger({ net, network }: { net: NetworkInfo | null; network: string }) 
         <li key={e.sequence} className="flex items-center justify-between gap-4 py-3">
           <span>
             <span className="block font-semibold">{e.message.from ? `${localDateTime(e.message.from)} to ${new Date(e.message.to).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Through ${localDateTime(e.message.to)}`}</span>
-            <span className="block text-sm text-muted-foreground">Entry #{e.sequence}{net?.ledgerTopic && <> on <ExtLink href={`https://hashscan.io/${network}/topic/${net.ledgerTopic}/message/${e.sequence}`}>HCS</ExtLink></>}</span>
+            <span className="block text-sm text-muted-foreground">Entry #{e.sequence}{e.txHash && <> on <ExtLink href={txLink(network, e.txHash)}>BaseScan</ExtLink></>}</span>
           </span>
           <Pnl value={e.message.periodNetUsd} digits={Math.abs(e.message.periodNetUsd) < 1 ? 4 : 2} className="font-semibold" />
         </li>
@@ -56,10 +57,10 @@ function Identity({ network }: { network: string }) {
   if (!id) return <RowsSkeleton rows={3} />;
   return (
     <div>
-      <Row k="HCS-14 identity"><span className="flex items-center justify-end gap-3"><span className="max-w-[260px] truncate">{id.uaid.split(";")[0]}</span><CopyButton text={id.uaid} /></span></Row>
-      <Row k="Hedera account"><ExtLink href={`https://hashscan.io/${network}/account/${id.account}`}>{id.account}</ExtLink></Row>
-      {id.topics.profile && <Row k="Profile"><ExtLink href={`https://hashscan.io/${network}/topic/${id.topics.profile}`}>{id.topics.profile}</ExtLink></Row>}
-      {x?.enabled && <Row k="Paid risk signal">{Number(x.signal.priceTinybars) / 1e8} HBAR a call</Row>}
+      <Row k="Agent id"><span className="flex items-center justify-end gap-3"><span className="max-w-[260px] truncate">{id.uaid.split(";")[0]}</span><CopyButton text={id.uaid} /></span></Row>
+      <Row k="Desk contract"><ExtLink href={addressLink(network, id.account)}>{id.account.slice(0, 6)}…{id.account.slice(-4)}</ExtLink></Row>
+      {id.operator && <Row k="Desk agent's wallet"><ExtLink href={addressLink(network, id.operator)}>{id.operator.slice(0, 6)}…{id.operator.slice(-4)}</ExtLink></Row>}
+      {x?.enabled && <Row k="Paid risk signal">${x.signal.priceUsd.toFixed(2)} in USDC a call</Row>}
       <Row k="Agent card"><ExtLink href="/.well-known/agent.json">agent.json</ExtLink></Row>
     </div>
   );
@@ -67,7 +68,7 @@ function Identity({ network }: { network: string }) {
 
 export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl: PnlSummary | null; dealer: DealerStatus | null; dealerError: string | null; net: NetworkInfo | null; network: string; onTrade: (s: string) => void }) {
   const c = pnl?.costsByKind;
-  const costs = c ? c.hedera + c.data + c.inference + c["issuer-fee"] : 0;
+  const costs = c ? c.gas + c.data + c.inference + c["issuer-fee"] : 0;
   const operating = pnl ? pnl.spreadEarnedUsd + pnl.serviceRevenueUsd - costs : null;
   const book = pnl?.bookValueUsd ?? dealer?.bookValueUsd ?? 0;
   const points = useMemo(() => (pnl?.snapshots ?? []).map((s) => ({ t: Date.parse(s.at), p: s.bookValueUsd })), [pnl?.snapshots]);
@@ -77,7 +78,7 @@ export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl
     <div style={moveStyle(pnl ? pnl.netPnlUsd >= 0 : null)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
       <div className="min-w-0">
         <SceneCard scene={LEDGER_SCENE} className="min-h-[340px] sm:h-[380px]">
-          <span className="glass rise w-fit rounded-full px-3.5 py-1.5 text-sm font-medium">Written to Hedera every hour</span>
+          <span className="glass rise w-fit rounded-full px-3.5 py-1.5 text-sm font-medium">Written on-chain every hour</span>
           <div className="text-white">
             <p className="hero-title rise text-[15px] font-medium text-white/85" style={{ ["--i" as string]: 1 }}>Net P&L{pnl ? ` since ${localDateTime(pnl.since)}` : ""}</p>
             <h1 className="hero-title rise mt-1 text-[48px] leading-none font-semibold tracking-tight sm:text-[56px]" style={{ ["--i" as string]: 2 }}>{pnl ? <Num value={pnl.netPnlUsd} /> : "—"}</h1>
@@ -112,14 +113,14 @@ export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl
       <aside className="lg:pt-2">
         <div className="rise rounded-[22px] border bg-card p-6 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 2 }}>
           <p className="text-lg font-bold">Published every hour</p>
-          <p className="mt-1 text-sm text-muted-foreground">Each hour's earnings minus costs go to Hedera Consensus Service, so anyone can check the books.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Each hour's earnings minus costs are written to the desk contract on Base, so anyone can check the books.</p>
           <div className="mt-3"><Ledger net={net} network={network} /></div>
         </div>
         <div className="rise mt-6 rounded-[22px] border bg-card p-6 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 3 }}>
           <p className="text-lg font-bold">Agent identity</p>
           <div className="mt-2"><Identity network={network} /></div>
         </div>
-        {net && <p className="mt-4 text-center text-sm text-muted-foreground">Vault <ExtLink href={`https://hashscan.io/${network}/account/${net.vault}`}>{short(net.vault)}</ExtLink></p>}
+        {net && <p className="mt-4 text-center text-sm text-muted-foreground">Vault <ExtLink href={addressLink(network, net.vault)}>{short(net.vault)}</ExtLink></p>}
       </aside>
     </div>
   );

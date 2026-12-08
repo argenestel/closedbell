@@ -16,7 +16,7 @@ import { openEstimate } from "./outcome";
 import { useLive, useNow } from "./useLive";
 import { COUNTER_SCENE, PaintedBand, SceneCard, sceneFor } from "./scene";
 import { linkProps } from "./route";
-import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
+import { ensureChain, isUserRejection, signPermit, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
 import type { Wallet } from "./WalletButton";
 
@@ -82,7 +82,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   const [result, setResult] = useState<Settled | null>(null);
   const [when, setWhen] = useState<"now" | "open">("now");
   const [limitStr, setLimitStr] = useState("");
-  const [placed, setPlaced] = useState<{ hashscan?: string; forOpen: string } | null>(null);
+  const [placed, setPlaced] = useState<{ txUrl?: string; forOpen: string } | null>(null);
   const openInfo = useLive(api.openOrders, 300_000).data;
   const [quote, setQuote] = useState<DealerQuote | null>(null);
   const [loading, setLoading] = useState(false);
@@ -190,21 +190,22 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
       const p = await wallet.getProvider();
       await ensureChain(p, cfg);
       let units: bigint, token: string;
-      let body: Parameters<typeof walletApi.trade>[1];
+      let body: Omit<Parameters<typeof walletApi.trade>[1], "permit">;
       if (side === "buy") {
         const usd = Math.round(size * 100) / 100;
         units = BigInt(Math.round(usd * 10 ** cfg.tokens.usd.decimals));
-        token = cfg.tokens.usd.evm;
+        token = "usd";
         body = { symbol, side, sizeUsd: usd, minOut: (q.tokens ?? 0) * 0.99 };
       } else {
         const tokens = unit === "tokens" ? entered : q.tokens ?? 0;
         units = BigInt(Math.floor(tokens * 10 ** stock.decimals));
-        token = stock.evm;
+        token = symbol;
         body = { symbol, side, units: units.toString(), minOut: tokens * (q.price ?? 0) * 0.99 };
       }
-      await approve(p, wallet.address, token, cfg.vaultEvm, units, setStage);
+      setStage("wallet");
+      const permit = await signPermit(p, wallet.address, wallet.token, token, units);
       setStage("settling");
-      const res = await walletApi.trade(wallet.token, body);
+      const res = await walletApi.trade(wallet.token, { ...body, permit });
       if (!res.ok) throw new Error(res.reason ?? "The trade didn't settle.");
       setResult(res);
       setStep("done");
@@ -230,22 +231,23 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
       const p = await wallet.getProvider();
       await ensureChain(p, cfg);
       let units: bigint, token: string;
-      let body: Parameters<typeof walletApi.openOrder>[1];
+      let body: Omit<Parameters<typeof walletApi.openOrder>[1], "permit">;
       if (side === "buy") {
         const usd = openSize;
         units = BigInt(Math.round(usd * 10 ** cfg.tokens.usd.decimals));
-        token = cfg.tokens.usd.evm;
+        token = "usd";
         body = { symbol, side, sizeUsd: usd, limitPrice };
       } else {
         units = BigInt(Math.floor(openTokens * 10 ** stock.decimals));
-        token = stock.evm;
+        token = symbol;
         body = { symbol, side, units: units.toString(), limitPrice };
       }
-      await approve(p, wallet.address, token, cfg.vaultEvm, units, setStage);
+      setStage("wallet");
+      const permit = await signPermit(p, wallet.address, wallet.token, token, units);
       setStage("settling");
-      const res = await walletApi.openOrder(wallet.token, body);
+      const res = await walletApi.openOrder(wallet.token, { ...body, permit });
       if (!res.ok || !res.order) throw new Error(res.reason ?? "The order wasn't placed.");
-      setPlaced({ hashscan: res.hashscan, forOpen: res.order.forOpen });
+      setPlaced({ txUrl: res.txUrl ?? undefined, forOpen: res.order.forOpen });
       setStep("done");
       setLimitStr("");
     } catch (e) {
@@ -344,7 +346,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
           <OnchainLine symbol={symbol} network={network} />
         </Section>
 
-        <PaintedBand scene={COUNTER_SCENE}>Every trade settles in one Hedera transaction: your cbUSD and the stock token move together, or not at all.</PaintedBand>
+        <PaintedBand scene={COUNTER_SCENE}>Every trade settles in one transaction on Base: your cbUSD and the stock token move together, or not at all. The desk pays the gas.</PaintedBand>
 
         <Section title="Recent trades">
           {recent.length === 0 ? <Empty>No trades in m{symbol} yet.</Empty> : (
@@ -474,7 +476,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                   {outcome && <Row k="Break-even at the open">${outcome.breakEven.toFixed(2)}</Row>}
                   {outcome?.chance != null && <Row k="Chance of reaching it">{Math.round(outcome.chance * 100)}%</Row>}
                 </div>
-                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to approve {side === "buy" ? `$${openSize.toFixed(2)} cbUSD` : `${(q.tokens ?? 0).toFixed(6)} m${symbol}`}. Then both sides settle in one Hedera transaction.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Your wallet asks you to sign for {side === "buy" ? `$${openSize.toFixed(2)} cbUSD` : `${(q.tokens ?? 0).toFixed(6)} m${symbol}`}. Then both sides settle in one transaction, and the desk pays the gas.</p>
                 <MoveButton className="mt-5" onClick={() => void submit()}>{side === "buy" ? "Buy" : "Sell"} m{symbol}</MoveButton>
                 <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit order</button>
               </motion.div>
@@ -483,7 +485,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
             {step === "working" && (
               <motion.div key="working" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-center">
                 <Loader2 className="mx-auto size-9 animate-spin text-move" />
-                <p className="mt-4 text-lg font-bold">{stage === "settling" ? "Settling on Hedera" : stage === "confirming" ? "Confirming approval" : "Approve in your wallet"}</p>
+                <p className="mt-4 text-lg font-bold">{stage === "settling" ? "Settling on Base" : "Sign in your wallet"}</p>
                 <p className="mt-1 text-sm text-muted-foreground">{stage === "settling" ? (atOpen ? "Moving your money to the order account." : "Both sides move in one transaction.") : "Approve exactly this amount; nothing else can be taken."}</p>
               </motion.div>
             )}
@@ -493,7 +495,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                 <span className="mx-auto grid size-14 place-items-center rounded-full bg-night text-white"><Moon className="size-7" /></span>
                 <p className="mt-4 text-lg font-bold">Order placed for the open</p>
                 <p className="mt-1 text-sm text-muted-foreground">It fills {etTime(placed.forOpen)}. You can cancel it from Orders for the open until then.</p>
-                {placed.hashscan && <ExtLink href={placed.hashscan} className="mt-3 text-sm">View on HashScan</ExtLink>}
+                {placed.txUrl && <ExtLink href={placed.txUrl} className="mt-3 text-sm">View on BaseScan</ExtLink>}
                 <MoveButton className="mt-6" onClick={() => { setStep("edit"); setPlaced(null); }}>Done</MoveButton>
               </motion.div>
             )}
@@ -503,7 +505,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                 <span className="mx-auto grid size-14 place-items-center rounded-full bg-move text-white dark:text-black"><Check className="size-7" strokeWidth={3} /></span>
                 <p className="mt-4 text-lg font-bold">{result.fill.side === "buy" || side === "buy" ? "Bought" : "Sold"} {result.fill.tokens.toFixed(6)} m{symbol}</p>
                 <p className="mt-1 text-sm text-muted-foreground">at ${result.fill.price.toFixed(2)} a share, ${result.fill.notionalUsd.toFixed(2)} in total</p>
-                {result.hashscan && <ExtLink href={result.hashscan} className="mt-3 text-sm">View on HashScan</ExtLink>}
+                {result.txUrl && <ExtLink href={result.txUrl} className="mt-3 text-sm">View on BaseScan</ExtLink>}
                 <MoveButton className="mt-6" onClick={() => { setStep("edit"); setResult(null); }}>Done</MoveButton>
               </motion.div>
             )}

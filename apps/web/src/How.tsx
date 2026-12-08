@@ -3,6 +3,7 @@
  * hours, a real quote, the vault's yield, and the desk agent's own heartbeat.
  */
 import { ChevronDown } from "lucide-react";
+import { addressLink, txLink } from "./fills";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -118,7 +119,7 @@ function SettlePicture({ q, symbol }: { q: DealerQuote; symbol: string }) {
       <div className="flex flex-1 flex-col gap-3 sm:max-w-56">
         <motion.div initial={{ x: -20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.6 }} className="flex items-center gap-2 text-sm font-semibold"><span className="h-0.5 flex-1 bg-foreground/30" /><span className="whitespace-nowrap">${(q.notionalUsd ?? 0).toFixed(2)} cbUSD</span><span>→</span></motion.div>
         <motion.div initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.6, delay: 0.2 }} className="flex items-center gap-2 text-sm font-semibold text-move"><span>←</span><span className="whitespace-nowrap">{(q.tokens ?? 0).toFixed(4)} m{symbol}</span><span className="h-0.5 flex-1 bg-move/40" /></motion.div>
-        <p className="text-center text-xs text-muted-foreground">one Hedera transaction</p>
+        <p className="text-center text-xs text-muted-foreground">one transaction on Base</p>
       </div>
       <div className={box}><span className="text-sm text-muted-foreground">The desk</span><b className="mt-1 text-lg">Vault</b></div>
     </div>
@@ -138,14 +139,14 @@ function Status({ ok, label, value }: { ok: boolean | null; label: string; value
 }
 
 const FAQ = [
-  ["What is a stock token?", "A token on Hedera that tracks one share-equivalent of a US stock. On testnet these are test tokens (mAAPL, mNVDA and so on), priced from the real market."],
-  ["What about pre-market, after-hours and overnight trading?", "Since December 6, 2026, Nasdaq trades 23 hours a day on weekdays. Weekends and holidays stay closed, and none of that trading happens on Hedera, where these tokens live. The desk's price feed covers 4 AM to 8 PM New York time; overnight it quotes as it does on weekends, with the spread covering the possible move."],
+  ["What is a stock token?", "A token on Base that tracks one share-equivalent of a US stock. On Base Sepolia these are test tokens (mAAPL, mNVDA and so on), priced from the real market."],
+  ["What about pre-market, after-hours and overnight trading?", "Since December 6, 2026, Nasdaq trades 23 hours a day on weekdays. Weekends and holidays stay closed, and none of that trading happens on Base, where these tokens live. The desk's price feed covers 4 AM to 8 PM New York time; overnight it quotes as it does on weekends, with the spread covering the possible move."],
   ["Why is the price different from the last close?", "When the exchange is closed, nobody knows where the stock will open. The desk keeps quoting around the last real price and widens its buy and sell prices to cover how far the stock typically moves in that time."],
   ["Can I skip the after-hours spread?", "Yes: choose At the open on the order card. Your money waits in a separate order account, and at the open the desk fills you at the first live price plus 0.15% (minus for a sell), wherever the stock opens. Set a limit and you get everything back if it opens past it. You can cancel until two minutes before the open."],
   ["Can I lose money?", "Yes. If you buy after hours and the stock opens lower, or not high enough to cover the spread, you lose. The order card shows your break-even and the odds before you confirm."],
-  ["Who holds my money?", "You do, until you trade. Your wallet approves exactly the order amount; the desk then moves both sides in one Hedera transaction, or nothing moves."],
+  ["Who holds my money?", "You do, until you trade. Your wallet signs for exactly the order amount; the desk then moves both sides in one transaction, or nothing moves. Signing is free, and the desk pays the gas."],
   ["What does the vault earn, and what can it lose?", "It keeps the spread on every trade and the fees agents pay for its signal. It also holds the stock it sells and buys, so when those prices fall the share price falls with them."],
-  ["Is this real money?", "Not yet. Everything here runs on Hedera testnet with test tokens. Mainnet stays switched off until an audit."],
+  ["Is this real money?", "Not yet. Everything here runs on Base Sepolia with test tokens. Mainnet stays switched off until an audit."],
 ];
 
 export function How({ reports, dealer, pnl, net, network }: { reports: SessionReport[]; dealer: DealerStatus | null; pnl: PnlSummary | null; net: NetworkInfo | null; network: string }) {
@@ -156,7 +157,6 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   const oracle = useLive(api.oracle, 60_000).data;
   const analyst = useLive(api.analyst, 120_000).data;
   const positions = useLive(api.agent, 120_000).data;
-  const real = useLive(api.hederaStocks, 600_000).data;
   // A live example: the biggest mover the desk can fill, quoted for $100.
   const sym = useMemo(() => {
     const fill = reports.filter((r) => (dealer?.symbols.find((s) => s.symbol === r.symbol)?.maxBuyUsd ?? 1000) >= 100);
@@ -170,7 +170,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   const tickFresh = lastTick ? now - Date.parse(lastTick) < 120_000 : null;
   const quoting = dealer?.symbols.filter((s) => s.riskMode !== "paused").length ?? null;
   const lastLedger = ledger?.entries[0];
-  const lastData = x402?.spending.recent.find((r) => r.ok)?.at ?? x402?.hbarUsd?.at;
+  const lastData = x402?.spending.recent.find((r) => r.ok)?.at;
   const c = q?.ok ? q.components : undefined;
   // Which part is on screen, for the contents list beside the article.
   const [part, setPart] = useState(1);
@@ -204,23 +204,13 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
     <article className="min-w-0 max-w-3xl">
 
       <Part n={1} title="Stocks still stop trading every weekend">
-        <p>Since December 6, 2026, Nasdaq trades US stocks 23 hours a day: from Sunday 9 PM to Friday 8 PM New York time, with a one-hour pause each evening. But <b>from Friday 8 PM to Sunday 9 PM, and on holidays, nothing trades anywhere</b>, and none of it trades on Hedera.</p>
+        <p>Since December 6, 2026, Nasdaq trades US stocks 23 hours a day: from Sunday 9 PM to Friday 8 PM New York time, with a one-hour pause each evening. But <b>from Friday 8 PM to Sunday 9 PM, and on holidays, nothing trades anywhere</b>, and none of it trades on-chain either.</p>
         {report && <WeekBar report={report} now={now} />}
       </Part>
 
-      <Part n={2} title="Why stock tokens on Hedera have almost no liquidity">
-        {real ? (
-          <>
-            <p>Robinhood stock tokens already exist on Hedera mainnet: <b>{real.tokens.map((t) => `${t.supply} ${t.symbol}`).join(", ")}</b>, worth about <b>${Math.round(real.tokens.reduce((n, t) => n + (t.valueUsd ?? 0), 0) / 1000)}k</b>. The only pool that trades any of them, {real.pool.venue} {real.pool.pair}, holds <b>{real.pool.liquidityUsd != null ? money(real.pool.liquidityUsd) : "almost nothing"}</b>{real.pool.offFairPct != null && <>, and prices NVDA <b>{Math.abs(real.pool.offFairPct).toFixed(1)}% {real.pool.offFairPct < 0 ? "below" : "above"}</b> the real stock</>}.</p>
-            <dl className="mt-6 grid gap-6 sm:grid-cols-3 text-foreground">
-              <div><dt className="text-sm text-muted-foreground">Stock tokens on Hedera</dt><dd className="mt-1 text-3xl font-extrabold tabular-nums">${Math.round(real.tokens.reduce((n, t) => n + (t.valueUsd ?? 0), 0) / 1000)}k</dd></div>
-              <div><dt className="text-sm text-muted-foreground">In the only pool</dt><dd className="mt-1 text-3xl font-extrabold tabular-nums">{real.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
-              <div><dt className="text-sm text-muted-foreground">Pool price vs real NVDA</dt><dd className="mt-1 text-3xl font-extrabold text-down tabular-nums">{real.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
-            </dl>
-          </>
-        ) : <p>Robinhood stock tokens already exist on Hedera mainnet, but the only pool that trades any of them holds almost nothing.</p>}
-        <p className="mt-6">The reason: a pool can't follow a stock that isn't trading. Every time the stock reopens at a new price, the first trader takes the difference from whoever provided the liquidity, so nobody provides it. ClosedBell prices those closed hours, so the side providing liquidity earns the spread instead of losing it.</p>
-        {real && <p className="mt-3 text-sm">Read live from Hedera mainnet, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>pool {real.pool.id}</ExtLink>.</p>}
+      <Part n={2} title="Why stock tokens have almost no liquidity after hours">
+        <p>Tokenized stocks trade on-chain around the clock, but the stock itself doesn't. An automated pool can't follow a stock that isn't trading: every time the stock reopens at a new price, the first trader takes the difference from whoever provided the liquidity, so nobody wants to provide it.</p>
+        <p className="mt-4">ClosedBell prices those closed hours instead. It quotes a buy and a sell price that cover how far the stock could move before it reopens, so the side providing liquidity earns the spread instead of losing it.</p>
       </Part>
 
       <Part n={3} title="How the desk prices a stock when it's closed">
@@ -251,8 +241,8 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
         ) : <p>The order card shows your break-even and the odds of reaching it for your exact order, before you confirm.</p>}
       </Part>
 
-      <Part n={5} title="One transaction, and you approve the exact amount">
-        <p>Connect any browser wallet. When you buy, your wallet asks you to <b>approve exactly the order amount</b>, nothing more. The desk then moves your cbUSD and its stock token in <b>one Hedera transaction</b>: both sides happen, or neither does. Every trade has a HashScan link.</p>
+      <Part n={5} title="One transaction, and you sign for the exact amount">
+        <p>Connect any browser wallet. When you buy, your wallet asks you to <b>sign for exactly the order amount</b>, nothing more. Signing is free and needs no ETH. The desk then moves your cbUSD and its stock token in <b>one transaction on Base</b> and pays the gas: both sides happen, or neither does. Every trade has a BaseScan link.</p>
         {q?.ok && <SettlePicture q={q} symbol={sym} />}
       </Part>
 
@@ -262,13 +252,13 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={7} title="The agent that runs the desk">
-        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent decides what share of the vault to hold in each stock, from the news risk, the hours to the next open, how much each stock trades and which way, and whether the vault is making its money on spread or losing it on stock held. The desk trades toward those targets through the issuer. Code caps each stock at 12.5% of the vault and all of them at 60%; cuts apply at once, and a raise over $400 waits for a person to approve. Every decision goes to Hedera Consensus Service, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a Hedera contract that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
+        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent decides what share of the vault to hold in each stock, from the news risk, the hours to the next open, how much each stock trades and which way, and whether the vault is making its money on spread or losing it on stock held. The desk trades toward those targets through the issuer. Code caps each stock at 12.5% of the vault and all of them at 60%; cuts apply at once, and a raise over $400 waits for a person to approve. Every decision is written on-chain as an event from the desk contract, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a contract on Base that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
           <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
-          <Status ok={lastLedger ? now - Date.parse(lastLedger.at) < 2 * 3_600_000 : null} label="Hourly books on Hedera" value={lastLedger ? <>entry #{lastLedger.sequence}, {ago(lastLedger.at, now)}{net?.ledgerTopic && <> <ExtLink href={`https://hashscan.io/${network}/topic/${net.ledgerTopic}`}>view</ExtLink></>}</> : "—"} />
+          <Status ok={lastLedger ? now - Date.parse(lastLedger.at) < 2 * 3_600_000 : null} label="Hourly books on-chain" value={lastLedger ? <>entry #{lastLedger.sequence}, {ago(lastLedger.at, now)}{lastLedger.txHash && <> <ExtLink href={txLink(network, lastLedger.txHash)}>view</ExtLink></>}</> : "—"} />
           <Status ok={lastData ? now - Date.parse(lastData) < 2 * 3_600_000 : null} label="Buys its price data over x402" value={lastData ? `last bought ${ago(lastData, now)}` : "—"} />
-          <Status ok={x402?.enabled ?? null} label="Sells a risk signal to agents" value={x402 ? `${Number(x402.signal.priceTinybars) / 1e8} HBAR a call` : "—"} />
+          <Status ok={x402?.enabled ?? null} label="Sells a risk signal to agents" value={x402 ? `$${x402.signal.priceUsd.toFixed(2)} in USDC a call` : "—"} />
           <Status
             ok={analyst ? analyst.configured && !!analyst.lastRun?.ok : null}
             label="AI news panel"
@@ -282,10 +272,10 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
           <Status
             ok={oracle ? !!oracle.contract && !oracle.lastError && !!oracle.posts[0] : null}
             label="Prices on-chain for other contracts"
-            value={oracle?.contract ? <>{oracle.posts[0] ? `last write ${ago(oracle.posts[0].at, now)}` : "no write yet"} <ExtLink href={`https://hashscan.io/${network}/contract/${oracle.contract.contractId}`}>contract</ExtLink></> : oracle ? "not deployed" : "—"}
+            value={oracle?.contract ? <>{oracle.posts[0] ? `last write ${ago(oracle.posts[0].at, now)}` : "no write yet"} <ExtLink href={addressLink(network, oracle.contract.contractId)}>contract</ExtLink></> : oracle ? "not deployed" : "—"}
           />
         </ul>
-        {net?.hcsTopic && <p className="mt-4 text-[15px]">Decision log: <ExtLink href={`https://hashscan.io/${network}/topic/${net.hcsTopic}`}>topic {net.hcsTopic}</ExtLink></p>}
+        {net?.vault && <p className="mt-4 text-[15px]">Decision log: <ExtLink href={`${addressLink(network, net.vault)}#events`}>events from the desk contract</ExtLink></p>}
       </Part>
 
       <Part n={8} title="The risks, plainly">
@@ -293,7 +283,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
           <li>After-hours prices are wide on purpose. Buying and selling back soon usually costs you the spread.</li>
           <li>A stock can open far from its last price, in either direction. Your break-even and odds are estimates, not promises.</li>
           <li>Vault depositors carry the stock the vault holds; its share price can fall.</li>
-          <li>This runs on Hedera testnet with test tokens. Nothing here is investment advice.</li>
+          <li>This runs on Base Sepolia with test tokens. Nothing here is investment advice.</li>
         </ul>
       </Part>
 

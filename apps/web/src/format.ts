@@ -4,7 +4,6 @@ export const usd = (n: number | null | undefined, digits = 2) =>
 export const compactUsd = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
 
-export const hbar = (n: number | null | undefined) => (n == null ? "—" : `${n.toFixed(n !== 0 && Math.abs(n) < 1 ? 3 : 2)} HBAR`);
 
 export const pct = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
 

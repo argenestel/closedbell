@@ -5,7 +5,7 @@ import { walletApi, type OpenOrder } from "./evm";
 import { etTime, localDateTime } from "./format";
 import { ExtLink, Section } from "./kit";
 import { heldLabel } from "./heldLabel";
-import { hashscanTx } from "./Oracle";
+import { txLink } from "./fills";
 
 const STATUS: Record<OpenOrder["status"], { label: string; tone: string }> = {
   placing: { label: "Placing", tone: "text-muted-foreground" },
@@ -69,7 +69,7 @@ export function OpenOrdersList({ orders, symbol, token, network, usdDecimals, st
                 <span className={cn("text-sm font-bold", STATUS[o.status].tone)}>{STATUS[o.status].label}</span>
                 {o.status === "waiting" ? (
                   <button disabled={busy === o.id} onClick={() => void cancel(o)} className="text-sm font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50">{busy === o.id ? "Cancelling" : "Cancel"}</button>
-                ) : tx ? <ExtLink href={hashscanTx(network, tx)} className="text-sm">HashScan</ExtLink> : null}
+                ) : tx ? <ExtLink href={txLink(network, tx)} className="text-sm">BaseScan</ExtLink> : null}
               </span>
             </li>
           );

@@ -12,7 +12,7 @@ import { Books } from "./Books";
 import { Earn } from "./Earn";
 import { How } from "./How";
 import { NAMES, Trade } from "./Trade";
-import { fillEdge, hashscanTx, type Fill } from "./fills";
+import { addressLink, fillEdge, txLink, type Fill } from "./fills";
 import { WalletButton, useWallet } from "./WalletButton";
 import { Logo, ThemeToggle } from "./brand";
 import { compactUsd, duration, localDateTime, marketLine, price } from "./format";
@@ -26,8 +26,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "activity", label: "Activity" },
   { id: "books", label: "Books" },
 ];
-const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", pools: "Mainnet pools", how: "How it works" };
-const BENCHMARK = new Set(["HBAR", "WHBAR", "USDC", "USDT", "SAUCE", "XSAUCE", "HBARX", "WBTC", "WETH", "HST", "PACK"]);
+const TITLES: Record<Page, string> = { trade: "Trade", vault: "Earn", activity: "Activity", books: "Books", how: "How it works" };
 
 function FillSheet({ fill, network, bots, onClose }: { fill: Fill | null; network: string; bots: string[]; onClose: () => void }) {
   const [narrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
@@ -51,10 +50,10 @@ function FillSheet({ fill, network, bots, onClose }: { fill: Fill | null; networ
                 <Row k="Fair value then">${f.fairValue.toFixed(2)}</Row>
                 <Row k="Kept by the vault"><span className="text-up">{money(fillEdge(f), 3)}</span></Row>
                 <Row k="Filled">{localDateTime(f.at ?? f.consensusAt ?? "")}</Row>
-                <Row k="Trader"><ExtLink href={`https://hashscan.io/${network}/account/${f.taker}`}>{botName(f.taker, bots) ? `${botName(f.taker, bots)}, a desk bot (${f.taker})` : f.taker}</ExtLink></Row>
+                <Row k="Trader"><ExtLink href={addressLink(network, f.taker)}>{botName(f.taker, bots) ? `${botName(f.taker, bots)}, a desk bot (${f.taker})` : f.taker}</ExtLink></Row>
                 <Row k="Transaction"><span className="flex items-center justify-end gap-3"><span className="truncate text-sm">{f.txId}</span><CopyButton text={f.txId} /></span></Row>
               </div>
-              <a href={hashscanTx(network, f.txId)} target="_blank" rel="noreferrer" className="mt-6 flex h-11 items-center justify-center rounded-full border font-semibold hover:bg-accent">View on HashScan</a>
+              <a href={txLink(network, f.txId)} target="_blank" rel="noreferrer" className="mt-6 flex h-11 items-center justify-center rounded-full border font-semibold hover:bg-accent">View on BaseScan</a>
             </div>
           </>
         )}
@@ -111,7 +110,6 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
   const net = useLive(api.network, 300_000);
   const market = useLive(api.market, 15_000);
   const dealer = useLive(api.dealer, 15_000);
-  const pools = useLive(api.pools, 60_000);
   const nav = useLive(api.vault, 15_000);
   const pnl = useLive(api.pnl, 10_000);
 
@@ -120,7 +118,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
     for (const r of market.data ?? []) if (!r.error) lastGood.current.set(r.symbol, r);
     return (market.data ?? []).map((r) => (r.error ? lastGood.current.get(r.symbol) : r)).filter((r): r is SessionReport => !!r && !r.error);
   }, [market.data]);
-  const network = net.data?.network ?? "testnet";
+  const network = net.data?.network ?? "base-sepolia";
   const anyOpen = reports.some((r) => r.cashOpen);
   const refreshAll = () => {
     void wallet.refresh(true);
@@ -171,22 +169,6 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
             {page === "activity" && <Activity pnl={pnl.data} net={net.data} network={network} onOpenFill={setOpenFill} />}
             {page === "how" && <How reports={reports} dealer={dealer.data} pnl={pnl.data} net={net.data} network={network} />}
             {page === "books" && <Books pnl={pnl.data} dealer={dealer.data} dealerError={dealer.error} net={net.data} network={network} onTrade={goTrade} />}
-            {page === "pools" && (
-              <section>
-                <h1 className="text-[32px] font-bold tracking-tight">Mainnet pools</h1>
-                <p className="mt-1 text-muted-foreground">SaucerSwap V2 on Hedera mainnet, read for price checks.</p>
-                {pools.data && pools.data.length > 0 ? (
-                  <ul className="mt-6 divide-y border-y">
-                    {pools.data.filter((pl) => BENCHMARK.has(pl.token0.symbol) && BENCHMARK.has(pl.token1.symbol)).slice(0, 12).map((pl) => (
-                      <li key={String(pl.id)} className="flex items-center justify-between py-3.5">
-                        <span><span className="block font-semibold">{pl.token0.symbol} / {pl.token1.symbol}</span><span className="block text-sm text-muted-foreground">{(pl.fee / 10_000).toFixed(2)}% fee</span></span>
-                        <span className="text-right"><span className="block font-semibold tabular-nums">{price(pl.price)} {pl.token1.symbol}</span><span className="block text-sm text-muted-foreground">{compactUsd(pl.tvlUsd)} locked</span></span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : <RowsSkeleton rows={6} />}
-              </section>
-            )}
           </main>
 
           <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Main">
@@ -202,13 +184,12 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
               <a {...linkProps("/how")} className="flex items-center gap-2 no-underline hover:text-foreground">
                 <span className={cn("live-dot size-2 rounded-full", lastTick && now.getTime() - Date.parse(lastTick) < 120_000 ? "bg-up" : "bg-warn")} />
                 {lastTick ? `Desk agent ${now.getTime() - Date.parse(lastTick) < 120_000 ? "running" : "not checking in"}, last check ${duration(Math.max(60_000, now.getTime() - Date.parse(lastTick)))} ago.` : "Desk agent status loading."}
-                <span className="hidden lg:inline">{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet, test tokens."}</span>
+                <span className="hidden lg:inline">{network === "base" ? "Base." : "Base Sepolia, test tokens."}</span>
               </a>
               <span className="flex gap-5">
-                {net.data && <ExtLink href={`https://hashscan.io/${network}/account/${net.data.vault}`}>Vault</ExtLink>}
-                {net.data?.hcsTopic && <ExtLink href={`https://hashscan.io/${network}/topic/${net.data.hcsTopic}`}>Decision log</ExtLink>}
+                {net.data && <ExtLink href={addressLink(network, net.data.vault)}>Vault</ExtLink>}
+                {net.data && <ExtLink href={`${addressLink(network, net.data.vault)}#events`}>Decision log</ExtLink>}
                 <ExtLink href="/llms.txt">For agents</ExtLink>
-                <a {...linkProps("/pools")} className="font-semibold no-underline hover:underline">Mainnet pools</a>
               </span>
             </div>
           </footer>

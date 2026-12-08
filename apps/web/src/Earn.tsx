@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import { CELLAR_SCENE, PaintedBand, SceneCard, VAULT_SCENE } from "./scene";
 import { api, type VaultEarnings, type VaultNav } from "./api";
 import { LineChart } from "./chart";
-import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
+import { ensureChain, isUserRejection, signPermit, walletApi, type Settled } from "./evm";
+import { addressLink } from "./fills";
 import { localDateTime } from "./format";
 import { Change, Empty, ExtLink, MoveButton, moveStyle, Num, Row, RowsSkeleton, Section, SPRING, Stats, TextTabs } from "./kit";
 import { useLive } from "./useLive";
@@ -97,9 +98,10 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
       await ensureChain(p, cfg);
       const token = mode === "deposit" ? cfg.tokens.usd : cfg.tokens.lp;
       const units = Math.floor(n * 10 ** token.decimals);
-      await approve(p, wallet.address, token.evm, cfg.vaultEvm, BigInt(units), setStage);
+      setStage("wallet");
+      const permit = await signPermit(p, wallet.address, wallet.token, mode === "deposit" ? "usd" : "lp", BigInt(units));
       setStage("settling");
-      const r = mode === "deposit" ? await walletApi.deposit(wallet.token, units) : await walletApi.withdraw(wallet.token, units);
+      const r = mode === "deposit" ? await walletApi.deposit(wallet.token, units, permit) : await walletApi.withdraw(wallet.token, units, permit);
       if (!r.ok) throw new Error(r.reason ?? "Not settled.");
       setResult(r);
       setStep("done");
@@ -224,7 +226,7 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
                     </>
                   )}
                 </div>
-                <p className="mt-3 text-sm text-muted-foreground">Approve exactly this amount in your wallet; it settles in one Hedera transaction.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Sign for exactly this amount in your wallet; it settles in one transaction on Base, and the desk pays the gas.</p>
                 <MoveButton className="mt-5" onClick={() => void submit()}>{mode === "deposit" ? "Deposit" : "Withdraw"}</MoveButton>
                 <button className="mt-3 w-full text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => setStep("edit")}>Edit</button>
               </motion.div>
@@ -232,20 +234,20 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
             {step === "working" && (
               <motion.div key="working" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-center">
                 <Loader2 className="mx-auto size-9 animate-spin text-move" />
-                <p className="mt-4 text-lg font-bold">{stage === "settling" ? (mode === "deposit" ? "Issuing your shares" : "Paying out") : stage === "confirming" ? "Confirming approval" : "Approve in your wallet"}</p>
+                <p className="mt-4 text-lg font-bold">{stage === "settling" ? (mode === "deposit" ? "Issuing your shares" : "Paying out") : "Sign in your wallet"}</p>
               </motion.div>
             )}
             {step === "done" && (
               <motion.div key="done" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING.panel} className="py-4 text-center">
                 <span className="mx-auto grid size-14 place-items-center rounded-full bg-move text-white dark:text-black"><Check className="size-7" strokeWidth={3} /></span>
                 <p className="mt-4 text-lg font-bold">{mode === "deposit" ? `Deposited, ${result?.shares?.toFixed(4) ?? ""} shares` : `Withdrew ${money(result?.usd ?? 0)}`}</p>
-                {result?.hashscan && <ExtLink href={result.hashscan} className="mt-3 text-sm">View on HashScan</ExtLink>}
+                {result?.txUrl && <ExtLink href={result.txUrl} className="mt-3 text-sm">View on BaseScan</ExtLink>}
                 <MoveButton className="mt-6" onClick={() => { setStep("edit"); setAmount(""); setPick(null); }}>Done</MoveButton>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
-        {wallet.cfg && <p className="mt-4 text-center text-sm text-muted-foreground">Vault account <ExtLink href={`https://hashscan.io/${network}/account/${wallet.cfg.vault}`}>{wallet.cfg.vault}</ExtLink></p>}
+        {wallet.cfg && <p className="mt-4 text-center text-sm text-muted-foreground">Vault contract <ExtLink href={addressLink(network, wallet.cfg.vault)}>{wallet.cfg.vault}</ExtLink></p>}
       </aside>
     </div>
   );
