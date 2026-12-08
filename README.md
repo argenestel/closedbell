@@ -8,7 +8,9 @@ ClosedBell is the dealer for those hours: firm two-sided prices that widen with 
 
 ## Live on Hedera testnet
 
-![Buying mGOOGL during the overnight session: the desk's price, and what a $50 buy needs to break even](docs/media/02-trade-GOOGL-overnight.png)
+![The landing page: the stall at night beside the closed exchange, a live quote and the price tape](docs/media/01-landing.png)
+
+![Trading mGOOGL during the overnight session](docs/media/02-trade-GOOGL.png)
 
 Demo video (2.5 min, narrated, a real wallet on testnet: get test dollars, buy, deposit into the vault): [`docs/media/closedbell-demo.mp4`](docs/media/closedbell-demo.mp4). More screenshots in [`docs/media`](docs/media).
 
