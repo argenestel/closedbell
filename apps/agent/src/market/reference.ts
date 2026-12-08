@@ -79,7 +79,7 @@ async function fromPyth(symbol: Symbol): Promise<Reference> {
 async function fromYahoo(symbol: Symbol): Promise<Reference> {
   // includePrePost: the last trade of pre-market (from 4:00) and after-hours (to 20:00), not only the regular session.
   const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d&includePrePost=true`, {
-    headers: { "User-Agent": "Mozilla/5.0 (ClosedBell desk)" },
+    headers: { "User-Agent": "Mozilla/5.0 (OffStock desk)" },
   });
   if (!res.ok) throw new Error(`yahoo ${res.status}`);
   const body = (await res.json()) as {
@@ -164,7 +164,7 @@ export async function priceHistory(symbol: Symbol): Promise<PricePoint[]> {
   const hit = historyCache.get(symbol);
   if (hit && Date.now() - hit.at < 60_000) return hit.points;
   const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=5d&includePrePost=true`, {
-    headers: { "User-Agent": "Mozilla/5.0 (ClosedBell desk)" },
+    headers: { "User-Agent": "Mozilla/5.0 (OffStock desk)" },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`yahoo ${res.status}`);

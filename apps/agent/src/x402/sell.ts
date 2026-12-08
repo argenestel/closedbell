@@ -47,9 +47,9 @@ export function signalPaywall(): MiddlewareHandler | null {
     {
       "GET /api/x402/signal/:symbol": {
         accepts: { scheme: "exact", network: X402_NETWORK, payTo, price: { amount: signalUnits.toString(), asset: USDC, extra: { name: "USDC", version: "2" } }, maxTimeoutSeconds: 120 },
-        description: "ClosedBell desk signal: live two-sided quote, fair value, price staleness and AI event risk for a tokenized US stock",
+        description: "OffStock desk signal: live two-sided quote, fair value, price staleness and AI event risk for a tokenized US stock",
         mimeType: "application/json",
-        serviceName: "ClosedBell",
+        serviceName: "OffStock",
         tags: ["market-data", "stocks", "tokenized-stocks", "market-maker", "base"],
         extensions: declareDiscoveryExtension({
           pathParams: { symbol: "AAPL" },

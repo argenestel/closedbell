@@ -1,5 +1,5 @@
 /**
- * How ClosedBell works, in seven short parts. Every number on the page is live: the week's trading
+ * How OffStock works, in seven short parts. Every number on the page is live: the week's trading
  * hours, a real quote, the vault's yield, and the desk agent's own heartbeat.
  */
 import { ChevronDown } from "lucide-react";
@@ -185,7 +185,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       <SceneCard scene={CUTAWAY_SCENE} sizes="(min-width: 1024px) 1080px, 100vw" className="min-h-[420px] sm:h-[480px]">
         <span className="glass rise w-fit rounded-full px-3.5 py-1.5 text-sm font-medium">Eight short parts, every number live</span>
         <div>
-          <h1 className="hero-title rise max-w-[14ch] text-[40px] leading-[1.05] font-medium tracking-[-0.02em] text-white sm:text-[60px]" style={{ ["--i" as string]: 1 }}>How ClosedBell works</h1>
+          <h1 className="hero-title rise max-w-[14ch] text-[40px] leading-[1.05] font-medium tracking-[-0.02em] text-white sm:text-[60px]" style={{ ["--i" as string]: 1 }}>How OffStock works</h1>
           <p className="hero-title rise mt-3 max-w-[44ch] text-lg text-white/85" style={{ ["--i" as string]: 2 }}>A stall that stays open when the exchange shuts: a counter for your trades, a vault that takes the other side, and agents upstairs reading the news.</p>
         </div>
       </SceneCard>
@@ -210,7 +210,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
 
       <Part n={2} title="Why stock tokens have almost no liquidity after hours">
         <p>Tokenized stocks trade on-chain around the clock, but the stock itself doesn't. An automated pool can't follow a stock that isn't trading: every time the stock reopens at a new price, the first trader takes the difference from whoever provided the liquidity, so nobody wants to provide it.</p>
-        <p className="mt-4">ClosedBell prices those closed hours instead. It quotes a buy and a sell price that cover how far the stock could move before it reopens, so the side providing liquidity earns the spread instead of losing it.</p>
+        <p className="mt-4">OffStock prices those closed hours instead. It quotes a buy and a sell price that cover how far the stock could move before it reopens, so the side providing liquidity earns the spread instead of losing it.</p>
       </Part>
 
       <Part n={3} title="How the desk prices a stock when it's closed">
@@ -247,7 +247,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={6} title="Who's on the other side: the vault">
-        <p>Every trade is against the ClosedBell vault. It keeps the spread, and anyone can deposit cbUSD for a share of it. {earn && <>So far it earns <b>{earn.fees.apr != null ? `${(earn.fees.apr * 100).toFixed(1)}% a year` : "—"}</b> from fees.</>} {pnl && <>It also holds stock between trades, which moved it <Pnl value={pnl.inventoryPnlUsd} className="font-semibold" /> since launch.</>}</p>
+        <p>Every trade is against the OffStock vault. It keeps the spread, and anyone can deposit cbUSD for a share of it. {earn && <>So far it earns <b>{earn.fees.apr != null ? `${(earn.fees.apr * 100).toFixed(1)}% a year` : "—"}</b> from fees.</>} {pnl && <>It also holds stock between trades, which moved it <Pnl value={pnl.inventoryPnlUsd} className="font-semibold" /> since launch.</>}</p>
         <a className="mt-5 inline-flex h-11 items-center rounded-full border px-6 font-bold text-foreground no-underline hover:bg-accent" {...linkProps("/vault")}>See the vault</a>
       </Part>
 

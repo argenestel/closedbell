@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 const H = 3_600_000;
 
-/** One week as a strip: the exchange's open hours in green, everything ClosedBell also quotes in violet. */
+/** One week as a strip: the exchange's open hours in green, everything OffStock also quotes in violet. */
 export function WeekStrip({ week, now }: { week: { weekStart: string; weekEnd: string; windows: { start: string; end: string }[] }; now: Date }) {
   const start = Date.parse(week.weekStart);
   const span = Date.parse(week.weekEnd) - start;
@@ -26,11 +26,11 @@ export function WeekStrip({ week, now }: { week: { weekStart: string; weekEnd: s
         </div>
         <div>
           <p className="text-[56px] leading-none font-extrabold tracking-tight text-night tabular-nums">{Math.round(totalH)}<span className="text-2xl"> h</span></p>
-          <p className="mt-1 text-muted-foreground">ClosedBell quotes</p>
+          <p className="mt-1 text-muted-foreground">OffStock quotes</p>
         </div>
       </div>
       <div className="relative mt-8">
-        <svg viewBox="0 0 100 10" preserveAspectRatio="none" className="block h-14 w-full overflow-visible" role="img" aria-label={`This week the exchange is open ${Math.round(openH)} of ${Math.round(totalH)} hours; ClosedBell quotes all of them.`}>
+        <svg viewBox="0 0 100 10" preserveAspectRatio="none" className="block h-14 w-full overflow-visible" role="img" aria-label={`This week the exchange is open ${Math.round(openH)} of ${Math.round(totalH)} hours; OffStock quotes all of them.`}>
           <rect x="0" y="0" width="100" height="10" rx="0.6" className="fill-night/25" />
           {week.windows.map((w) => <rect key={w.start} x={x(Date.parse(w.start))} y="0" width={x(Date.parse(w.end)) - x(Date.parse(w.start))} height="10" className="fill-up" />)}
           {Array.from({ length: 6 }, (_, i) => <line key={i} x1={((i + 1) / 7) * 100} x2={((i + 1) / 7) * 100} y1="0" y2="10" className="stroke-background" strokeWidth="0.15" vectorEffect="non-scaling-stroke" />)}
@@ -44,7 +44,7 @@ export function WeekStrip({ week, now }: { week: { weekStart: string; weekEnd: s
       </div>
       <figcaption className="mt-5 flex flex-wrap gap-6 text-sm text-muted-foreground">
         <span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-up" />Exchange open</span>
-        <span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-night/25" />Exchange closed, ClosedBell still quotes</span>
+        <span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-night/25" />Exchange closed, OffStock still quotes</span>
       </figcaption>
     </figure>
   );

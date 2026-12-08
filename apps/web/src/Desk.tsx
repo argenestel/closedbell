@@ -96,7 +96,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
     if (routeSymbol) { setLastSymbol(routeSymbol); localStorage.setItem("cb-symbol", routeSymbol); }
   }, [routeSymbol]);
   useEffect(() => {
-    document.title = page === "trade" ? `m${symbol} | ClosedBell` : `${TITLES[page]} | ClosedBell`;
+    document.title = page === "trade" ? `m${symbol} | OffStock` : `${TITLES[page]} | OffStock`;
   }, [page, symbol]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -135,7 +135,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
         <div className="flex min-h-screen flex-col">
           <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
             <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-5">
-              <a className="wordmark flex items-center gap-2 text-[21px] no-underline" {...linkProps("/")}><Logo /><span className="hidden sm:inline">ClosedBell</span></a>
+              <a className="wordmark flex items-center gap-2 text-[21px] no-underline" {...linkProps("/")}><Logo /><span className="hidden sm:inline">OffStock</span></a>
               <button onClick={() => setSearching(true)} aria-label="Search stocks" className="flex h-10 min-w-0 shrink items-center gap-2 rounded-full bg-secondary px-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground sm:w-full sm:max-w-xs sm:px-4">
                 <Search className="size-4" /><span className="hidden sm:inline">Search stocks</span>
               </button>

@@ -53,7 +53,7 @@ export function markFor(m: MarketState, pause: string | null = null): Mark {
 }
 
 /**
- * Posting costs gas (about $0.0000009 per unit on Hedera), so each stock is written only when it is due:
+ * Posting costs gas (a little ETH on Base), so each stock is written only when it is due:
  * its status flipped, its price moved, its band changed, or its own heartbeat ran out. Readers should
  * treat a mark older than its heartbeat as stale.
  */

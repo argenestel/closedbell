@@ -71,7 +71,7 @@ export function Loader({ label = "Loading" }: { label?: string }) {
           </g>
         ))}
       </svg>
-      <span className="cb-word">ClosedBell</span>
+      <span className="cb-word">OffStock</span>
     </div>
   );
 }

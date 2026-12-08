@@ -54,7 +54,7 @@ export const AGENT_VERSION = "1.0.0";
 export function deskAgentData(): AgentData | null {
   const account = deskAccountId();
   if (!account) return null;
-  return { registry: "self", name: "ClosedBell", version: AGENT_VERSION, protocol: "mcp", nativeId: `eip155:${CHAIN.chainId}:${account}`, skills: [] };
+  return { registry: "self", name: "OffStock", version: AGENT_VERSION, protocol: "mcp", nativeId: `eip155:${CHAIN.chainId}:${account}`, skills: [] };
 }
 
 /** The profile published to the identity topic and served at /api/identity. */
@@ -65,8 +65,8 @@ export function deskProfile(baseUrl?: string) {
   return {
     version: "1.0",
     type: 1, // AI agent
-    display_name: "ClosedBell",
-    alias: "closedbell",
+    display_name: "OffStock",
+    alias: "offstock",
     bio: "AI dealer for tokenized US stocks on Base: firm two-sided quotes around the clock, one-transaction settlement, every decision on-chain.",
     uaid: uaidFor(data),
     nativeId: data.nativeId,

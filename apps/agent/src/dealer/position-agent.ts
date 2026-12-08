@@ -6,7 +6,7 @@
  * analyst's risk view, the last 24 hours of trading in each stock (outside customers and the team's bots
  * counted apart), and the vault's P&L split into spread earned, gains and losses on stock held, and costs.
  * It answers with a share of the vault to hold in each stock, 0% to MAX_PCT. The risk loop then restocks or
- * redeems through the issuer toward those targets, an on-chain Hedera transaction, while the issuer window
+ * redeems through the issuer toward those targets, an on-chain transaction on Base, while the issuer window
  * is open; a decision made overnight executes at the next open.
  *
  * Guardrails (code, not prompt):

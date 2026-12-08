@@ -43,7 +43,7 @@ export function challenge(address: string, origin: string): { nonce: string; mes
   if (challenges.size > 10_000) throw new Error("too many sign-in attempts; try again shortly");
   const nonce = randomBytes(12).toString("hex");
   const message = [
-    `${origin.replace(/^https?:\/\//, "")} wants you to sign in to ClosedBell.`,
+    `${origin.replace(/^https?:\/\//, "")} wants you to sign in to OffStock.`,
     "",
     "Signing is free and does not move any funds.",
     "",

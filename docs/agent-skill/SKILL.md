@@ -1,17 +1,17 @@
 ---
-name: closedbell-dealer
-description: Use when an agent needs to inspect or trade tokenized stocks through the ClosedBell dealer desk on Base Sepolia — firm quotes, one-transaction settlement with a signed permit (no ETH needed), vault NAV, event-risk views and test cbUSD funding.
+name: offstock-dealer
+description: Use when an agent needs to inspect or trade tokenized stocks through the OffStock dealer desk on Base Sepolia — firm quotes, one-transaction settlement with a signed permit (no ETH needed), vault NAV, event-risk views and test cbUSD funding.
 ---
 
-# ClosedBell dealer
+# OffStock dealer
 
-ClosedBell is an AI market maker for tokenized US stocks on Base. Stock tokens trade 24/7 but the stocks
+OffStock is an AI market maker for tokenized US stocks on Base. Stock tokens trade 24/7 but the stocks
 only trade during exchange hours, so passive liquidity gets picked off at every reopen. The desk quotes
 firm two-sided prices around fair value, widens when the last real price is stale or an event is near,
 pauses before the open, and settles each fill in one transaction on Base Sepolia. The desk pays the gas.
 
 Symbols: `AAPL NVDA TSLA SPY QQQ MSFT GOOGL AMZN` (test stock tokens mAAPL… priced from real markets).
-Desk API: `https://closedbell-desk.vercel.app` (`CLOSEDBELL_URL` overrides it; `http://localhost:8787` locally).
+Desk API: `https://offstock.space` (`OFFSTOCK_URL` overrides it; `http://localhost:8787` locally).
 Addresses: `GET /api/network`.
 
 ## How pricing works
@@ -29,7 +29,7 @@ contract pull exactly what the trade takes (cbUSD for a buy, stock units for a s
 `ClosedBellDesk.fill`, which pulls that side and pays out the vault's side in the same transaction.
 
 ```bash
-D=https://closedbell-desk.vercel.app
+D=https://offstock.space
 
 # Market data: bid/ask/fair/mode/reasons, inventory, book value
 curl -s $D/api/dealer
@@ -64,11 +64,11 @@ addresses (never from the desk's answer), for exactly the amount the quote impli
 could at most refuse to trade.
 
 ```ts
-import { ClosedBellClient } from "./apps/agent/src/sdk/client.js";
+import { OffStockClient } from "./apps/agent/src/sdk/client.js";
 
-const desk = new ClosedBellClient({
-  baseUrl: "https://closedbell-desk.vercel.app",
-  privateKey: process.env.CLOSEDBELL_PRIVATE_KEY!, // a Base Sepolia key — never commit it
+const desk = new OffStockClient({
+  baseUrl: "https://offstock.space",
+  privateKey: process.env.OFFSTOCK_PRIVATE_KEY!, // a Base Sepolia key — never commit it
 });
 
 const result = await desk.trade("AAPL", "buy", 100);
@@ -87,21 +87,21 @@ await desk.deposit(250); // cbUSD into the vault for cbLP shares
 
 ## MCP server
 
-`pnpm --filter @closedbell/agent mcp` serves `closedbell_markets`, `closedbell_quote`,
-`closedbell_trade`, `closedbell_vault`, `closedbell_analyst` and `closedbell_faucet` over stdio.
-`closedbell_trade` needs `CLOSEDBELL_PRIVATE_KEY`; without it it explains how to make and fund a key.
+`pnpm --filter @closedbell/agent mcp` serves `offstock_markets`, `offstock_quote`,
+`offstock_trade`, `offstock_vault`, `offstock_analyst` and `offstock_faucet` over stdio.
+`offstock_trade` needs `OFFSTOCK_PRIVATE_KEY`; without it it explains how to make and fund a key.
 
 Claude Desktop / Claude Code config (`claude_desktop_config.json` or `.mcp.json`):
 
 ```json
 {
   "mcpServers": {
-    "closedbell": {
+    "offstock": {
       "command": "pnpm",
       "args": ["--dir", "/absolute/path/to/agenticfi/apps/agent", "mcp"],
       "env": {
-        "CLOSEDBELL_URL": "https://closedbell-desk.vercel.app",
-        "CLOSEDBELL_PRIVATE_KEY": "<Base Sepolia private key>"
+        "OFFSTOCK_URL": "https://offstock.space",
+        "OFFSTOCK_PRIVATE_KEY": "<Base Sepolia private key>"
       }
     }
   }
@@ -116,4 +116,4 @@ Omit the key for read-only market access. The key stays in the MCP server proces
 - **Quotes expire in 15–30 seconds** and are single-use. Re-quote rather than retrying an expired fill.
 - **Sign only what the quote implies**, with the desk contract as spender. The SDK does this for you.
 - **The faucet is rate-limited** to one drip per address per 24 hours.
-- Keep `CLOSEDBELL_PRIVATE_KEY` in the environment or an untracked file — never in source, prompts or logs.
+- Keep `OFFSTOCK_PRIVATE_KEY` in the environment or an untracked file — never in source, prompts or logs.

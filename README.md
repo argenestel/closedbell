@@ -1,10 +1,10 @@
-# ClosedBell
+# OffStock
 
 An AI dealer that keeps tokenized US stocks trading on Base when the exchange is closed.
 
 Tokenized stocks live on-chain around the clock, but the stocks themselves don't trade around the clock. Since Dec 6, 2026 Nasdaq trades 23 hours a day on weekdays (Sunday 9 PM to Friday 8 PM New York time, with a one-hour pause each evening), yet nothing trades from Friday 8 PM to Sunday 9 PM or on holidays. An automated pool can't follow a stock that isn't trading: every reopen lets the first trader take the difference from whoever provided liquidity, so nobody provides it.
 
-ClosedBell is the dealer for those hours: firm two-sided prices that widen with the time since the last real price, a pause before the open, an AI panel that reads the news, a position agent that decides how much stock to carry through each closure, and settlement in one transaction on Base, so the side providing liquidity earns the spread instead of losing it. Traders only sign: the desk pays the gas.
+OffStock is the dealer for those hours: firm two-sided prices that widen with the time since the last real price, a pause before the open, an AI panel that reads the news, a position agent that decides how much stock to carry through each closure, and settlement in one transaction on Base, so the side providing liquidity earns the spread instead of losing it. Traders only sign: the desk pays the gas.
 
 ## Live on Base Sepolia
 
@@ -12,7 +12,7 @@ ClosedBell is the dealer for those hours: firm two-sided prices that widen with 
 
 ![Trading mGOOGL during the overnight session](docs/media/02-trade-GOOGL.png)
 
-App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it). Agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`.
+App and API: https://offstock.space (web app on Vercel; the desk agent runs on an always-on host and Vercel forwards `/api` to it). Agent card at `/.well-known/agent.json`, plain-text guide at `/llms.txt`.
 
 | | Base Sepolia (chain 84532) |
 |---|---|
@@ -28,13 +28,13 @@ Test traders: `0x0544…9E02`, `0x9D09…3afF`, `0x41c1…5131` and `0x3392…01
 
 ## History
 
-Groundwork started on Dec 1 and 2: the pricing engine, a first testnet setup and a first web app. ClosedBell then ran on Hedera testnet through ETHGlobal Agentic Markets. On Dec 8 it moved to Base: new contracts (`ClosedBellDesk`, `CBToken`, `ClosedBellMarks`) deployed to Base Sepolia that day, the desk, test traders and app switched over, and the Hedera code was removed. The pricing, AI panel, position agent, risk loop, report card and books carried over unchanged. The git history has the details.
+Groundwork started on Dec 1 and 2: the pricing engine, a first testnet setup and a first web app. It ran as ClosedBell on Hedera testnet through ETHGlobal Agentic Markets. On Dec 8 it moved to Base: new contracts (`ClosedBellDesk`, `CBToken`, `ClosedBellMarks`) deployed to Base Sepolia that day, the desk, test traders and app switched over, and the Hedera code was removed. The pricing, AI panel, position agent, risk loop, report card and books carried over unchanged. The same day it was renamed OffStock (offstock.space); the deployed contracts keep their ClosedBell names (`ClosedBellDesk`, `ClosedBellMarks`, the token name "ClosedBell Dollar"), since renaming them means redeploying. The git history has the details.
 
 New here? `docs/try-it.md` walks through a first trade and deposit in about two minutes.
 
 ## How it works
 1. **Quote** — `POST /api/quote` returns a signed, expiring price. Half-spread = desk edge + possible drift since the last real print (volatility × √time) + pre-open width + size impact; mid skews with inventory. Paused 5 min before the open, on split-like moves, at the 2% daily loss stop.
-2. **Fill** — the taker signs an EIP-2612 permit for exactly what the trade takes (the quote's cbUSD for a buy, the stock units for a sell), and the desk calls `ClosedBellDesk.fill`, which pulls the taker's side under that permit and pays out the vault's side in one transaction. One fill per quote id, enforced by the contract; amounts are integer units rounded in the vault's favour; the desk pays the gas. From a browser wallet: sign in with a free signature, sign the permit, `POST /api/wallet/trade`. From an agent: `POST /api/quote`, then `POST /api/fill` with the permit, or `ClosedBellClient.trade` in `apps/agent/src/sdk/client.ts`, which builds the permit from pinned addresses.
+2. **Fill** — the taker signs an EIP-2612 permit for exactly what the trade takes (the quote's cbUSD for a buy, the stock units for a sell), and the desk calls `ClosedBellDesk.fill`, which pulls the taker's side under that permit and pays out the vault's side in one transaction. One fill per quote id, enforced by the contract; amounts are integer units rounded in the vault's favour; the desk pays the gas. From a browser wallet: sign in with a free signature, sign the permit, `POST /api/wallet/trade`. From an agent: `POST /api/quote`, then `POST /api/fill` with the permit, or `OffStockClient.trade` in `apps/agent/src/sdk/client.ts`, which builds the permit from pinned addresses.
 3. **AI panel** — every 30 min four LLMs (DeepSeek V4.1 Flash, Qwen 4 Max and GLM 5.3 on the Alibaba token plan, plus Grok 4.6 on xAI; any OpenAI-compatible endpoint) read the same upcoming earnings (Nasdaq) and fresh headlines (Google News), and each rates event risk per stock. The desk acts on the highest rating at least half of the models that answered back (with two answers the more cautious, with three the middle), the median extra width of those models, and a pause only if half ask for it, so no single model can move a price. Each model's call and reason is kept, shown per stock in Activity, and written on-chain with the decision. Code-enforced guardrails: it can only widen (capped per risk level) or pause (high risk only), and views expire on their own. `GET /api/analyst`.
 4. **Position agent** — every 15 min an LLM (DeepSeek, falling back to Grok 4.6) chooses what share of the vault to hold in each stock, 0% to 12.5%. It reads the vault's size and cash, each stock's holding, price, hours to the next open, typical daily move, the panel's risk view, the last 24 hours of trading in that stock (outside users and the team's bots counted apart), how the last open played out, and the vault's P&L split into spread earned, gains and losses on stock held, and costs. The risk loop trades toward those targets through the issuer window while the exchange is open. Code-enforced guardrails: 12.5% per stock and 60% across all; a high-risk or paused stock is capped at 3%; more than an even split only while the exchange is open and the panel sees little risk; past half the daily loss limit no target may go up; cuts apply at once, while a raise worth more than `POSITION_AUTO_USD` ($400) waits for an operator's approval, and raises stop at `POSITION_DAILY_USD` ($2,000) a day. Every target change and decision is written on-chain with the model's reason. `GET /api/agent`.
 5. **Hours** — the desk counts a stock as open while its price feed has a live price: 4:00–20:00 New York on trading days with the Yahoo feed (`PRICE_HOURS=extended`). Overnight it quotes as on weekends, widened for the drift since the last price it saw. Trading days, holidays and early closes come from Pyth's published schedule; the exchange's own 23/5 hours are shown to users and the AI panel. `GET /api/market`.
@@ -61,9 +61,9 @@ Inventory is marked to market separately: it is risk the vault carries, not inco
 ## For agents
 - `GET /llms.txt` — how to trade with the desk, in plain text.
 - `GET /.well-known/agent.json` — agent card.
-- SDK: `apps/agent/src/sdk/client.ts` (`ClosedBellClient`: `trade`, `quote`, `fill`, `deposit`). No ETH needed.
+- SDK: `apps/agent/src/sdk/client.ts` (`OffStockClient`: `trade`, `quote`, `fill`, `deposit`). No ETH needed.
 - On-chain marks: read `ClosedBellMarks` at `0xD1421988ea836aE2800Ba7dc5d04Ed9eD898f3B7` from any contract or `eth_call`; the ABI is in `apps/agent/src/base/abi/ClosedBellMarks.json`.
-- MCP server (stdio): `CLOSEDBELL_URL=https://<host> CLOSEDBELL_PRIVATE_KEY=<key> pnpm --filter @closedbell/agent mcp` — tools `closedbell_markets`, `closedbell_quote`, `closedbell_trade`, `closedbell_vault`, `closedbell_analyst`, `closedbell_faucet`.
+- MCP server (stdio): `OFFSTOCK_URL=https://<host> OFFSTOCK_PRIVATE_KEY=<key> pnpm --filter @closedbell/agent mcp` — tools `offstock_markets`, `offstock_quote`, `offstock_trade`, `offstock_vault`, `offstock_analyst`, `offstock_faucet`.
 - Agent skill: `docs/agent-skill/SKILL.md`.
 
 ## Calibration
@@ -87,7 +87,7 @@ pnpm dev:web                                   # app on :5173
 The deployer key is the desk's operator unless `OPERATOR_PRIVATE_KEY` is set. Models: any OpenAI-compatible endpoint (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_PANEL_MODELS`, `XAI_API_KEY`); without a key the desk runs on the quote model alone. Wallets: any EIP-1193 browser wallet; the app adds Base Sepolia on first connect, and a new wallet can claim 1,000 test cbUSD a day (`POST /api/wallet/fund`).
 
 ## Deploy
-`compose.yaml` runs the desk in one locked-down container (read-only filesystem, no Linux capabilities, non-root, memory cap) on a private Docker network with no ports on the host. Tailscale Funnel serves it at a fixed `https://closedbell.<tailnet>.ts.net`, which the Vercel site forwards `/api` to. Secrets stay out of the image: the `.env` files are mounted read-only and the books live on the `closedbell_desk-data` volume.
+`compose.yaml` runs the desk in one locked-down container (read-only filesystem, no Linux capabilities, non-root, memory cap) on a private Docker network with no ports on the host. Tailscale Funnel serves it at a fixed `https://closedbell.<tailnet>.ts.net`, which the Vercel site forwards `/api` to. Secrets stay out of the image: the `.env` files are mounted read-only and the books live on the `offstock_desk-data` volume.
 ```
 TS_AUTHKEY=tskey-auth-... docker compose up -d     # first run
 docker compose up -d                               # after that

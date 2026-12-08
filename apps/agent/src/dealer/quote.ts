@@ -1,5 +1,5 @@
 /**
- * ClosedBell quote engine — pure and deterministic.
+ * OffStock quote engine — pure and deterministic.
  *
  * A quote is a firm, expiring two-sided price for a stock token. The half-spread is the sum of:
  *   base       — the desk's minimum edge

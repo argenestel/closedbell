@@ -8,17 +8,17 @@ Figures change by the hour; read them from `/books` and `/api/pnl` on the day yo
 
 | | |
 |---|---|
-| Live app | https://closedbell-desk.vercel.app |
+| Live app | https://offstock.space |
 | Source | https://github.com/argenestel/closedbell |
 | Desk contract (vault, fills, decision log) | https://sepolia.basescan.org/address/0xc32DbFa869Eb6B9490362B52e583c06A43aCAaF4 |
 | On-chain marks contract | https://sepolia.basescan.org/address/0xD1421988ea836aE2800Ba7dc5d04Ed9eD898f3B7 |
-| Books (revenue and costs) | https://closedbell-desk.vercel.app/books |
-| How it works | https://closedbell-desk.vercel.app/how |
+| Books (revenue and costs) | https://offstock.space/books |
+| How it works | https://offstock.space/how |
 | For agents | `/llms.txt`, `/.well-known/agent.json`, `docs/agent-skill/SKILL.md` |
 
 ## Project name
 
-ClosedBell
+OffStock
 
 ## Short description
 
@@ -28,7 +28,7 @@ An AI dealer that keeps tokenized US stocks trading on Base when the exchange is
 
 Tokenized stocks live on-chain around the clock, but the stocks don't trade around the clock. Nasdaq now trades 23 hours on weekdays, yet nothing trades from Friday 8 PM to Sunday 9 PM or on holidays. An automated pool can't follow a stock that isn't trading: every reopen lets the first trader take the difference from whoever provided liquidity, so nobody provides it.
 
-ClosedBell is the dealer for those hours. It quotes firm buy and sell prices for eight stock tokens around the last real price, widening the spread with the time since that price, events ahead and size, and pausing before the open. You see your break-even and the odds of reaching it before you confirm. You sign a permit for exactly the order amount, and the desk settles both sides in one transaction on Base and pays the gas, so a new wallet needs no ETH. While the exchange is closed you can also choose to trade at the next opening price instead, with your money in escrow inside the contract until the open. The other side of every trade is a vault anyone can deposit into: it keeps the spread.
+OffStock is the dealer for those hours. It quotes firm buy and sell prices for eight stock tokens around the last real price, widening the spread with the time since that price, events ahead and size, and pausing before the open. You see your break-even and the odds of reaching it before you confirm. You sign a permit for exactly the order amount, and the desk settles both sides in one transaction on Base and pays the gas, so a new wallet needs no ETH. While the exchange is closed you can also choose to trade at the next opening price instead, with your money in escrow inside the contract until the open. The other side of every trade is a vault anyone can deposit into: it keeps the spread.
 
 Three agents run the desk. A risk loop revalues the book every 30 seconds and enforces a daily loss stop. A panel of four AI models reads earnings dates and headlines every 30 minutes and rates each stock's event risk; the desk acts on what at least half of them back. A position agent decides every 15 minutes what share of the vault to hold in each stock and trades toward it, inside limits set in code and with a person approving large raises. At every open the desk grades its own spread and calls against the real opening gap. Every decision, and an hourly revenue and cost ledger, is an event from the desk contract. It also publishes each stock's price and uncertainty band to a contract other protocols can read while the exchange is closed, and sells its risk signal to other agents over x402.
 

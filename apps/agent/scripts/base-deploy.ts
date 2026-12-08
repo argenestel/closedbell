@@ -1,5 +1,5 @@
 /**
- * Deploys ClosedBell to Base Sepolia from the deployer in contracts/.env.base and writes the public addresses to
+ * Deploys OffStock to Base Sepolia from the deployer in contracts/.env.base and writes the public addresses to
  * config/base-sepolia.json. Safe to re-run: each step is saved as it lands and skipped next time.
  *
  *   cbUSD + eight test stock tokens (ERC-20 with permit)

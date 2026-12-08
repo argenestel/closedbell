@@ -1,7 +1,7 @@
 /**
  * The four clocks a stock token lives on. They do not share a calendar:
- *  1. token transfer  — Hedera HTS, always on
- *  2. DEX execution   — SaucerSwap, on whenever the pool has liquidity
+ *  1. token transfer  — ERC-20 on Base, always on
+ *  2. execution       — the desk, on whenever the vault holds inventory
  *  3. cash reference  — the US listing venue session (from Pyth's published schedule)
  *  4. issuer mint/redeem — issuer window; for test tokens it follows the hours the desk can see prices
  * Execution being possible says nothing about information being fresh.
@@ -47,11 +47,11 @@ export async function sessionReport(symbol: Symbol, dexLiquid = true, now = new 
   const nextIso = next ? next.at.toISOString() : undefined;
 
   const clocks: Clock[] = [
-    { name: "token-transfer", state: "open", detail: "HTS transfers settle 24/7 on Hedera" },
+    { name: "token-transfer", state: "open", detail: "token transfers settle 24/7 on Base" },
     {
       name: "dex-execution",
       state: dexLiquid ? "open" : "degraded",
-      detail: dexLiquid ? "SaucerSwap pool has liquidity" : "pool liquidity unavailable",
+      detail: dexLiquid ? "the desk is quoting" : "the desk is not quoting",
     },
     {
       name: "cash-reference",

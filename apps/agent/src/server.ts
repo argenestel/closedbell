@@ -1,5 +1,5 @@
 /**
- * ClosedBell HTTP API: quotes, fills, the LP vault, books, x402 signal, identity.
+ * OffStock HTTP API: quotes, fills, the LP vault, books, x402 signal, identity.
  *   GET  /api/dealer               live two-sided quotes per symbol, inventory, limits
  *   POST /api/quote                firm, signed, expiring quote (symbol, side, sizeUsd)
  *   POST /api/fill/prepare|submit  atomic settlement against the vault
@@ -52,7 +52,7 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 app.get("/api/desk", async (c) => {
   const accountId = deskAccountId() ?? null;
   return c.json({
-    name: "ClosedBell",
+    name: "OffStock",
     network: env.NETWORK,
     chainId: CHAIN.chainId,
     vault: accountId,
@@ -351,7 +351,7 @@ app.get("/.well-known/agent.json", (c) => {
     did: p.uaid,
     url: base,
     version: "1.0.0",
-    provider: { organization: "ClosedBell" },
+    provider: { organization: "OffStock" },
     capabilities: { streaming: false },
     skills: p.services.map((s) => ({ id: s.name, name: s.name, description: `${s.description} (${s.payment})` })),
     base: { chainId: CHAIN.chainId, desk: p.account, operator: p.operator, nativeId: p.nativeId, records: p.records },
@@ -377,7 +377,7 @@ if (existsSync(webDist)) {
 
 // HOST=127.0.0.1 in production: only the local proxy (Caddy or Tailscale Funnel) should reach the agent.
 serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefined }, (info) => {
-  console.log(`ClosedBell desk on http://localhost:${info.port} (${env.NETWORK})`);
+  console.log(`OffStock desk on http://localhost:${info.port} (${env.NETWORK})`);
   bookGas();
   const blocked = executionBlocked();
   if (blocked) console.log(`risk loop off: ${blocked}`);

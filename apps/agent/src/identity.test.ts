@@ -14,11 +14,11 @@ test("HCS-14 canonical JSON: sorted keys, trimmed, lower-cased registry and prot
 });
 
 test("uaid:aid is base58(SHA-384(canonical JSON)) followed by routing parameters, and is deterministic", () => {
-  const d = { registry: "self", name: "ClosedBell", version: "1.0.0", protocol: "mcp", nativeId: "hedera:testnet:0.0.11684059", skills: [] };
+  const d = { registry: "self", name: "OffStock", version: "1.0.0", protocol: "mcp", nativeId: "hedera:testnet:0.0.11684059", skills: [] };
   const expected = base58(createHash("sha384").update(canonicalAgentJson(d)).digest());
   const id = uaidFor(d);
   assert.equal(id, `uaid:aid:${expected};uid=0;registry=self;proto=mcp;nativeId=hedera:testnet:0.0.11684059`);
-  assert.equal(uaidFor({ ...d, name: " ClosedBell " }), id, "whitespace does not change the id");
+  assert.equal(uaidFor({ ...d, name: " OffStock " }), id, "whitespace does not change the id");
   assert.notEqual(uaidFor({ ...d, version: "1.0.1" }), id);
 });
 

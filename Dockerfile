@@ -1,4 +1,4 @@
-# ClosedBell desk agent. Secrets are never baked in: mount the .env files read-only and the books on a volume.
+# OffStock desk agent. Secrets are never baked in: mount the .env files read-only and the books on a volume.
 #   docker compose up -d        (see compose.yaml; Tailscale Funnel publishes it)
 FROM node:22-slim AS deps
 WORKDIR /app

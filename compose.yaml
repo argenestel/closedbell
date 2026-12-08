@@ -12,7 +12,7 @@ services:
     image: closedbell-desk
     environment:
       HOST: 0.0.0.0
-      PUBLIC_URL: ${PUBLIC_URL:-https://closedbell-desk.vercel.app}
+      PUBLIC_URL: ${PUBLIC_URL:-https://offstock.space}
     volumes:
       - ./.env:/app/.env:ro
       - ./apps/agent/.env:/app/apps/agent/.env:ro

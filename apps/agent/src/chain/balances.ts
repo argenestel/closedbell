@@ -1,5 +1,5 @@
 /**
- * On-chain balances on Base, mapped onto ClosedBell's tokens.
+ * On-chain balances on Base, mapped onto OffStock's tokens.
  * Shared by the dealer (inventory), the vault (NAV) and the risk loop. For the vault, stock and cash held for
  * open orders are left out: they belong to the people who placed them.
  */

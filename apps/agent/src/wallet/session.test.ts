@@ -7,7 +7,7 @@ process.env.SESSION_SECRET ??= "test-secret-for-sessions";
 
 test("a signed challenge opens a session for exactly that address, once", async () => {
   const w = Wallet.createRandom();
-  const c = challenge(w.address.toLowerCase(), "https://closedbell-desk.vercel.app");
+  const c = challenge(w.address.toLowerCase(), "https://offstock.space");
   assert.match(c.message, /does not move any funds/);
   const s = openSession(w.address, c.nonce, await w.signMessage(c.message));
   assert.equal(sessionAddress(s.token), w.address);

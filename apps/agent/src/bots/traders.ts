@@ -12,7 +12,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { ClosedBellClient } from "../sdk/client.js";
+import { OffStockClient } from "../sdk/client.js";
 
 export interface Move { symbol: string; side: "buy" | "sell"; usd: number }
 
@@ -70,7 +70,7 @@ async function main() {
   const log = (id: string, msg: string) => console.log(`${new Date().toISOString()} ${id} ${msg}`);
 
   async function run(key: string, first: number) {
-    const client = new ClosedBellClient({ baseUrl: desk, privateKey: key });
+    const client = new OffStockClient({ baseUrl: desk, privateKey: key });
     const bot = { id: client.address };
     const done = new Map<string, number>();
     await delay(first);

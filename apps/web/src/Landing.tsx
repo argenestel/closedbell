@@ -104,7 +104,7 @@ export function Landing() {
   const autoplay = useMemo(() => !prefersReducedMotion(), []);
 
   useEffect(() => {
-    document.title = "ClosedBell: trade tokenized US stocks after the bell";
+    document.title = "OffStock: trade tokenized US stocks after the bell";
   }, []);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 24);
@@ -132,7 +132,7 @@ export function Landing() {
   const signalUsd = x402.data?.signal.priceUsd ?? null;
   const origin = typeof location !== "undefined" ? location.origin : "";
   const curl = `curl ${origin}/api/quote \\\n  -H 'content-type: application/json' \\\n  -d '{"symbol":"NVDA","side":"buy","sizeUsd":100}'`;
-  const status = open ? "Market open, live prices" : `${marketLine(reports, now.getTime()) ?? "Exchange closed"}. ClosedBell is trading now.`;
+  const status = open ? "Market open, live prices" : `${marketLine(reports, now.getTime()) ?? "Exchange closed"}. OffStock is trading now.`;
 
   // What the analysts flagged most recently, riskiest first.
   const rank = { high: 0, elevated: 1, low: 2, none: 3 } as Record<string, number>;
@@ -206,7 +206,7 @@ export function Landing() {
     <div className="painted min-h-screen">
       <header className={cn("fixed inset-x-0 top-0 z-30 transition-colors duration-300", scrolled ? "border-b bg-background/80 text-foreground backdrop-blur-xl" : "text-white")}>
         <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-8 px-5">
-          <a className="wordmark flex items-center gap-2 text-[22px] no-underline" {...linkProps("/")}><Logo />ClosedBell</a>
+          <a className="wordmark flex items-center gap-2 text-[22px] no-underline" {...linkProps("/")}><Logo />OffStock</a>
           <nav className={cn("hidden items-center gap-7 text-[15px] font-medium md:flex", scrolled ? "text-muted-foreground" : "text-white/85")} aria-label="Sections">
             <a {...linkProps("/how")} className="no-underline hover:opacity-100 hover:text-current">How it works</a>
             <a href="#night" className="no-underline">A night at the desk</a>
@@ -228,7 +228,7 @@ export function Landing() {
           heroRef.current!.style.setProperty("--ly", `${ev.clientY - r.top}px`);
         }}
         className="dusk group/hero relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]"
-        aria-label="ClosedBell"
+        aria-label="OffStock"
       >
         <div className="parallax absolute inset-0"><HeroFrames /></div>
         <div className="absolute inset-0 bg-gradient-to-b from-[#1b2550]/45 via-transparent to-transparent" aria-hidden="true" />
@@ -357,7 +357,7 @@ export function Landing() {
         <div className="mx-auto max-w-[1200px] px-5">
           {reports[0]?.week && (
             <section className="py-16">
-              <h2 className="text-[32px] font-medium tracking-[-0.02em]">The market closes. ClosedBell doesn’t.</h2>
+              <h2 className="text-[32px] font-medium tracking-[-0.02em]">The market closes. OffStock doesn’t.</h2>
               <div className="mt-10"><WeekStrip week={reports[0].week} now={now} /></div>
             </section>
           )}

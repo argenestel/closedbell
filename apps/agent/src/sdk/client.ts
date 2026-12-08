@@ -1,5 +1,5 @@
 /**
- * ClosedBell client for agents on Base. A trade is: ask for a firm quote, sign an EIP-2612 permit for exactly
+ * OffStock client for agents on Base. A trade is: ask for a firm quote, sign an EIP-2612 permit for exactly
  * what you pay, and hand both to the desk, which settles them in one transaction and pays the gas.
  *
  * The permit is built here from pinned addresses (never from the server's answer), for the exact amount the
@@ -10,7 +10,7 @@ import { Contract, JsonRpcProvider, Wallet } from "ethers";
 /** Addresses the client signs against. Pin them locally; never take them from the server. */
 export interface Deployment { chainId: number; rpcUrl: string; vault: string; usd: string; stocks: Readonly<Record<string, string>> }
 
-/** The public ClosedBell deployment on Base Sepolia. */
+/** The public OffStock deployment on Base Sepolia. */
 export const BASE_SEPOLIA: Deployment = {
   chainId: 84532,
   rpcUrl: "https://sepolia.base.org",
@@ -80,7 +80,7 @@ export function toUnits(amount: number, decimals: number, roundUp: boolean): big
   return (BigInt(digits) + (roundUp ? divisor - 1n : 0n)) / divisor;
 }
 
-export class ClosedBellClient {
+export class OffStockClient {
   readonly #baseUrl: string;
   readonly #wallet: Wallet;
   readonly #d: Deployment;
@@ -166,3 +166,6 @@ export class ClosedBellClient {
     return this.#post<{ ok: true; shares: number; navPerShare: number; txId: string; txUrl: string }>("/api/vault/deposit", { lp: this.#wallet.address, usdUnits: Number(units), permit });
   }
 }
+
+/** @deprecated The project was renamed; use OffStockClient. */
+export const ClosedBellClient = OffStockClient;

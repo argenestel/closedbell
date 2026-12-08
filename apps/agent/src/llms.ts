@@ -1,5 +1,5 @@
 /** Served at /llms.txt so LLM agents can discover how to trade with the desk. */
-export const LLMS_TXT = `# ClosedBell
+export const LLMS_TXT = `# OffStock
 
 > An AI dealer for tokenized US stocks on Base. It quotes firm two-sided prices 24/7,
 > widens when the exchange is closed or an event is coming, and settles every trade in one
@@ -25,7 +25,7 @@ price) and venue.open (the exchange is trading).
 3. POST /api/fill {"quoteId":"…","taker":"0x…","permit":{"signature":"0x…","value":"…","deadline":…}}
    -> the desk sends ClosedBellDesk.fill, which pulls your side and pays out its side in one transaction,
    and returns the settled fill with its BaseScan link.
-The TypeScript SDK (apps/agent/src/sdk/client.ts, ClosedBellClient.trade) does all three, building the permit
+The TypeScript SDK (apps/agent/src/sdk/client.ts, OffStockClient.trade) does all three, building the permit
 from pinned addresses. You need no ETH.
 Test dollars: POST /api/faucet {"address":"0x…"} (1,000 cbUSD per day).
 Vault deposit: POST /api/vault/deposit {"lp":"0x…","usdUnits":…,"permit":{…}} (permit on cbUSD).
@@ -72,7 +72,7 @@ a quarter, its status flips, or 30 minutes pass while open (6 hours while closed
 which also trades at these prices: treat it as the desk's mark, not a neutral oracle.
 
 ## MCP
-An MCP server (stdio) wraps these tools: run \`pnpm --filter @closedbell/agent mcp\` with CLOSEDBELL_URL set.
+An MCP server (stdio) wraps these tools: run \`pnpm --filter @closedbell/agent mcp\` with OFFSTOCK_URL set.
 
 ## Rules
 Test tokens on Base Sepolia. Mainnet execution is off until ALLOW_MAINNET_EXECUTION is set after an audit.

@@ -78,7 +78,7 @@ function save() {
 
 /* ---------------- inputs ---------------- */
 
-const UA = "Mozilla/5.0 (compatible; ClosedBell/0.1)";
+const UA = "Mozilla/5.0 (compatible; OffStock/0.1)";
 
 export interface Headline { title: string; source: string; ageHours: number }
 
@@ -177,7 +177,7 @@ function viewTtlMin() {
   return Math.max(90, env.ANALYST_INTERVAL_MIN * 3);
 }
 
-const SYSTEM = `You are the event-risk analyst for ClosedBell, an automated dealer that quotes tokenized US stocks 24/7 on Hedera.
+const SYSTEM = `You are the event-risk analyst for OffStock, an automated dealer that quotes tokenized US stocks 24/7 on Base.
 The dealer already charges for ordinary price drift while the exchange is closed (volatility x time). Your only job is to flag
 EXTRA risk the volatility model cannot see: earnings before the next open or within the next session, trading halts, splits,
 dividends, index changes, mergers, regulatory actions, guidance cuts, macro events (CPI, FOMC) for index ETFs, or a breaking
@@ -276,7 +276,7 @@ async function callProvider(p: Provider, user: string, system: string): Promise<
   // Identify as ourselves, not as a generic HTTP library (OpenCode Go asks clients to).
   const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${p.apiKey}`, "user-agent": "closedbell-desk/1.0" };
   if (p.baseUrl.includes("opencode.ai")) headers["x-opencode-session"] = `closedbell-analyst-${randomUUID()}`;
-  if (p.baseUrl.includes("openrouter.ai")) headers["x-title"] = "ClosedBell";
+  if (p.baseUrl.includes("openrouter.ai")) headers["x-title"] = "OffStock";
   const res = await fetch(`${p.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers,

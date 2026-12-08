@@ -1,6 +1,6 @@
-# Moving ClosedBell to mainnet
+# Moving OffStock to mainnet
 
-ClosedBell runs on Base Sepolia with test stock tokens. The code is network-aware, and every path that signs or moves value is behind one gate, `executionBlocked()` in `apps/agent/src/config.ts`. A Base mainnet process without `ALLOW_MAINNET_EXECUTION=true` serves quotes, books and the paid signal, but refuses to settle fills, pay out of the vault, rebalance or run the risk loop.
+OffStock runs on Base Sepolia with test stock tokens. The code is network-aware, and every path that signs or moves value is behind one gate, `executionBlocked()` in `apps/agent/src/config.ts`. A Base mainnet process without `ALLOW_MAINNET_EXECUTION=true` serves quotes, books and the paid signal, but refuses to settle fills, pay out of the vault, rebalance or run the risk loop.
 
 Work through this list in order. Nothing here is optional for real money.
 

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* ClosedBell, painted edition. Warm paper (or blue-hour navy) and ink; the day's direction colours the chart
+/* OffStock, painted edition. Warm paper (or blue-hour navy) and ink; the day's direction colours the chart
    and the main button (--move, set per page); indigo marks after-hours and the desk's quote. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
