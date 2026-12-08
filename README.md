@@ -32,13 +32,11 @@ Test traders: `0.0.11773124`, `0.0.11773126`, `0.0.11773127` and `0.0.11773128` 
 
 All ids: `apps/agent/config/testnet.json`. On testnet the stock tokens are test assets priced from live markets, with no backing and no redemption.
 
-## Before and during Agentic Markets
+## Built during Agentic Markets
 
-The event runs Dec 3 to Dec 10, 2026. Work started on Dec 1: the GitHub repo and the testnet accounts below were created that day, and the vault's books start on Dec 1.
+Groundwork started on Dec 1 and 2, before the event: the pricing engine, the testnet setup and a first web app. Everything below was built during the event.
 
-**Existed before the event (Dec 1 and 2):** the session clock engine, the quote engine with the closed-market spread, the testnet deployment (vault, cbUSD, eight stock tokens, cbLP, HCS decision tape), atomic fills, the LP vault, the risk loop and issuer rebalancing, the DeepSeek event-risk analyst, the MCP server, the spread calibration against two years of gaps, and a first web app.
-
-**Built during the event (Dec 3 onward):**
+**Built from Dec 3:**
 - **x402 on Hedera, both ways.** The desk sells its after-hours risk signal per call (verified and settled through the Blocky402 facilitator) and pays an x402 price oracle for its HBAR-USD price.
 - **HCS-14 identity** for the desk (a UAID with its profile on HCS) and an **hourly revenue and cost ledger published to HCS**.
 - **Books:** what the desk earned (spread, signal sales) and spent (network fees, market data, inference, issuer fees), per period, with the HCS entries.

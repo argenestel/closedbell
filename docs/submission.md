@@ -60,9 +60,9 @@ Books on Dec 8: operating result about +$93 (spread $94.81 plus signal sales, le
 
 Extra points it covers: live data (market feeds, headlines, earnings dates, the real opening gap); guardrails (12.5% per stock and 60% total caps in code, 2% daily loss stop, pause before the open, raises over $400 wait for a person); decision audit trail on HCS topic `0.0.11684073`; multi-agent (a four-model panel with majority rule, plus the risk loop and position agent); pays for its own data over x402; HCS-14 identity.
 
-## Before and during the event
+## Before the event
 
-The README section "Before and during Agentic Markets" lists what existed on Dec 1 and 2 and what was built from Dec 3. Paste the same disclosure if the form asks about prior work.
+If the form asks about prior work: groundwork started on Dec 1 and 2 (the pricing engine, the testnet setup and a first web app); everything else was built during the event. The README says the same.
 
 ## Open items before submitting
 
