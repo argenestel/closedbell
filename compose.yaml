@@ -25,8 +25,8 @@ services:
     pids_limit: 256
     restart: unless-stopped
 
-  # Test traders the team runs on testnet (apps/agent/scripts/setup-bots.ts creates them): they trade against
-  # the desk through the public SDK and the app labels their trades. Gets only the traders' own keys.
+  # Test traders the team runs on Base Sepolia: wallets listed under "bots" in the network config that trade
+  # against the desk through the public SDK; the app labels their trades. Gets only the traders' own keys.
   #   docker compose --profile traders up -d traders
   traders:
     profiles: [traders]
@@ -34,7 +34,7 @@ services:
     command: ["node", "--import", "tsx", "src/bots/traders.ts"]
     environment:
       DESK_URL: http://desk:8787
-      HEDERA_NETWORK: testnet
+      NETWORK: base-sepolia
     env_file: [apps/agent/.env.traders]
     depends_on: [desk]
     read_only: true
