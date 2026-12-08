@@ -9,6 +9,7 @@ import { EarnSteps, WeekStrip } from "./viz";
 import { NAMES } from "./names";
 import { linkProps, navigate } from "./route";
 import { useLive, useNow } from "./useLive";
+import { Scene } from "./scene";
 
 const change = (r: SessionReport) => (r.reference.previousClose ? ((r.reference.price - r.reference.previousClose) / r.reference.previousClose) * 100 : null);
 
@@ -22,20 +23,6 @@ const ago = (iso: string, now: number) => {
   const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
   return m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
-
-/** A painted scene from art/, served as WebP with a smaller file for phones. */
-function Scene({ name, alt, position = "center", className }: { name: string; alt: string; position?: string; className?: string }) {
-  return (
-    <img
-      src={`/art/${name}-1600.webp`}
-      srcSet={`/art/${name}-800.webp 800w, /art/${name}-1600.webp 1600w`}
-      sizes="(min-width: 1024px) 70vw, 100vw"
-      alt={alt}
-      className={cn("absolute inset-0 size-full object-cover", className)}
-      style={{ objectPosition: position }}
-    />
-  );
-}
 
 const Arrow = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -176,12 +163,12 @@ export function Landing() {
       </header>
 
       <section className="relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]" aria-label="ClosedBell">
-        <Scene name="hero" alt="A robot runs a lit street stall at dusk beside the closed stock exchange" position="80% center" />
+        <div className="parallax absolute inset-0"><Scene name="hero" alt="A robot runs a lit street stall at dusk beside the closed stock exchange" position="80% center" className="scene-drift" /></div>
         <div className="absolute inset-0 bg-gradient-to-b from-[#1b2550]/45 via-transparent to-transparent" aria-hidden="true" />
         <div className="relative mx-auto flex h-full max-w-[1320px] flex-col px-5 pt-36 sm:pt-40">
-          <h1 className="hero-title max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]">Trade stocks after the bell.</h1>
-          <p className="hero-title mt-5 max-w-[40ch] text-lg text-white/90">Tokenized US stocks on weekends, holidays and overnight. Settled on Hedera.</p>
-          <div className="mt-8 flex flex-wrap gap-3">
+          <h1 className="hero-title rise max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]">Trade stocks after the bell.</h1>
+          <p className="hero-title rise mt-5 max-w-[40ch] text-lg text-white/90" style={{ ["--i" as string]: 1 }}>Tokenized US stocks on weekends, holidays and overnight. Settled on Hedera.</p>
+          <div className="rise mt-8 flex flex-wrap gap-3" style={{ ["--i" as string]: 2 }}>
             <a className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#14161b] no-underline shadow-sm hover:bg-white/90" {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading <Arrow /></a>
             <a className="glass inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold no-underline" {...linkProps("/vault")}>Earn from trades</a>
           </div>
@@ -189,8 +176,8 @@ export function Landing() {
           {/* The live quote rests on the wet street, left of the stall. */}
           <a
             {...linkProps(sym ? `/trade/${sym}` : "/trade")}
-            style={moveStyle(ch == null ? null : ch >= 0)}
-            className="glass mt-auto mb-24 hidden w-[340px] rounded-[22px] p-5 no-underline transition-transform hover:-translate-y-0.5 md:block"
+            style={{ ...moveStyle(ch == null ? null : ch >= 0), ["--i" as string]: 3 }}
+            className="glass rise mt-auto mb-24 hidden w-[340px] rounded-[22px] p-5 no-underline transition-transform hover:-translate-y-0.5 md:block"
           >
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-sm font-semibold">{sym ? `m${sym}` : "Loading"} <span className="font-normal opacity-65">{sym ? NAMES[sym] : ""}</span></p>
@@ -205,8 +192,8 @@ export function Landing() {
             </div>
           </a>
 
-          <a href="#night" className="glass absolute bottom-7 left-1/2 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-medium whitespace-nowrap no-underline">
-            <span className={cn("size-2 rounded-full", open ? "bg-up" : "bg-[#f3b54a]")} aria-hidden="true" />
+          <a href="#night" style={{ ["--i" as string]: 4 }} className="glass rise absolute bottom-7 left-1/2 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-medium whitespace-nowrap no-underline">
+            <span className={cn("live-dot size-2 rounded-full", open ? "bg-up" : "bg-[#f3b54a]")} aria-hidden="true" />
             <span className="max-w-[70vw] truncate">{status}</span>
           </a>
         </div>
@@ -229,7 +216,7 @@ export function Landing() {
                   onClick={() => setChapter(c.key)}
                   onMouseEnter={() => matchMedia("(hover: hover) and (min-width: 1024px)").matches && setChapter(c.key)}
                 >
-                  <Scene name={c.scene} alt={c.alt} position={c.position} />
+                  <Scene name={c.scene} alt={c.alt} position={c.position} className="scene-drift" />
                   <div className="absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/35 to-transparent" aria-hidden="true" />
                   <div className="relative flex h-full flex-col p-5 sm:p-6">
                     <button
@@ -240,8 +227,8 @@ export function Landing() {
                     >
                       <span className="opacity-50 tabular-nums">{i + 1}</span>{c.step}
                     </button>
-                    <h3 className={cn("hero-title mt-4 max-w-[18ch] text-[30px] leading-[1.1] font-medium tracking-[-0.02em] text-white sm:text-[38px]", !active && "lg:hidden")}>{c.title}</h3>
-                    <div className={cn("glass mt-auto w-full max-w-[420px] rounded-[20px] p-5", c.right && "lg:ml-auto", !active && "lg:hidden")}>{c.card}</div>
+                    <h3 className={cn("hero-title rise mt-4 max-w-[18ch] text-[30px] leading-[1.1] font-medium tracking-[-0.02em] text-white sm:text-[38px]", !active && "lg:hidden")}>{c.title}</h3>
+                    <div style={{ ["--i" as string]: 1 }} className={cn("glass rise mt-auto w-full max-w-[420px] rounded-[20px] p-5", c.right && "lg:ml-auto", !active && "lg:hidden")}>{c.card}</div>
                   </div>
                 </article>
               );

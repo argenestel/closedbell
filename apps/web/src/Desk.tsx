@@ -200,7 +200,7 @@ export default function Desk({ page, routeSymbol }: { page: Page; routeSymbol?: 
           <footer className="hidden border-t md:block">
             <div className="mx-auto flex max-w-[1200px] items-center justify-between px-5 py-6 text-sm text-muted-foreground">
               <a {...linkProps("/how")} className="flex items-center gap-2 no-underline hover:text-foreground">
-                <span className={cn("size-2 rounded-full", lastTick && now.getTime() - Date.parse(lastTick) < 120_000 ? "bg-up" : "bg-warn")} />
+                <span className={cn("live-dot size-2 rounded-full", lastTick && now.getTime() - Date.parse(lastTick) < 120_000 ? "bg-up" : "bg-warn")} />
                 {lastTick ? `Desk agent ${now.getTime() - Date.parse(lastTick) < 120_000 ? "running" : "not checking in"}, last check ${duration(Math.max(60_000, now.getTime() - Date.parse(lastTick)))} ago.` : "Desk agent status loading."}
                 <span className="hidden lg:inline">{network === "mainnet" ? "Hedera mainnet." : "Hedera testnet, test tokens."}</span>
               </a>

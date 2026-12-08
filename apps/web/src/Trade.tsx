@@ -13,7 +13,8 @@ import { useOutcome, WhatIf } from "./WhatIf";
 import { OnchainLine } from "./Oracle";
 import { OpenOrdersList } from "./OpenOrders";
 import { openEstimate } from "./outcome";
-import { useLive } from "./useLive";
+import { useLive, useNow } from "./useLive";
+import { SceneCard, sceneFor } from "./scene";
 import { linkProps } from "./route";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
@@ -160,6 +161,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
   const dayUsd = shown != null && prev ? shown - prev : null;
   const up = dayPct == null ? null : dayPct >= 0;
   const nextOpen = report?.nextCashChange?.opens ? report.nextCashChange.at : null;
+  const now = useNow(60_000);
+  const scene = useMemo(() => sceneFor(now, open), [now, open]);
   const price = q?.ok ? (side === "buy" ? q.ask : q.bid) : null;
 
   // Orders for the open: offered only while the exchange is closed. Estimates assume an unchanged open.
@@ -279,7 +282,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
     <div style={moveStyle(up)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
       <div className="min-w-0">
         {!seenGuide && (
-          <div className="mb-8 flex items-center justify-between gap-4 rounded-2xl bg-secondary px-5 py-4">
+          <div className="mb-4 flex items-center justify-between gap-4 rounded-[18px] bg-secondary px-5 py-4">
             <p className="text-[15px]"><b>New here?</b> <span className="text-muted-foreground">See how after-hours prices, break-even and settlement work, in two minutes.</span></p>
             <span className="flex shrink-0 items-center gap-4 text-sm font-bold">
               <a {...linkProps("/how")} onClick={dismissGuide} className="text-move no-underline hover:underline">How it works</a>
@@ -287,13 +290,17 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
             </span>
           </div>
         )}
-        <p className="text-sm font-semibold text-muted-foreground">{NAMES[symbol]}</p>
-        <h1 className="mt-1 text-[44px] leading-none font-bold tracking-tight">{shown != null ? <Num value={shown} /> : "—"}</h1>
-        <Change className="mt-2" value={dayUsd} pct={dayPct} label={scrub ? etTime(new Date(scrub.t).toISOString()) : open ? "Today" : "Last session"} />
-        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-          {open ? <Sun className="size-3.5" /> : <Moon className="size-3.5 text-night" />}
-          {open ? "Market open, live price" : <>{report?.venue?.open ? "Overnight session" : "After hours"}. Last price the desk saw {report ? `${age(report.reference.ageSec)} ago` : ""}{nextOpen ? `, live again ${etTime(nextOpen)}` : ""}</>}
-        </p>
+        <SceneCard scene={scene} className="h-[300px] sm:h-[340px]">
+            <p className="glass rise flex w-fit max-w-full items-center gap-1.5 rounded-[14px] px-3 py-1.5 text-[13px] font-medium">
+              {open ? <Sun className="size-3.5 shrink-0" /> : <Moon className="size-3.5 shrink-0 text-night" />}
+              <span>{open ? "Market open, live price" : <>{report?.venue?.open ? "Overnight session" : "After hours"}. Last price the desk saw {report ? `${age(report.reference.ageSec)} ago` : ""}{nextOpen ? `, live again ${etTime(nextOpen)}` : ""}</>}</span>
+            </p>
+            <div className="rise" style={{ ["--i" as string]: 1 }}>
+              <p className="hero-title text-[15px] font-medium text-white/85">m{symbol}, {NAMES[symbol]}</p>
+              <h1 className="hero-title mt-1 text-[48px] leading-none font-medium tracking-[-0.02em] text-white sm:text-[56px]">{shown != null ? <Num value={shown} /> : "—"}</h1>
+              <div className="glass rise mt-3 inline-flex rounded-full px-3 py-1 text-sm" style={{ ["--i" as string]: 2 }}><Change value={dayUsd} pct={dayPct} label={scrub ? etTime(new Date(scrub.t).toISOString()) : open ? "Today" : "Last session"} /></div>
+            </div>
+        </SceneCard>
 
         <div className="mt-8">
           <LineChart points={points} height={280} reference={prev} held={!open} onHover={setScrub} timeLabel={(t) => etTime(new Date(t).toISOString())} label={`m${symbol} price, last ${range}`} />
@@ -372,7 +379,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
 
       {/* Order card */}
       <aside id="order" className="scroll-mt-20 lg:sticky lg:top-24 lg:self-start">
-        <div className="rounded-2xl border p-6 shadow-[0_8px_30px_rgb(0_0_0/0.06)]">
+        <div className="rise rounded-[22px] border bg-card p-6 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 1 }}>
           <AnimatePresence mode="wait" initial={false}>
             {step === "edit" && (
               <motion.div key="edit" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={SPRING.panel}>
@@ -501,8 +508,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
           </AnimatePresence>
         </div>
 
-        <div className="mt-6 rounded-2xl border">
-          <p className="border-b px-5 py-3.5 font-bold">Stocks</p>
+        <div className="mt-6 overflow-hidden rounded-[22px] border bg-card">
+          <p className="border-b px-5 py-3.5 font-semibold">Stocks</p>
           <ul>
             {reports.map((r) => {
               const pc = r.reference.previousClose ? ((r.reference.price - r.reference.previousClose) / r.reference.previousClose) * 100 : null;
@@ -510,7 +517,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                 <li key={r.symbol}>
                   <button onClick={() => onSymbol(r.symbol)} className={cn("flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-accent", r.symbol === symbol && "bg-accent")}>
                     <span><span className="block font-semibold">m{r.symbol}</span><span className="block text-xs text-muted-foreground">{NAMES[r.symbol]}</span></span>
-                    <span className={cn("min-w-[76px] rounded-lg px-2 py-1 text-center text-sm font-semibold tabular-nums", pc == null ? "bg-secondary" : pc >= 0 ? "bg-up/12 text-up" : "bg-down/12 text-down")}>
+                    <span className={cn("min-w-[76px] rounded-full px-2.5 py-1 text-center text-sm font-semibold tabular-nums", pc == null ? "bg-secondary" : pc >= 0 ? "bg-up/12 text-up" : "bg-down/12 text-down")}>
                       ${r.reference.price.toFixed(2)}
                     </span>
                   </button>

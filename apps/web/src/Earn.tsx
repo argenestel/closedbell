@@ -3,6 +3,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { SceneCard, VAULT_SCENE } from "./scene";
 import { api, type VaultEarnings, type VaultNav } from "./api";
 import { LineChart } from "./chart";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
@@ -124,10 +125,17 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
   return (
     <div style={moveStyle(ret == null ? null : ret >= 0 || (e?.fees.apr ?? 0) >= 0)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
       <div className="min-w-0">
-        <p className="text-sm font-semibold text-muted-foreground">Vault fee yield</p>
-        <h1 className={cn("mt-1 text-[44px] leading-none font-bold tracking-tight", (e?.fees.apr ?? 0) < 0 && "text-down")}>{e ? pct(e.fees.apr) : "—"} <span className="text-xl font-semibold text-muted-foreground">a year</span></h1>
-        <p className="mt-2 text-[15px] font-semibold">Share price <span className="tabular-nums">{navPs ? `$${navPs.toFixed(4)}` : "—"}</span></p>
-        <Change pct={ret != null ? ret * 100 : null} label="since launch at $1.00" />
+        <SceneCard scene={VAULT_SCENE} className="h-[300px] sm:h-[340px]">
+          <p className="glass rise ml-auto w-fit max-w-full rounded-[14px] px-3 py-1.5 text-[13px] font-medium">Every trade's spread goes into the vault</p>
+          <div className="rise ml-auto text-right" style={{ ["--i" as string]: 1 }}>
+            <p className="hero-title text-[15px] font-medium text-white/85">Vault fee yield</p>
+            <h1 className="hero-title mt-1 text-[48px] leading-none font-medium tracking-[-0.02em] text-white sm:text-[56px]">{e ? pct(e.fees.apr) : "—"} <span className="text-xl text-white/80">a year</span></h1>
+            <div className="glass rise mt-3 inline-flex items-center gap-3 rounded-full px-3.5 py-1 text-sm" style={{ ["--i" as string]: 2 }}>
+              <span>Share price <b className="tabular-nums">{navPs ? `$${navPs.toFixed(4)}` : "—"}</b></span>
+              <Change pct={ret != null ? ret * 100 : null} label="since $1.00" />
+            </div>
+          </div>
+        </SceneCard>
 
         <div className="mt-8">
           {history.length >= 2 ? <LineChart points={history} height={220} reference={1} held={false} gapMs={6 * 3_600_000} timeLabel={(t) => localDateTime(new Date(t).toISOString())} label="Vault share price over time" /> : earnings.error ? <Empty>Share price history is unavailable right now.</Empty> : <RowsSkeleton rows={6} />}
@@ -167,7 +175,7 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
         </button>
       )}
       <aside id="deposit" className="scroll-mt-20 lg:sticky lg:top-24 lg:self-start">
-        <div className="rounded-2xl border p-6 shadow-[0_8px_30px_rgb(0_0_0/0.06)]">
+        <div className="rise rounded-[22px] border bg-card p-6 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 1 }}>
           <AnimatePresence mode="wait" initial={false}>
             {step === "edit" && (
               <motion.div key="edit" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={SPRING.panel}>

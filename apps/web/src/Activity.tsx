@@ -2,10 +2,11 @@ import { botName } from "./bots";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { LOG_SCENE, SceneCard } from "./scene";
 import { api, type NetworkInfo, type PnlSummary } from "./api";
 import { fillEdge, hashscanTx, type Fill } from "./fills";
 import { localDateTime } from "./format";
-import { Empty, ExtLink, money, moveStyle, RowsSkeleton, Section, short, Stats } from "./kit";
+import { Empty, ExtLink, money, moveStyle, RowsSkeleton, Section, short } from "./kit";
 import { NAMES } from "./names";
 import { OnchainPrices } from "./Oracle";
 import { ReportCardSection } from "./ReportCard";
@@ -359,15 +360,22 @@ export function Activity({ pnl, net, network, onOpenFill }: { pnl: PnlSummary | 
   const fmt = metric === "trades" ? (v: number) => `${v} trade${v === 1 ? "" : "s"}` : (v: number) => money(v, metric === "volume" ? 0 : 2);
   return (
     <div style={moveStyle(true)} className="max-w-5xl">
-      <h1 className="text-[32px] font-bold tracking-tight">Activity</h1>
-      <div className="mt-4">
-        <Stats cols={4} items={[
-          { k: "Trades", v: pnl ? fills.length : "—" },
-          { k: "Volume", v: pnl ? money(volume, 0) : "—" },
-          { k: "Vault kept", v: pnl ? <span className="text-up">{money(pnl.spreadEarnedUsd)}</span> : "—" },
-          { k: "Agents paid for signals", v: pnl ? pnl.serviceSales : "—" },
-        ]} />
-      </div>
+      <SceneCard scene={LOG_SCENE} sizes="(min-width: 1024px) 1024px, 100vw" className="min-h-[340px] sm:h-[380px]">
+        <p className="glass rise w-fit max-w-full rounded-[14px] px-3 py-1.5 text-[13px] font-medium">Every trade and every AI call, newest first</p>
+        <div>
+          <h1 className="hero-title rise text-[44px] leading-none font-medium tracking-[-0.02em] text-white sm:text-[56px]" style={{ ["--i" as string]: 1 }}>Activity</h1>
+          <dl className="glass rise mt-4 grid grid-cols-2 gap-x-6 gap-y-3 rounded-[18px] px-5 py-4 sm:max-w-[640px] sm:grid-cols-4" style={{ ["--i" as string]: 2 }}>
+            {[
+              { k: "Trades", v: pnl ? fills.length : "—" },
+              { k: "Volume", v: pnl ? money(volume, 0) : "—" },
+              { k: "Vault kept", v: pnl ? <span className="text-up">{money(pnl.spreadEarnedUsd)}</span> : "—" },
+              { k: "Signals sold", v: pnl ? pnl.serviceSales : "—" },
+            ].map((x) => (
+              <div key={x.k}><dt className="text-[13px] opacity-70">{x.k}</dt><dd className="text-[22px] leading-tight font-semibold tracking-tight tabular-nums">{x.v}</dd></div>
+            ))}
+          </dl>
+        </div>
+      </SceneCard>
 
       <Section title="Trading" right={<Toggle label="Charts show" value={metric} onChange={setMetric} options={[{ v: "volume", l: "Volume" }, { v: "kept", l: "Kept" }, { v: "trades", l: "Trades" }]} />}>
         {pnl ? (
