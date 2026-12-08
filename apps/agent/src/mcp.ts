@@ -99,17 +99,16 @@ export async function closedbellQuote(args: QuoteArgs): Promise<ToolResult> {
 }
 
 export async function closedbellTrade(args: QuoteArgs): Promise<ToolResult> {
-  const accountId = process.env.CLOSEDBELL_ACCOUNT_ID?.trim();
   const privateKey = process.env.CLOSEDBELL_PRIVATE_KEY?.trim();
-  if (!accountId || !privateKey) {
+  if (!privateKey) {
     return text(
       {
         error: "trading is not configured on this MCP server",
-        missing: [!accountId && "CLOSEDBELL_ACCOUNT_ID", !privateKey && "CLOSEDBELL_PRIVATE_KEY"].filter(Boolean),
+        missing: ["CLOSEDBELL_PRIVATE_KEY"],
         howToGetAnAccount: [
-          "Create a testnet taker account: pnpm --filter @closedbell/agent account:create",
-          "Fund it with test cbUSD using closedbell_faucet (or POST /api/faucet) with the new account id.",
-          "Set CLOSEDBELL_ACCOUNT_ID=0.0.x and CLOSEDBELL_PRIVATE_KEY=<its testnet ECDSA key> in the MCP server's environment, then restart it.",
+          "Make a fresh Base Sepolia key for this agent (for example `cast wallet new`). It needs no ETH: the desk pays the gas.",
+          "Fund its address with test cbUSD using closedbell_faucet (or POST /api/faucet).",
+          "Set CLOSEDBELL_PRIVATE_KEY=<that key> in the MCP server's environment, then restart it.",
         ],
         note: "Testnet only. The key never leaves this process and is never logged.",
       },
@@ -117,7 +116,7 @@ export async function closedbellTrade(args: QuoteArgs): Promise<ToolResult> {
     );
   }
   try {
-    const client = new ClosedBellClient({ baseUrl: deskUrl(), accountId, privateKey });
+    const client = new ClosedBellClient({ baseUrl: deskUrl(), privateKey });
     const result = await client.trade(args.symbol, args.side, args.sizeUsd);
     return text(result, !result.ok);
   } catch (err) {
@@ -143,11 +142,11 @@ export async function closedbellAnalyst(): Promise<ToolResult> {
   return result;
 }
 
-export async function closedbellFaucet(args: { accountId: string }): Promise<ToolResult> {
+export async function closedbellFaucet(args: { address: string }): Promise<ToolResult> {
   return (
     await request("/api/faucet", {
       method: "POST",
-      body: JSON.stringify({ account: args.accountId }),
+      body: JSON.stringify({ address: args.address }),
     })
   ).result;
 }
@@ -184,8 +183,8 @@ export function createServer(): McpServer {
     {
       title: "ClosedBell trade",
       description:
-        "Quote, prepare, verify and sign a fill, then settle it atomically on Hedera testnet with the configured " +
-        "taker account. Requires CLOSEDBELL_ACCOUNT_ID and CLOSEDBELL_PRIVATE_KEY. Testnet only.",
+        "Quote, sign a permit for exactly what the quote charges, and settle the trade in one transaction on Base " +
+        "Sepolia with the configured key (the desk pays the gas). Requires CLOSEDBELL_PRIVATE_KEY. Testnet only.",
       inputSchema: { symbol: SymbolSchema, side: SideSchema, sizeUsd: SizeSchema },
     },
     async (args) => closedbellTrade(args),
@@ -218,9 +217,9 @@ export function createServer(): McpServer {
     {
       title: "ClosedBell test faucet",
       description:
-        "Send a one-time test drip of cbUSD (test dollars) to a Hedera testnet account so it can trade. Testnet only.",
+        "Send a daily test drip of 1,000 cbUSD (test dollars) to a Base Sepolia address so it can trade. Testnet only.",
       inputSchema: {
-        accountId: z.string().regex(/^0\.0\.\d+$/).describe("Hedera account id to fund, e.g. 0.0.12345."),
+        address: z.string().regex(/^0x[0-9a-fA-F]{40}$/).describe("Address to fund, e.g. 0x1234…"),
       },
     },
     async (args) => closedbellFaucet(args),

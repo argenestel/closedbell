@@ -18,18 +18,16 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { deskAccountId, env, executionBlocked, networkConfig } from "./config.js";
-import { deskBalanceHbar, HASHSCAN } from "./hedera/client.js";
-import { readTape } from "./hedera/hcs.js";
+import { addressUrl, CHAIN, operatorBalanceEth, permitRequest, txUrl } from "./base/chain.js";
+import { readTape, readTopic } from "./base/notes.js";
 import { sessionReport } from "./market/clocks.js";
-import { hederaStocks } from "./market/hedera-stocks.js";
 import { priceHistory, referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
-import { listPools } from "./saucerswap/index.js";
 import { deskStatus, liveQuote, markedBook } from "./dealer/desk.js";
-import { pnlSummary } from "./dealer/pnl.js";
-import { confirmFill, prepareFill, submitFill } from "./dealer/fill.js";
+import { bookGas, pnlSummary } from "./dealer/pnl.js";
+import { pullFill, type SignedPermit } from "./dealer/fill.js";
 import { walletRoutes } from "./wallet/routes.js";
 import { startNavHistory, vaultEarnings } from "./vault/earnings.js";
-import { confirmDeposit, confirmWithdraw, depositInstructions, vaultSummary, withdrawInstructions } from "./vault/index.js";
+import { pullDeposit, vaultSummary } from "./vault/index.js";
 import { lastRiskTick, riskEvents, startRiskLoop } from "./dealer/risk.js";
 import { analystSummary, runAnalyst, startAnalystLoop } from "./dealer/analyst.js";
 import { decideApproval, positionSummary, startPositionAgent } from "./dealer/position-agent.js";
@@ -42,11 +40,9 @@ import { drip } from "./faucet.js";
 import { z } from "zod";
 import { signalPaywall, recentSales } from "./x402/sell.js";
 import { recentSpends, spentToday } from "./x402/spend.js";
-import { hbarUsd, lastHbarPrice } from "./x402/hbar.js";
 import { x402Settings, X402_NETWORK } from "./x402/config.js";
 import { deskProfile } from "./identity.js";
-import { lastLedgerEntry, startLedgerLoop } from "./dealer/ledger-hcs.js";
-import { readTopic } from "./hedera/hcs.js";
+import { lastLedgerEntry, startLedgerLoop } from "./dealer/ledger.js";
 
 const app = new Hono();
 app.use("/api/*", cors());
@@ -57,12 +53,13 @@ app.get("/api/desk", async (c) => {
   const accountId = deskAccountId() ?? null;
   return c.json({
     name: "ClosedBell",
-    network: env.HEDERA_NETWORK,
-    evmAddress: env.DESK_EVM_ADDRESS ?? null,
+    network: env.NETWORK,
+    chainId: CHAIN.chainId,
+    vault: accountId,
     accountId,
-    balanceHbar: await deskBalanceHbar(),
-    hcsTopicId: env.HCS_TOPIC_ID ?? null,
-    hashscan: accountId ? HASHSCAN(`account/${accountId}`) : null,
+    operator: networkConfig()?.operator ?? null,
+    gasEth: await operatorBalanceEth().catch(() => null),
+    explorer: accountId ? addressUrl(accountId) : null,
     analyst: env.LLM_API_KEY ? env.LLM_MODEL : env.LLM_FALLBACK_API_KEY ? env.LLM_FALLBACK_MODEL ?? "off" : "off",
     referenceSource: referenceStatus().pythConfigured && referenceStatus().pythEquityEntitled ? "pyth" : "yahoo-unofficial",
     pyth: referenceStatus(),
@@ -115,18 +112,6 @@ app.get("/api/market", async (c) => {
   return c.json(out);
 });
 
-// The real Robinhood stock tokens on Hedera mainnet and the one pool that trades any of them.
-app.get("/api/hedera-stocks", async (c) => {
-  try {
-    return c.json(await cachedView("hedera-stocks", 10 * 60_000, () => {
-      const prices = Object.fromEntries([...lastGoodReport.entries()].map(([sym, r]) => [sym, (r as { reference: { price: number } }).reference.price]));
-      return hederaStocks(prices, lastHbarPrice()?.usd ?? null);
-    }));
-  } catch (e) {
-    return c.json({ error: e instanceof Error ? e.message : String(e) }, 502);
-  }
-});
-
 app.get("/api/market/:symbol", async (c) => {
   const s = c.req.param("symbol").toUpperCase() as Symbol;
   if (!SYMBOLS.includes(s)) return c.json({ error: "unknown symbol" }, 404);
@@ -143,14 +128,14 @@ app.get("/api/history/:symbol", async (c) => {
   }
 });
 
-app.get("/api/tape", async (c) => c.json({ hcs: await readTape(50) }));
+app.get("/api/tape", async (c) => c.json({ notes: await readTape(50) }));
 
 /** Public network config: token and account ids (no secrets). */
 app.get("/api/network", (c) => {
   const cfg = networkConfig();
   if (!cfg) return c.json({ error: "network not set up" }, 503);
   return c.json({
-    network: cfg.network, vault: cfg.vault, hcsTopic: cfg.hcsTopic, ledgerTopic: cfg.ledgerTopic, identityTopic: cfg.identityTopic, tokens: cfg.tokens,
+    network: cfg.network, chainId: cfg.chainId, explorer: CHAIN.explorer, vault: cfg.vault, operator: cfg.operator, oracle: cfg.oracle ?? null, tokens: cfg.tokens,
     bots: cfg.bots ?? [],
     execution: executionBlocked(cfg) ? "off" : "on",
   });
@@ -158,7 +143,7 @@ app.get("/api/network", (c) => {
 
 app.get("/api/account/:id", async (c) => {
   const id = c.req.param("id");
-  if (!/^0\.0\.\d+$/.test(id)) return c.json({ error: "enter an account id like 0.0.12345" }, 400);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(id)) return c.json({ error: "enter an address like 0x1234…" }, 400);
   try {
     return c.json(await balancesOf(id));
   } catch (err) {
@@ -167,8 +152,8 @@ app.get("/api/account/:id", async (c) => {
 });
 
 app.post("/api/faucet", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { account?: string };
-  const res = await drip(String(body.account ?? ""));
+  const body = (await c.req.json().catch(() => ({}))) as { account?: string; address?: string };
+  const res = await drip(String(body.address ?? body.account ?? ""));
   return c.json(res, res.ok ? 200 : 400);
 });
 
@@ -180,29 +165,50 @@ app.get("/api/pnl", (c) => {
   }
 });
 
-const FillPrepare = z.object({ quoteId: z.string().uuid(), taker: z.string().regex(/^0\.0\.\d+$/) });
-const FillSubmit = z.object({ quoteId: z.string().uuid(), signedTx: z.string().min(16) });
-const FillConfirm = z.object({ quoteId: z.string().uuid(), transactionId: z.string().min(8) });
+const Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+const PermitAsk = z.object({ owner: Address, token: z.string().min(2).max(8), units: z.string().regex(/^\d{1,40}$/) });
+const FillBody = z.object({
+  quoteId: z.string().uuid(),
+  taker: Address,
+  sellUnits: z.string().regex(/^\d{1,30}$/).optional(),
+  permit: z.object({ signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/), value: z.string().regex(/^\d{1,40}$/), deadline: z.number().int().positive() }),
+});
 
-app.post("/api/fill/prepare", async (c) => {
-  const b = FillPrepare.safeParse(await c.req.json().catch(() => null));
-  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, taker}" }, 400);
-  const r = await prepareFill(b.data.quoteId, b.data.taker);
+/** The EIP-712 permit an agent signs so the desk can pull exactly `units` of a token for one trade. */
+app.post("/api/permit", async (c) => {
+  const b = PermitAsk.safeParse(await c.req.json().catch(() => null));
+  const cfg = networkConfig();
+  if (!b.success || !cfg) return c.json({ error: "send {owner, token: \"usd\" | SYMBOL, units}" }, 400);
+  const t = b.data.token === "usd" ? cfg.tokens.usd : cfg.tokens.stocks[b.data.token.toUpperCase()];
+  if (!t) return c.json({ error: "unknown token" }, 400);
+  const deadline = Math.floor(Date.now() / 1000) + 20 * 60;
+  return c.json({ value: b.data.units, deadline, typedData: await permitRequest(t.id, b.data.owner, BigInt(b.data.units), deadline) });
+});
+
+/** Settle a firm quote for an agent that signed a permit for what it pays. The desk pays the gas. */
+app.post("/api/fill", async (c) => {
+  const b = FillBody.safeParse(await c.req.json().catch(() => null));
+  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, taker, permit: {signature, value, deadline}, sellUnits?}" }, 400);
+  const r = await pullFill(b.data.quoteId, b.data.taker, { sellUnits: b.data.sellUnits ? BigInt(b.data.sellUnits) : undefined, permit: b.data.permit as SignedPermit });
   return c.json(r, r.ok ? 200 : 400);
 });
 
-app.post("/api/fill/submit", async (c) => {
-  const b = FillSubmit.safeParse(await c.req.json().catch(() => null));
-  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, signedTx}" }, 400);
-  const r = await submitFill(b.data.quoteId, b.data.signedTx);
-  return c.json(r, r.ok ? 200 : 400);
+const DepositBody = z.object({
+  lp: Address,
+  usdUnits: z.number().int().positive(),
+  permit: z.object({ signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/), value: z.string().regex(/^\d{1,40}$/), deadline: z.number().int().positive() }),
 });
 
-app.post("/api/fill/confirm", async (c) => {
-  const b = FillConfirm.safeParse(await c.req.json().catch(() => null));
-  if (!b.success) return c.json({ ok: false, reason: "send {quoteId, transactionId}" }, 400);
-  const r = await confirmFill(b.data.quoteId, b.data.transactionId);
-  return c.json(r, r.ok ? 200 : 400);
+/** Deposit for an agent that signed a cbUSD permit; it gets cbLP at the current value per share. */
+app.post("/api/vault/deposit", async (c) => {
+  const b = DepositBody.safeParse(await c.req.json().catch(() => null));
+  if (!b.success) return c.json({ ok: false, reason: "send {lp, usdUnits, permit: {signature, value, deadline}}" }, 400);
+  try {
+    const r = await pullDeposit(b.data.lp, b.data.usdUnits, b.data.permit as SignedPermit);
+    return c.json({ ...r, ok: true, txUrl: txUrl(r.txId) });
+  } catch (e) {
+    return c.json({ ok: false, reason: e instanceof Error ? e.message : String(e) }, 409);
+  }
 });
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -220,42 +226,6 @@ app.get("/api/vault/earnings", async (c) => {
     return c.json(await cachedView("earnings", 30_000, vaultEarnings));
   } catch (e) {
     return c.json({ ok: false, reason: reason(e) }, 502);
-  }
-});
-
-app.get("/api/vault/deposit", (c) => {
-  try {
-    return c.json(depositInstructions(c.req.query("account") ?? ""));
-  } catch (e) {
-    return c.json({ ok: false, reason: reason(e) }, 400);
-  }
-});
-
-app.get("/api/vault/withdraw", (c) => {
-  try {
-    return c.json(withdrawInstructions(c.req.query("account") ?? ""));
-  } catch (e) {
-    return c.json({ ok: false, reason: reason(e) }, 400);
-  }
-});
-
-app.post("/api/vault/deposit/confirm", async (c) => {
-  const { txId } = ((await c.req.json().catch(() => ({}))) ?? {}) as { txId?: unknown };
-  if (typeof txId !== "string") return c.json({ ok: false, reason: "send {txId}" }, 400);
-  try {
-    return c.json({ ok: true, ...(await confirmDeposit(txId)) });
-  } catch (e) {
-    return c.json({ ok: false, reason: reason(e) }, 400);
-  }
-});
-
-app.post("/api/vault/withdraw/confirm", async (c) => {
-  const { txId } = ((await c.req.json().catch(() => ({}))) ?? {}) as { txId?: unknown };
-  if (typeof txId !== "string") return c.json({ ok: false, reason: "send {txId}" }, 400);
-  try {
-    return c.json({ ok: true, ...(await confirmWithdraw(txId)) });
-  } catch (e) {
-    return c.json({ ok: false, reason: reason(e) }, 400);
   }
 });
 
@@ -283,28 +253,6 @@ app.post("/api/quote", async (c) => {
     return c.json(q, q.ok ? 200 : 409);
   } catch (err) {
     return c.json({ error: "quote unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
-  }
-});
-
-/** Mainnet SaucerSwap V2 pools, largest first (read-only, cached in the module). */
-app.get("/api/pools", async (c) => {
-  try {
-    const list = await listPools();
-    const pools = [...list.pools]
-      .sort((a, b) => (b.tvlUsd ?? 0) - (a.tvlUsd ?? 0))
-      .map((p) => ({
-        id: p.id,
-        contractId: p.contractId,
-        token0: { symbol: p.token0.symbol, id: p.token0.id, decimals: p.token0.decimals, priceUsd: p.token0.priceUsd ?? null },
-        token1: { symbol: p.token1.symbol, id: p.token1.id, decimals: p.token1.decimals, priceUsd: p.token1.priceUsd ?? null },
-        fee: p.fee,
-        price: p.spotPrice ?? null,
-        tvlUsd: p.tvlUsd ?? null,
-        volume24hUsd: p.volume24hUsd ?? null,
-      }));
-    return c.json(pools);
-  } catch (err) {
-    return c.json({ error: "pool data unavailable", reason: err instanceof Error ? err.message : String(err) }, 502);
   }
 });
 
@@ -367,25 +315,24 @@ app.get("/api/oracle/:symbol/history", async (c) => {
 });
 
 app.get("/api/x402", async (c) => {
-  const { signalTinybars, facilitatorUrl, hbarOracleUrl, maxDailyTinybars, maxPerPaymentTinybars } = x402Settings();
+  const { signalUnits, facilitatorUrl, ethOracleUrl, maxDailyUnits, maxPerPaymentUnits } = x402Settings();
   return c.json({
     enabled: Boolean(paywall),
     network: X402_NETWORK,
     facilitator: facilitatorUrl || null,
-    signal: { path: "/api/x402/signal/{symbol}", priceTinybars: signalTinybars.toString(), asset: "HBAR" },
-    hbarUsd: lastHbarPrice() ?? (await hbarUsd().catch(() => null)),
+    signal: { path: "/api/x402/signal/{symbol}", priceUnits: signalUnits.toString(), priceUsd: Number(signalUnits) / 1e6, asset: "USDC" },
     sales: recentSales(),
     spending: {
-      oracle: hbarOracleUrl === "off" ? null : hbarOracleUrl,
-      spentTodayTinybars: spentToday().toString(),
-      maxDailyTinybars: maxDailyTinybars.toString(),
-      maxPerPaymentTinybars: maxPerPaymentTinybars.toString(),
+      oracle: ethOracleUrl === "off" ? null : ethOracleUrl,
+      spentTodayUnits: spentToday().toString(),
+      maxDailyUnits: maxDailyUnits.toString(),
+      maxPerPaymentUnits: maxPerPaymentUnits.toString(),
       recent: recentSpends(),
     },
   });
 });
 
-// ---- identity (HCS-14 UAID) and the HCS revenue/cost ledger ----
+// ---- identity and the on-chain revenue/cost ledger ----
 const origin = (url: string) => new URL(url).origin;
 
 app.get("/api/identity", (c) => {
@@ -393,7 +340,7 @@ app.get("/api/identity", (c) => {
   return p ? c.json(p) : c.json({ error: "desk account not configured" }, 503);
 });
 
-/** Agent card for A2A-style discovery; `did` carries the HCS-14 UAID. */
+/** Agent card for A2A-style discovery; `did` carries the agent's UAID. */
 app.get("/.well-known/agent.json", (c) => {
   const base = process.env.PUBLIC_URL ?? origin(c.req.url);
   const p = deskProfile(base);
@@ -407,15 +354,14 @@ app.get("/.well-known/agent.json", (c) => {
     provider: { organization: "ClosedBell" },
     capabilities: { streaming: false },
     skills: p.services.map((s) => ({ id: s.name, name: s.name, description: `${s.description} (${s.payment})` })),
-    hedera: { account: p.account, nativeId: p.nativeId, topics: p.topics },
+    base: { chainId: CHAIN.chainId, desk: p.account, operator: p.operator, nativeId: p.nativeId, records: p.records },
   });
 });
 
 walletRoutes(app);
 
 app.get("/api/ledger", async (c) => {
-  const topic = networkConfig()?.ledgerTopic;
-  return c.json({ topic: topic ?? null, last: lastLedgerEntry(), entries: topic ? await readTopic(topic, 48) : [] });
+  return c.json({ contract: networkConfig()?.vault ?? null, event: "Note(\"ledger\", data)", last: lastLedgerEntry(), entries: await readTopic("ledger", 48) });
 });
 
 /** Agent discovery: a plain-text description of the desk for LLM agents. */
@@ -431,18 +377,15 @@ if (existsSync(webDist)) {
 
 // HOST=127.0.0.1 in production: only the local proxy (Caddy or Tailscale Funnel) should reach the agent.
 serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefined }, (info) => {
-  console.log(`ClosedBell desk on http://localhost:${info.port} (${env.HEDERA_NETWORK})`);
+  console.log(`ClosedBell desk on http://localhost:${info.port} (${env.NETWORK})`);
+  bookGas();
   const blocked = executionBlocked();
   if (blocked) console.log(`risk loop off: ${blocked}`);
   if (!blocked && process.env.RISK_LOOP !== "0") {
     startRiskLoop({ intervalMs: 30_000 });
     console.log("risk loop started (30s)");
-    // Buy the market HBAR-USD price over x402 (cached; refreshed every X402_ORACLE_REFRESH_MIN).
-    const refresh = () => void hbarUsd().then((p) => p && console.log(`HBAR-USD ${p.usd} (${p.source})`)).catch(() => {});
-    refresh();
-    setInterval(refresh, x402Settings().oracleRefreshMin * 60_000).unref();
     const account = deskAccountId();
-    if (account && networkConfig()?.ledgerTopic) startLedgerLoop(account);
+    if (account) startLedgerLoop(account);
     startNavHistory();
     if (startOracleLoop()) console.log("on-chain marks loop started");
     if (startOpenOrders()) console.log("orders for the open: executor started");

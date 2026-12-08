@@ -6,12 +6,12 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { env } from "../config.js";
 
-export interface Sale { at: string; payer: string; tinybars: string; txId: string; resource: string }
-export interface Spend { at: string; url: string; tinybars: string; txId: string | null; ok: boolean; reason?: string }
+export interface Sale { at: string; payer: string; units: string; txId: string; resource: string }
+export interface Spend { at: string; url: string; units: string; txId: string | null; ok: boolean; reason?: string }
 interface Log { sales: Sale[]; spends: Spend[] }
 
 const KEEP = 500;
-const path = resolve(import.meta.dirname, `../../data/x402-${env.HEDERA_NETWORK}.json`);
+const path = resolve(import.meta.dirname, `../../data/x402-${env.NETWORK}.json`);
 let log: Log | null = null;
 
 function load(): Log {
@@ -49,4 +49,4 @@ export const recentSales = () => load().sales.slice(-20).reverse();
 export const recentSpends = () => load().spends.slice(-20).reverse();
 const today = () => new Date().toISOString().slice(0, 10);
 export const spentToday = () =>
-  load().spends.filter((s) => s.ok && s.at.startsWith(today())).reduce((a, s) => a + BigInt(s.tinybars), 0n);
+  load().spends.filter((s) => s.ok && s.at.startsWith(today())).reduce((a, s) => a + BigInt(s.units), 0n);

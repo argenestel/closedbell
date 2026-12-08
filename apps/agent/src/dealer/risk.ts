@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deskAccountId, env, executionBlocked, networkConfig } from "../config.js";
-import { publish } from "../hedera/hcs.js";
+import { publish } from "../base/notes.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { markedBook, symbolRiskState, type MarkedBook, type SymbolRiskState } from "./desk.js";
 import { issuerSwap, ISSUER_FEE_BPS } from "./issuer.js";
 import { pctOf, recordExecution } from "./position-agent.js";
 import {
-  dailyRiskLimits, pnlSummary, recordPnlCost, refreshPnlCosts, releaseRiskTick,
+  dailyRiskLimits, pnlSummary, recordPnlCost, releaseRiskTick,
   riskCheckpoint, snapshotPnl, subscribePnl, tryAcquireRiskTick, updateRiskCheckpoint,
 } from "./pnl.js";
 
@@ -22,8 +22,8 @@ export interface Rebalance extends Awaited<ReturnType<typeof issuerSwap>> {
 }
 export interface RiskError { kind: "error"; at: string; reason: string; symbol?: Symbol }
 export type RiskEvent = (StateChange | Rebalance | RiskError) & { hcsTxId?: string };
-// Recent events survive restarts (the full history is on the HCS topic).
-const EVENTS_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../data/risk-events.json");
+// Recent events survive restarts (the full history is in the desk's notes on Base).
+const EVENTS_FILE = resolve(dirname(fileURLToPath(import.meta.url)), `../../data/risk-events-${env.NETWORK}.json`);
 const events: RiskEvent[] = (() => {
   if (process.env.NODE_TEST_CONTEXT) return [];
   try { return existsSync(EVENTS_FILE) ? (JSON.parse(readFileSync(EVENTS_FILE, "utf8")) as RiskEvent[]).slice(-100) : []; } catch { return []; }
@@ -52,13 +52,12 @@ const errorReason = (err: unknown) => {
 };
 
 async function announce(event: StateChange | Rebalance) {
-  // The envelope must fit in one HCS message including multibyte UTF-8 characters.
+  // Keep each note short.
   const payload = event.kind === "state"
     ? { action: event.kind, at: event.at, symbol: event.symbol, mode: event.mode, reason: event.reason.slice(0, 180), blockedSides: event.blockedSides }
     : { action: event.kind, at: event.at, symbol: event.symbol, side: event.side, tokens: event.tokens, cashUsd: event.cashUsd, txId: event.txId };
-  const result = await publish("risk", payload).catch(() => { throw new Error("Risk HCS submission failed"); });
-  if (result.offline || !result.txId) throw new Error("Risk HCS signing account or topic is unavailable");
-  recordPnlCost(result.txId, "hedera", 0.00025); // estimate; replaced by the mirror-node fee on the next tick
+  const result = await publish("risk", payload).catch(() => { throw new Error("risk note failed to post"); });
+  if (result.offline || !result.txId) throw new Error("the desk can't post notes (operator key or config missing)");
   return result.txId;
 }
 
@@ -100,13 +99,9 @@ async function tick({ now }: RiskTickOptions = {}) {
   const cfg = networkConfig();
   const blocked = executionBlocked(cfg);
   if (blocked || !cfg) throw new Error(`Risk loop can't run: ${blocked}`);
-  if (deskAccountId() !== cfg.vault || env.HCS_TOPIC_ID !== cfg.hcsTopic || !cfg.hcsTopic) {
-    throw new Error("Risk publication requires the configured vault and topic");
-  }
   const owner = `${process.pid}:${randomUUID()}`;
   if (!tryAcquireRiskTick(owner)) throw new Error("Another process is running a risk tick");
   try {
-    const costs = await refreshPnlCosts(cfg.vault);
     const ctx = await markedBook({ fresh: true, now });
     const at = (now ?? new Date()).toISOString();
     snapshotPnl(ctx.bookValueUsd);
@@ -124,7 +119,6 @@ async function tick({ now }: RiskTickOptions = {}) {
     for (const event of pendingAnnouncements.values()) await publishRebalance(event);
     const rebalances: Rebalance[] = [];
     const errors: RiskError[] = [];
-    if (costs.reason) errors.push({ kind: "error", at, reason: `costs: ${costs.reason}` });
     let cashUsd = ctx.book.cashUsd;
     // Free up cash before sizing purchases. Each atomic swap rechecks the live issuer window.
     for (const side of ["redeem", "mint"] as const) {
@@ -134,7 +128,7 @@ async function tick({ now }: RiskTickOptions = {}) {
         const order = wanted;
         try {
           const result = await issuerSwap(order);
-          recordExecution({ at: new Date().toISOString(), symbol, side, tokens: result.tokens, usd: result.cashUsd, txId: result.txId, hashscan: result.hashscan });
+          recordExecution({ at: new Date().toISOString(), symbol, side, tokens: result.tokens, usd: result.cashUsd, txId: result.txId, txUrl: result.txUrl });
           if (result.feeUsd > 0) recordPnlCost(result.txId, "issuer-fee", result.feeUsd);
           cashUsd += side === "mint" ? -result.cashUsd : result.cashUsd;
           const event: Rebalance = { kind: "rebalance", at: new Date().toISOString(), symbol, side, ...result };

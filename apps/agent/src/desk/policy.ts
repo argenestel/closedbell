@@ -8,8 +8,8 @@ import { activeCapBps, checkMandate, pctText, validateCandidate } from "./rails.
 import type { Candidate, ContingentPlan, Decision, Mandate, MarketView } from "./types.js";
 
 const EVIDENCE = {
-  livePrice: { what: "live Pyth reference price (paid feed)", costHbar: 0.05 },
-  corporateAction: { what: "issuer corporate-action notice + multiplier", costHbar: 0.2 },
+  livePrice: { what: "live Pyth reference price (paid feed)", costUsd: 0.05 },
+  corporateAction: { what: "issuer corporate-action notice + multiplier", costUsd: 0.2 },
 } as const;
 
 /** A >35% move vs previous close with no reconciled action is treated as a unit problem, not a market move. */
@@ -42,8 +42,8 @@ function openPlan(m: Mandate, v: MarketView, remaining: number): ContingentPlan 
   };
 }
 
-export function candidates(m: Mandate, v: MarketView, cashHbar: number): { list: Candidate[]; fair: number; rails: string[] } {
-  const rails = checkMandate(m, v, cashHbar);
+export function candidates(m: Mandate, v: MarketView, cashUsd: number): { list: Candidate[]; fair: number; rails: string[] } {
+  const rails = checkMandate(m, v, cashUsd);
   const fair = fairValuePerToken(v);
   const list: Candidate[] = [];
   const cap = activeCapBps(m, v);
@@ -129,8 +129,8 @@ export function policyChoice(list: Candidate[], m: Mandate, v: MarketView): Cand
   );
 }
 
-export function decideByPolicy(m: Mandate, v: MarketView, cashHbar: number): Decision {
-  const { list, fair, rails } = candidates(m, v, cashHbar);
+export function decideByPolicy(m: Mandate, v: MarketView, cashUsd: number): Decision {
+  const { list, fair, rails } = candidates(m, v, cashUsd);
   const chosen = policyChoice(list, m, v);
   return {
     mandateId: m.id,

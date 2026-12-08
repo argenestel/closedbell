@@ -3,18 +3,18 @@
  *   fee yield   = (spread captured + paid-signal revenue − running costs) / book value, annualised
  *   share price = NAV per cbLP share over time (fees plus the mark-to-market of the stocks the vault holds)
  * Share-price history is stored every 30 minutes; the period before the file existed is rebuilt from the
- * hourly revenue/cost ledger on HCS (valid only while no deposits or withdrawals happened, which is checked).
+ * hourly revenue/cost ledger the desk writes on Base (valid only while no deposits or withdrawals happened, which is checked).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { networkConfig } from "../config.js";
+import { env } from "../config.js";
 import { pnlSummary } from "../dealer/pnl.js";
-import { readTopic } from "../hedera/hcs.js";
+import { readTopic } from "../base/notes.js";
 import { vaultSummary } from "./nav.js";
 
 export interface NavPoint { at: string; navPerShare: number; bookValueUsd: number }
 
-const file = resolve(import.meta.dirname, "../../data/nav-history.json");
+const file = resolve(import.meta.dirname, `../../data/nav-history-${env.NETWORK}.json`);
 const KEEP = 5_000;
 const DAY = 86_400_000;
 
@@ -26,13 +26,12 @@ function writeHistory(h: NavPoint[]) {
   writeFileSync(file, JSON.stringify(h.slice(-KEEP)));
 }
 
-/** Rebuilds share price from the HCS ledger: book(t) = launch book + net P&L(t), shares unchanged. */
+/** Rebuilds share price from the ledger: book(t) = launch book + net P&L(t), shares unchanged. */
 async function backfill(now: { navPerShare: number; bookValueUsd: number; shares: number }): Promise<NavPoint[]> {
-  const cfg = networkConfig();
   const pnl = pnlSummary();
-  if (!cfg?.ledgerTopic || pnl.flowsUsd !== 0 || !(now.shares > 0)) return [];
+  if (pnl.flowsUsd !== 0 || !(now.shares > 0)) return [];
   const launchBook = now.bookValueUsd - pnl.netPnlUsd;
-  const rows = await readTopic(cfg.ledgerTopic, 100);
+  const rows = await readTopic("ledger", 100);
   const points: NavPoint[] = [{ at: pnl.since, navPerShare: launchBook / now.shares, bookValueUsd: launchBook }];
   for (const r of rows.reverse()) {
     const m = r.message as { kind?: string; to?: string; total?: { netPnlUsd?: number } };

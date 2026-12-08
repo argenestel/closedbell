@@ -21,7 +21,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { env } from "../config.js";
-import { publish } from "../hedera/hcs.js";
+import { publish } from "../base/notes.js";
 import { sessionReport } from "../market/clocks.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { recordPnlCost } from "./pnl.js";
@@ -355,7 +355,6 @@ async function announce(v: AnalystView): Promise<string | null> {
   const votes = v.votes?.map((x) => `${x.model}:${x.risk}`).join(",").slice(0, 240);
   const res = await publish("analyst", { action: "analyst", at: v.at, symbol: v.symbol, risk: v.risk, extraBps: v.extraBps, pause: v.pause, reason: v.reason.slice(0, 180), model: v.model.slice(0, 60), ...(votes ? { votes, agree: `${v.agree}/${v.of}` } : {}) });
   if (res.offline || !res.txId) return null;
-  recordPnlCost(res.txId, "hedera", 0.00025);
   return res.txId;
 }
 

@@ -1,20 +1,15 @@
 /**
- * The desk's own x402 spending: a paying fetch for the vault account, capped per payment and per
- * UTC day, with every settled payment recorded as a "data" cost in the books.
+ * The desk's own x402 spending: a paying fetch signed by the operator's key, capped per payment and per UTC
+ * day, with every settled payment recorded as a "data" cost in the books.
  */
 import { x402Client } from "@x402/core/client";
 import { decodePaymentResponseHeader } from "@x402/core/http";
 import { wrapFetchWithPayment } from "@x402/fetch";
-import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
-import { ExactHederaScheme } from "@x402/hedera/exact/client";
-import { deskAccountId, deskKey } from "../config.js";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { toClientEvmSigner } from "@x402/evm";
+import { operator } from "../base/chain.js";
 import { recordPnlCost } from "../dealer/pnl.js";
-import { HBAR_ASSET, TINYBARS, X402_NETWORK, x402Settings } from "./config.js";
-
-const parse = (raw: string) => {
-  const k = raw.trim();
-  return k.startsWith("30") && k.length > 70 ? PrivateKey.fromStringDer(k) : PrivateKey.fromStringECDSA(k);
-};
+import { USDC, USDC_UNITS, X402_NETWORK, x402Settings } from "./config.js";
 
 import { addSpend, spentToday } from "./log.js";
 export { recentSpends, spentToday } from "./log.js";
@@ -22,59 +17,51 @@ export { recentSpends, spentToday } from "./log.js";
 let paying: typeof fetch | null = null;
 function payingFetch(): typeof fetch | null {
   if (paying) return paying;
-  const account = deskAccountId();
-  const key = deskKey();
-  if (!account || !key) return null;
-  const { maxPerPaymentTinybars } = x402Settings();
-  const signer = createClientHederaSigner(account, parse(key), { network: X402_NETWORK });
+  const w = operator();
+  if (!w) return null;
+  const { maxPerPaymentUnits } = x402Settings();
+  const signer = toClientEvmSigner({
+    address: w.address as `0x${string}`,
+    signTypedData: async ({ domain, types, message }) => {
+      const t = { ...(types as Record<string, { name: string; type: string }[]>) };
+      delete t.EIP712Domain;
+      return (await w.signTypedData(domain as never, t, message)) as `0x${string}`;
+    },
+  });
   const client = x402Client.fromConfig({
-    schemes: [{ network: X402_NETWORK, client: new ExactHederaScheme(signer) }],
-    spendControls: { allowedAssets: [{ network: X402_NETWORK, asset: HBAR_ASSET, maxAmountPerPayment: maxPerPaymentTinybars.toString() }] },
+    schemes: [{ network: X402_NETWORK, client: new ExactEvmScheme(signer) }],
+    spendControls: { allowedAssets: [{ network: X402_NETWORK, asset: USDC, maxAmountPerPayment: maxPerPaymentUnits.toString() }] },
   });
   paying = wrapFetchWithPayment(fetch, client);
   return paying;
 }
 
 /**
- * Buys one response from an x402 resource. Refuses before paying when the daily budget would be
- * exceeded; the per-payment cap is enforced by the x402 client itself.
+ * Buys one response from an x402 resource. Refuses before paying when the daily budget would be exceeded;
+ * the per-payment cap is enforced by the x402 client itself.
  */
-export async function buy(url: string, usdPerHbar: number): Promise<{ ok: true; body: unknown; txId: string | null } | { ok: false; reason: string }> {
-  const { maxPerPaymentTinybars, maxDailyTinybars } = x402Settings();
-  if (spentToday() + maxPerPaymentTinybars > maxDailyTinybars) return { ok: false, reason: "daily x402 budget reached" };
+export async function buy(url: string): Promise<{ ok: true; body: unknown; txId: string | null } | { ok: false; reason: string }> {
+  const { maxPerPaymentUnits, maxDailyUnits } = x402Settings();
+  if (spentToday() + maxPerPaymentUnits > maxDailyUnits) return { ok: false, reason: "daily x402 budget reached" };
   const pay = payingFetch();
-  if (!pay) return { ok: false, reason: "desk account not configured" };
+  if (!pay) return { ok: false, reason: "the desk's operator key is not configured" };
   const at = new Date().toISOString();
   try {
     const res = await pay(url, { signal: AbortSignal.timeout(30_000) });
     const header = res.headers.get("payment-response") ?? res.headers.get("x-payment-response");
     const settle = header ? decodePaymentResponseHeader(header) : null;
     if (!res.ok) {
-      addSpend({ at, url, tinybars: "0", txId: null, ok: false, reason: `seller answered ${res.status}` });
+      addSpend({ at, url, units: "0", txId: null, ok: false, reason: `seller answered ${res.status}` });
       return { ok: false, reason: `seller answered ${res.status}` };
     }
-    const tinybars = settle?.amount ?? (await requiredAmount(url)) ?? "0";
+    const units = settle?.amount ?? "0";
     const txId = settle?.transaction ?? null;
-    addSpend({ at, url, tinybars, txId, ok: true });
-    if (txId && Number(tinybars) > 0) recordPnlCost(`x402:${txId}`, "data", (Number(tinybars) / TINYBARS) * usdPerHbar);
+    addSpend({ at, url, units, txId, ok: true });
+    if (txId && Number(units) > 0) recordPnlCost(`x402:${txId}`, "data", Number(units) / USDC_UNITS);
     return { ok: true, body: await res.json(), txId };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    addSpend({ at, url, tinybars: "0", txId: null, ok: false, reason });
+    addSpend({ at, url, units: "0", txId: null, ok: false, reason });
     return { ok: false, reason };
-  }
-}
-
-/** The amount the seller asks, read from its unpaid 402 answer (used when the settle header omits it). */
-async function requiredAmount(url: string): Promise<string | null> {
-  try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (r.status !== 402) return null;
-    const header = r.headers.get("payment-required");
-    const body = header ? JSON.parse(Buffer.from(header, "base64").toString("utf8")) : await r.json();
-    const accept = (body?.accepts ?? []).find((a: { network?: string; asset?: string }) => a.network === X402_NETWORK && a.asset === HBAR_ASSET);
-    return accept?.amount ?? null;
-  } catch {
-    return null;
   }
 }

@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { balancesOf } from "../chain/balances.js";
-import { deskKey, env, networkConfig } from "../config.js";
+import { env, networkConfig } from "../config.js";
 import { corporateState } from "../desk/corporate.js";
 import { unitAnomaly } from "../desk/policy.js";
-import { parseKey } from "../hedera/client.js";
+import { operator } from "../base/chain.js";
 import { sessionReport } from "../market/clocks.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystEventRisk, analystPause } from "./analyst.js";
@@ -72,7 +72,7 @@ function simulatedHoldings(prices: Record<string, number>) {
 /** Value all holdings from one balance read and one session report per underlying. */
 export async function markedBook({ fresh = false, now = new Date() }: { fresh?: boolean; now?: Date } = {}): Promise<MarkedBook> {
   const cfg = networkConfig();
-  if (cfg && cfg.network !== env.HEDERA_NETWORK) throw new Error(`Dealer config is for ${cfg.network} but HEDERA_NETWORK is ${env.HEDERA_NETWORK}`);
+  if (cfg && cfg.network !== env.NETWORK) throw new Error(`Dealer config is for ${cfg.network} but NETWORK is ${env.NETWORK}`);
   const [balances, states] = await Promise.all([
     cfg ? balancesOf(cfg.vault, { fresh }) : null,
     Promise.all(SYMBOLS.map(symbol => marketState(symbol, now))),
@@ -170,10 +170,11 @@ export async function liveQuote(symbol: Symbol, side: TakerSide, sizeUsd: number
 
   const quoteId = randomUUID();
   let signature: string | null = null;
-  const key = deskKey();
-  if (key) {
+  const w = operator();
+  if (w) {
+    // sha256 of the quote JSON, signed by the operator's key: anyone can recover the desk's address from it.
     const digest = createHash("sha256").update(JSON.stringify({ quoteId, ...q })).digest();
-    signature = Buffer.from(parseKey(key).sign(digest)).toString("hex");
+    signature = w.signingKey.sign(digest).serialized;
   }
   issued.set(quoteId, { q, at: Date.now() });
   for (const [id, v] of issued) if (Date.now() - v.at > 10 * 60_000) issued.delete(id);

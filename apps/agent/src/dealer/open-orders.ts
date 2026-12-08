@@ -4,23 +4,24 @@
  * pays the opening price plus the desk's base half-spread, whatever the open turns out to be, and can
  * set a limit ("don't pay more than $X") and cancel any time before the open.
  *
- * Money waits in a separate escrow account that the desk's key controls, so it is never counted as
- * vault value. Placing an order pulls the trader's cbUSD (a buy) or stock (a sell) into escrow with the
- * same approve-then-settle flow as a trade. At the first live price after the open, one atomic
- * transfer pays the vault from escrow and delivers to the trader; a limit not met, a split-like move or
- * a desk that can't deliver refunds the escrow instead. Each step writes its transaction id first,
- * so a restart reconciles against the mirror node instead of paying twice.
+ * Money waits in escrow inside the desk contract, which never counts it as vault value and refuses to pay it
+ * to anyone but the order's owner. Placing an order pulls the trader's cbUSD (a buy) or stock (a sell) under
+ * a signed permit, like a trade. At the first live price after the open, one transaction moves the held money
+ * into the book and delivers to the trader (returning any part not used); a limit not met, a split-like move
+ * or a desk that can't deliver refunds it instead. Each step records its transaction hash, so a restart
+ * reconciles against the chain instead of paying twice.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { AccountId, Hbar, TransactionId, TransferTransaction } from "@hashgraph/sdk";
+import type { ContractTransactionResponse } from "ethers";
 import { balancesOf, invalidateBalances } from "../chain/balances.js";
 import { env, executionBlocked, networkConfig, type NetworkConfig } from "../config.js";
-import { canonicalTxId, deskClient, mirrorFetch } from "../hedera/client.js";
-import { publish } from "../hedera/hcs.js";
+import { desk, idHash, NO_PERMIT, normalize, permitFrom, provider, send, TxFailed } from "../base/chain.js";
+import { indexOnTape, publish } from "../base/notes.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
-import { pullError } from "../vault/pull.js";
+import { pullError } from "../vault/flows.js";
+import type { SignedPermit } from "./fill.js";
 import { marketState } from "./desk.js";
 import { bus, type FillEvent } from "./events.js";
 import { DEFAULT_CONFIG, type MarketState } from "./quote.js";
@@ -67,6 +68,8 @@ export interface OpenOrder {
   doneAt?: string;
   /** Fill attempts that failed on-chain; after three the order is refunded. */
   attempts?: number;
+  /** When the latest transaction for this order was sent. */
+  sentAt?: string;
 }
 
 // ---- pure rules ----
@@ -91,7 +94,7 @@ export function openReached(m: Pick<MarketState, "cashOpen" | "referenceTime" | 
 
 // ---- state ----
 
-const FILE = resolve(import.meta.dirname, "../../data/open-orders.json");
+const FILE = resolve(import.meta.dirname, `../../data/open-orders-${env.NETWORK}.json`);
 let orders: OpenOrder[] = load();
 
 function load(): OpenOrder[] {
@@ -113,10 +116,10 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
 const live = (o: OpenOrder) => o.status === "placing" || o.status === "waiting" || o.status === "filling" || o.status === "refunding";
 export const ordersFor = (account: string) => orders.filter((o) => o.account === account).slice(-30).reverse();
 
-function config(): NetworkConfig & { escrow: string } {
+function config(): NetworkConfig {
   const cfg = networkConfig();
-  if (!cfg?.escrow) throw new Error("orders for the open aren't set up on this network");
-  return cfg as NetworkConfig & { escrow: string };
+  if (!cfg) throw new Error("orders for the open aren't set up on this network");
+  return cfg;
 }
 
 const decimalsOf = (cfg: NetworkConfig, o: Pick<OpenOrder, "side" | "symbol">) => (o.side === "buy" ? cfg.tokens.usd.decimals : cfg.tokens.stocks[o.symbol]!.decimals);
@@ -124,25 +127,26 @@ const heldAmount = (cfg: NetworkConfig, o: OpenOrder) => Number(o.heldUnits) / 1
 
 // ---- transactions ----
 
-async function run(tx: TransferTransaction, memo: string, onId: (txId: string) => void): Promise<string> {
-  const client = deskClient();
-  const cfg = config();
-  if (!client) throw new Error("desk signing key not configured");
-  tx.setTransactionId(TransactionId.generate(AccountId.fromString(cfg.vault))).setTransactionMemo(memo).setMaxTransactionFee(new Hbar(2)).setTransactionValidDuration(120).freezeWith(client);
-  const txId = canonicalTxId(tx.transactionId!.toString())!;
-  onId(txId);
-  save();
-  await (await tx.execute(client)).getReceipt(client);
-  invalidateBalances();
-  return txId;
+async function run(label: string, build: (o: { nonce: number }) => Promise<ContractTransactionResponse>, onHash: (hash: string) => void): Promise<string> {
+  try {
+    const sent = await send(label, build);
+    onHash(sent.hash);
+    save();
+    invalidateBalances();
+    return sent.hash;
+  } catch (e) {
+    if (e instanceof TxFailed && !e.final && e.hash) { onHash(e.hash); save(); }
+    throw e;
+  }
 }
 
-async function mirrorResult(txId: string): Promise<"SUCCESS" | "FAILED" | null> {
-  const res = await mirrorFetch(`/api/v1/transactions/${txId}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  if (!res?.ok) return null;
-  const rows = ((await res.json()) as { transactions: { result: string; scheduled: boolean; nonce: number }[] }).transactions.filter((t) => !t.scheduled && !t.nonce);
-  if (!rows.length) return null;
-  return rows[0]!.result === "SUCCESS" ? "SUCCESS" : "FAILED";
+/** What happened to a transaction: landed, failed, or not known yet. */
+async function chainResult(hash: string, sentAt?: string): Promise<"SUCCESS" | "FAILED" | null> {
+  const r = await provider.getTransactionReceipt(hash).catch(() => null);
+  if (r) return r.status === 1 ? "SUCCESS" : "FAILED";
+  const tx = await provider.getTransaction(hash).catch(() => null);
+  if (!tx && sentAt && Date.now() - Date.parse(sentAt) > 10 * 60_000) return "FAILED";
+  return null;
 }
 
 function announce(o: OpenOrder, event: string) {
@@ -155,15 +159,17 @@ function announce(o: OpenOrder, event: string) {
 
 // ---- placing and cancelling ----
 
-export interface PlaceRequest { account: string; symbol: Symbol; side: "buy" | "sell"; units: bigint; limitPrice?: number | null }
+export interface PlaceRequest { account: string; symbol: Symbol; side: "buy" | "sell"; units: bigint; limitPrice?: number | null; permit?: SignedPermit }
 
 export async function placeOpenOrder(req: PlaceRequest, now = new Date()): Promise<OpenOrder> {
   return exclusive(async () => {
     const cfg = config();
     const blocked = executionBlocked(cfg);
     if (blocked) throw new Error(blocked);
-    if (!/^0\.0\.\d+$/.test(req.account)) throw new Error("invalid account");
-    if (req.account === cfg.vault || req.account === cfg.issuer || req.account === cfg.escrow) {
+    const account = normalize(req.account);
+    if (!account) throw new Error("invalid address");
+    req = { ...req, account };
+    if ([cfg.vault, cfg.operator].some((a) => a.toLowerCase() === account.toLowerCase())) {
       throw new Error("this wallet is one of the desk's own accounts, which can't trade with itself; switch to another account in your wallet");
     }
     if (!SYMBOLS.includes(req.symbol)) throw new Error("unknown stock");
@@ -201,18 +207,15 @@ export async function placeOpenOrder(req: PlaceRequest, now = new Date()): Promi
     };
     orders.push(o);
     const token = req.side === "buy" ? cfg.tokens.usd.id : cfg.tokens.stocks[req.symbol]!.id;
-    const units = Number(req.units);
     try {
-      await run(
-        new TransferTransaction().addApprovedTokenTransfer(token, req.account, -units).addTokenTransfer(token, cfg.escrow, units),
-        `closedbell:open:${o.id.slice(0, 8)}:hold`,
-        (txId) => { o.escrowTxId = txId; },
-      );
+      if (req.permit && BigInt(req.permit.value) < req.units) throw new Error("the signed approval doesn't cover this order; sign again");
+      const permit = req.permit ? permitFrom(req.permit.signature, BigInt(req.permit.value), Number(req.permit.deadline)) : NO_PERMIT;
+      await run(`open order ${o.id} hold`, (x) => desk().placeOrder(idHash(o.id), account, token, req.units, permit, x), (h) => { o.escrowTxId = h; });
     } catch (e) {
-      const status = (e as { status?: { toString(): string } }).status?.toString();
+      if (e instanceof TxFailed && !e.final) { save(); throw new Error("the hold was sent but isn't confirmed yet; the order will show once it lands"); }
       orders = orders.filter((x) => x.id !== o.id);
       save();
-      throw new Error(status ? pullError(status, req.side === "buy" ? "cbUSD" : `m${req.symbol}`) : e instanceof Error ? e.message : String(e));
+      throw new Error(pullError(e instanceof Error ? e.message : String(e), req.side === "buy" ? "cbUSD" : `m${req.symbol}`));
     }
     o.status = "waiting";
     save();
@@ -233,16 +236,10 @@ export async function cancelOpenOrder(id: string, account: string, now = new Dat
 }
 
 async function refund(o: OpenOrder, reason: string, final: "refunded" | "cancelled") {
-  const cfg = config();
-  const token = o.side === "buy" ? cfg.tokens.usd.id : cfg.tokens.stocks[o.symbol]!.id;
-  const units = Number(o.heldUnits);
   o.status = "refunding";
   o.reason = reason;
-  await run(
-    new TransferTransaction().addTokenTransfer(token, cfg.escrow, -units).addTokenTransfer(token, o.account, units),
-    `closedbell:open:${o.id.slice(0, 8)}:refund`,
-    (txId) => { o.refundTxId = txId; },
-  );
+  o.sentAt = new Date().toISOString();
+  await run(`open order ${o.id} refund`, (x) => desk().refundOrder(idHash(o.id), x), (h) => { o.refundTxId = h; });
   o.status = final;
   o.doneAt = new Date().toISOString();
   save();
@@ -270,15 +267,13 @@ async function fill(o: OpenOrder, openPrice: number) {
   o.status = "filling";
   o.tokens = stockUnits / 10 ** stock.decimals;
   o.usd = usdUnits / 10 ** usdTok.decimals;
-  const tx = new TransferTransaction();
-  if (o.side === "buy") {
-    tx.addTokenTransfer(usdTok.id, cfg.escrow, -usdUnits).addTokenTransfer(usdTok.id, cfg.vault, usdUnits)
-      .addTokenTransfer(stock.id, cfg.vault, -stockUnits).addTokenTransfer(stock.id, o.account, stockUnits);
-  } else {
-    tx.addTokenTransfer(stock.id, cfg.escrow, -stockUnits).addTokenTransfer(stock.id, cfg.vault, stockUnits)
-      .addTokenTransfer(usdTok.id, cfg.vault, -usdUnits).addTokenTransfer(usdTok.id, o.account, usdUnits);
-  }
-  const txId = await run(tx, `closedbell:open:${o.id.slice(0, 8)}:fill`, (id) => { o.fillTxId = id; });
+  o.sentAt = new Date().toISOString();
+  // Buy: the held cash pays usdUnits and the rest goes back; sell: the held stock pays stockUnits.
+  const heldUnits = BigInt(o.heldUnits);
+  const used = BigInt(o.side === "buy" ? usdUnits : stockUnits);
+  const [outToken, outUnits] = o.side === "buy" ? [stock.id, stockUnits] : [usdTok.id, usdUnits];
+  const back = heldUnits > used ? heldUnits - used : 0n;
+  const txId = await run(`open order ${o.id} fill`, (x) => desk().settleOrder(idHash(o.id), outToken, BigInt(outUnits), back, x), (h) => { o.fillTxId = h; });
   booked(o, txId, new Date().toISOString());
 }
 
@@ -292,20 +287,15 @@ function booked(o: OpenOrder, txId: string, at: string) {
     notionalUsd: o.usd!, fairValue: o.openPrice!, taker: o.account, txId, consensusAt: at,
   };
   try { bus.emitTyped("fill", event); } catch (e) { console.error("open fill listener failed:", e); }
-  void publish("fill", { ...event, atOpen: true }).catch(() => {});
+  try { indexOnTape("fill", { ...event, atOpen: true }, txId, at); } catch {}
   announce(o, "filled");
 }
 
-/** Finishes anything a restart interrupted, by asking the mirror node what happened. */
+/** Finishes anything a restart interrupted, by asking the chain what happened. */
 async function reconcile(o: OpenOrder) {
   const txId = o.status === "placing" ? o.escrowTxId : o.status === "filling" ? o.fillTxId : o.refundTxId;
-  let result = txId ? await mirrorResult(txId) : "FAILED";
-  if (result === null) {
-    // Not on the mirror node: once the transaction's 120 s validity window is long past, it never reached consensus.
-    const start = Number(txId!.split("-")[1]);
-    if (Date.now() / 1000 > start + 120 + 300) result = "FAILED";
-    else return;
-  }
+  const result = txId ? await chainResult(txId, o.sentAt ?? o.createdAt) : "FAILED";
+  if (result === null) return;
   if (o.status === "placing") { o.status = result === "SUCCESS" ? "waiting" : "failed"; if (result !== "SUCCESS") o.reason = "the hold didn't go through"; save(); return; }
   if (o.status === "filling") {
     if (result === "SUCCESS") booked(o, txId!, new Date().toISOString());
@@ -349,7 +339,7 @@ export async function tickOpenOrders(now = new Date()): Promise<string[]> {
 
 let timer: NodeJS.Timeout | null = null;
 export function startOpenOrders(): boolean {
-  if (timer || !networkConfig()?.escrow) return false;
+  if (timer || !networkConfig()) return false;
   timer = setInterval(() => void tickOpenOrders().then((d) => d.length && console.log(`open orders: ${d.join(", ")}`)).catch(() => {}), OPEN_RULES.checkEverySec * 1000);
   timer.unref();
   return true;
@@ -359,8 +349,8 @@ export function openOrdersSummary() {
   const cfg = networkConfig();
   const waiting = orders.filter((o) => o.status === "waiting");
   return {
-    enabled: !!cfg?.escrow,
-    escrow: cfg?.escrow ?? null,
+    enabled: !!cfg,
+    escrow: cfg?.vault ?? null,
     feeBps: OPEN_RULES.feeBps,
     minUsd: OPEN_RULES.minUsd,
     maxUsd: OPEN_RULES.maxUsd,

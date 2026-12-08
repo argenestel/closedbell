@@ -7,8 +7,8 @@
  *   flows      — LP deposits (+usd) and withdrawals (−usd); moves the book but is never profit
  *   book costs — costs paid out of the book in cbUSD (issuer window fees)
  *   inventory  — Δbook − spread − flows + book costs: the residual from marking inventory to market
- * Off-book costs (Hedera fees paid in HBAR, data/inference spend) only reduce net P&L.
- * Service revenue (x402 payments for desk signals, paid in HBAR outside the book) only adds to it.
+ * Off-book costs (gas paid in ETH, data/inference spend) only reduce net P&L.
+ * Service revenue (x402 payments for desk signals, paid in USDC outside the book) only adds to it.
  *
  * Every mutation is a synchronous read-modify-write of the file, so concurrent processes see
  * each other's records; the risk tick is additionally serialized by an exclusive lock file.
@@ -16,10 +16,9 @@
 import { mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, closeSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { env } from "../config.js";
-import { canonicalTxId, mirrorFetch } from "../hedera/client.js";
 import { bus, type FillEvent, type VaultEvent } from "./events.js";
 
-export type CostKind = "hedera" | "issuer-fee" | "data" | "inference";
+export type CostKind = "gas" | "issuer-fee" | "data" | "inference";
 const BOOK_COSTS: ReadonlySet<CostKind> = new Set(["issuer-fee"]);
 
 export interface FillRecord {
@@ -41,7 +40,7 @@ export type RevenueKind = "x402";
 export interface RevenueRecord { id: string; kind: RevenueKind; usd: number; amount: string; asset: string; payer: string; resource: string; at: string }
 
 export interface FlowRecord { txId: string; kind: "deposit" | "withdraw"; usd: number; at: string }
-export interface CostRecord { id: string; kind: CostKind; usd: number; at: string; source: "mirror" | "recorded" }
+export interface CostRecord { id: string; kind: CostKind; usd: number; at: string; source: "chain" | "recorded" }
 
 export interface PnlSnapshot {
   at: string;
@@ -196,7 +195,7 @@ export class PnlLedger {
     const price = finite(e.price, "fill price");
     const fair = finite(e.fairValue, "fill fair value");
     if (tokens <= 0 || price <= 0 || fair <= 0) throw new Error("invalid fill");
-    const txId = canonicalTxId(e.txId) ?? e.txId;
+    const txId = e.txId;
     return this.mutate(s => {
       if (s.fills.some(f => f.txId === txId)) return null;
       const spreadUsd = (e.side === "buy" ? price - fair : fair - price) * tokens;
@@ -215,7 +214,7 @@ export class PnlLedger {
   recordFlow(e: VaultEvent): FlowRecord | null {
     const usd = finite(e.usd, "vault flow");
     if (usd < 0) throw new Error("invalid vault flow");
-    const txId = canonicalTxId(e.txId) ?? e.txId;
+    const txId = e.txId;
     return this.mutate(s => {
       if (s.flows.some(f => f.txId === txId && f.kind === e.kind)) return null;
       const signed = e.kind === "deposit" ? usd : -usd;
@@ -231,7 +230,7 @@ export class PnlLedger {
   recordRevenue(r: Omit<RevenueRecord, "at"> & { at?: string }): RevenueRecord | null {
     const usd = finite(r.usd, "revenue");
     if (usd < 0) throw new Error("invalid revenue");
-    const id = canonicalTxId(r.id) ?? r.id;
+    const id = r.id;
     return this.mutate(s => {
       s.revenue ??= [];
       if (s.revenue.some(x => x.id === id && x.kind === r.kind)) return null;
@@ -242,17 +241,17 @@ export class PnlLedger {
     });
   }
 
-  /** Records a cost once per (kind, id). A mirror-node figure replaces an earlier estimate. */
+  /** Records a cost once per (kind, id). A figure read from the chain replaces an earlier estimate. */
   recordCost(id: string, kind: CostKind, usd: number, source: CostRecord["source"] = "recorded") {
     if (!(usd >= 0) || !Number.isFinite(usd)) throw new Error("invalid cost");
-    const key = canonicalTxId(id) ?? id;
+    const key = id;
     this.mutate(s => this.applyCost(s, { id: key, kind, usd, at: this.clock().toISOString(), source }));
   }
 
   private applyCost(s: LedgerState, c: CostRecord) {
     const i = s.costs.findIndex(x => x.id === c.id && x.kind === c.kind);
     const prev = i >= 0 ? s.costs[i]! : null;
-    if (prev && (prev.source === "mirror" || c.source !== "mirror")) return;
+    if (prev && (prev.source === "chain" || c.source !== "chain")) return;
     const delta = c.usd - (prev?.usd ?? 0);
     s.totals.costsUsd += delta;
     if (BOOK_COSTS.has(c.kind)) s.pending.bookCostsUsd += delta;
@@ -260,44 +259,7 @@ export class PnlLedger {
     else pushCapped(s.costs, c, KEEP_COSTS);
   }
 
-  /** Reads Hedera fees paid by `account` from the mirror node since the last cursor. */
-  async refreshCosts(account: string, fetcher: Fetcher = (path) => mirrorFetch(path)): Promise<{ added: number; reason?: string }> {
-    try {
-      const base = "";
-      const rateRes = await fetcher(`${base}/api/v1/network/exchangerate`);
-      if (!rateRes.ok) return { added: 0, reason: `exchange rate unavailable (mirror ${rateRes.status})` };
-      const rate = (await rateRes.json()) as { current_rate: { cent_equivalent: number; hbar_equivalent: number } };
-      const usdPerHbar = rate.current_rate.cent_equivalent / rate.current_rate.hbar_equivalent / 100;
-      if (!(usdPerHbar > 0)) return { added: 0, reason: "invalid exchange rate" };
 
-      const cursor = this.read().costCursor;
-      const found: CostRecord[] = [];
-      let last = cursor;
-      let url: string | null = `${base}/api/v1/transactions?account.id=${account}&timestamp=gt:${cursor}&order=asc&limit=100`;
-      for (let page = 0; url && page < 10; page++) {
-        const res = await fetcher(url);
-        if (!res.ok) return { added: 0, reason: `fee history unavailable (mirror ${res.status})` };
-        const body = (await res.json()) as {
-          transactions: { transaction_id: string; nonce?: number; charged_tx_fee: number; consensus_timestamp: string }[];
-          links?: { next?: string | null };
-        };
-        for (const tx of body.transactions) {
-          last = tx.consensus_timestamp;
-          if (!tx.transaction_id.startsWith(`${account}-`) || !(tx.charged_tx_fee > 0)) continue;
-          const id = tx.nonce ? `${tx.transaction_id}#${tx.nonce}` : tx.transaction_id;
-          found.push({ id, kind: "hedera", usd: (tx.charged_tx_fee / 1e8) * usdPerHbar, at: new Date(Number(tx.consensus_timestamp.split(".")[0]) * 1000).toISOString(), source: "mirror" });
-        }
-        url = body.links?.next ? `${base}${body.links.next}` : null;
-      }
-      this.mutate(s => {
-        for (const c of found) this.applyCost(s, c);
-        if (last > s.costCursor) s.costCursor = last;
-      });
-      return { added: found.length };
-    } catch {
-      return { added: 0, reason: "fee history refresh failed" };
-    }
-  }
 
   /** Marks the book and attributes the change since the previous snapshot. */
   snapshot(bookValueUsd: number): PnlSnapshot {
@@ -346,9 +308,9 @@ export class PnlLedger {
       flowsUsd: r6(s.totals.flowsUsd),
       serviceRevenueUsd: r6(s.totals.serviceUsd ?? 0),
       serviceSales: (s.revenue ?? []).length,
-      costsByKind: s.costs.reduce((m, c) => ({ ...m, [c.kind]: r6(m[c.kind] + c.usd) }), { hedera: 0, "issuer-fee": 0, data: 0, inference: 0 } as Record<CostKind, number>),
+      costsByKind: s.costs.reduce((m, c) => ({ ...m, [c.kind]: r6(m[c.kind] + c.usd) }), { gas: 0, "issuer-fee": 0, data: 0, inference: 0 } as Record<CostKind, number>),
       revenue: (s.revenue ?? []).slice(-50).reverse(),
-      costs: s.costs.filter(c => c.kind !== "hedera").slice(-50).reverse(),
+      costs: s.costs.filter(c => c.kind !== "gas").slice(-50).reverse(),
       fills: s.fills.slice(-50).reverse(),
       snapshots: s.snapshots.slice(-KEEP_SNAPSHOTS),
     };
@@ -415,7 +377,7 @@ export class PnlLedger {
 
 const DEFAULT_PATH = process.env.CLOSEDBELL_PNL_PATH
   ? resolve(process.env.CLOSEDBELL_PNL_PATH)
-  : resolve(import.meta.dirname, `../../data/${env.HEDERA_NETWORK === "testnet" ? "pnl" : `pnl-${env.HEDERA_NETWORK}`}.json`);
+  : resolve(import.meta.dirname, `../../data/pnl-${env.NETWORK}.json`);
 export const ledger = new PnlLedger(DEFAULT_PATH);
 
 export const dailyRiskLimits = (bookValueUsd: number) => ledger.dailyRiskLimits(bookValueUsd);
@@ -425,7 +387,13 @@ export const fillsSince = (iso: string) => ledger.fillsSince(iso);
 export const snapshotPnl = (bookValueUsd: number) => ledger.snapshot(bookValueUsd);
 export const recordPnlCost = (id: string, kind: CostKind, usd: number) => ledger.recordCost(id, kind, usd);
 export const recordPnlRevenue = (r: Omit<RevenueRecord, "at">) => ledger.recordRevenue(r);
-export const refreshPnlCosts = (account: string) => ledger.refreshCosts(account);
+/** Books each transaction's gas as it confirms. */
+let gasHooked = false;
+export function bookGas() {
+  if (gasHooked) return;
+  gasHooked = true;
+  void import("../base/chain.js").then(({ onGas }) => onGas((g) => ledger.recordCost(g.hash, "gas", g.usd, "chain")));
+}
 export const riskCheckpoint = (symbol: string) => ledger.checkpoint(symbol);
 export const updateRiskCheckpoint = (symbol: string, patch: Partial<Record<keyof RiskCheckpoint, string | undefined>>) =>
   ledger.updateCheckpoint(symbol, patch);

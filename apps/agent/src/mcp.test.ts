@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test, { type TestContext } from "node:test";
-import { PrivateKey } from "@hashgraph/sdk";
+import { Wallet } from "ethers";
 import {
   closedbellAnalyst,
   closedbellFaucet,
@@ -12,7 +12,7 @@ import {
 } from "./mcp.js";
 
 const DESK = "http://desk.test";
-const KEY = PrivateKey.generateECDSA().toStringRaw();
+const KEY = Wallet.createRandom().privateKey.slice(2);
 
 function body(result: ToolResult): any {
   return JSON.parse(result.content[0]!.text);
@@ -117,15 +117,14 @@ test("trade without taker env explains how to get a testnet account", async (t) 
   assert.equal(fetchMock.mock.callCount(), 0);
   const data = body(result);
   assert.match(data.error, /not configured/);
-  assert.deepEqual(data.missing, ["CLOSEDBELL_ACCOUNT_ID", "CLOSEDBELL_PRIVATE_KEY"]);
-  assert.ok(data.howToGetAnAccount.some((line: string) => line.includes("account:create")));
+  assert.deepEqual(data.missing, ["CLOSEDBELL_PRIVATE_KEY"]);
+  assert.ok(data.howToGetAnAccount.some((line: string) => line.includes("cast wallet new")));
   assert.doesNotMatch(result.content[0]!.text, new RegExp(KEY));
 });
 
 test("trade passes a refusal through and never echoes the key", async (t) => {
   isolateEnv(t);
   process.env.CLOSEDBELL_URL = DESK;
-  process.env.CLOSEDBELL_ACCOUNT_ID = "0.0.12345";
   process.env.CLOSEDBELL_PRIVATE_KEY = KEY;
   mockFetch(t, (url) => {
     assert.equal(url, `${DESK}/api/quote`);
@@ -140,14 +139,13 @@ test("trade passes a refusal through and never echoes the key", async (t) => {
 
 test("trade rejects a malformed key without contacting the desk", async (t) => {
   isolateEnv(t);
-  process.env.CLOSEDBELL_ACCOUNT_ID = "0.0.12345";
   process.env.CLOSEDBELL_PRIVATE_KEY = "not-a-key";
   const fetchMock = mockFetch(t, () => assert.fail("a bad key must fail before any HTTP call"));
 
   const result = await closedbellTrade({ symbol: "AAPL", side: "buy", sizeUsd: 25 });
   assert.equal(result.isError, true);
   assert.equal(fetchMock.mock.callCount(), 0);
-  assert.match(body(result).reason, /invalid taker key/);
+  assert.match(body(result).reason, /invalid key/);
 });
 
 test("vault reads /api/vault", async (t) => {
@@ -195,11 +193,11 @@ test("faucet posts {account} to /api/faucet", async (t) => {
   mockFetch(t, (url, init) => {
     assert.equal(url, `${DESK}/api/faucet`);
     assert.equal(init.method, "POST");
-    assert.deepEqual(JSON.parse(String(init.body)), { account: "0.0.12345" });
+    assert.deepEqual(JSON.parse(String(init.body)), { address: "0x000000000000000000000000000000000000dEaD" });
     return Response.json({ ok: true, usd: 1000, txId: "0.0.5@1.2" });
   });
 
-  const result = await closedbellFaucet({ accountId: "0.0.12345" });
+  const result = await closedbellFaucet({ address: "0x000000000000000000000000000000000000dEaD" });
   assert.equal(result.isError, undefined);
   assert.equal(body(result).usd, 1000);
 });
@@ -209,7 +207,7 @@ test("faucet refusal is surfaced with the desk reason", async (t) => {
   process.env.CLOSEDBELL_URL = DESK;
   mockFetch(t, () => Response.json({ ok: false, reason: "already sent test funds to this account" }, { status: 400 }));
 
-  const result = await closedbellFaucet({ accountId: "0.0.12345" });
+  const result = await closedbellFaucet({ address: "0x000000000000000000000000000000000000dEaD" });
   assert.equal(result.isError, true);
   assert.equal(body(result).details.reason, "already sent test funds to this account");
 });

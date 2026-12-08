@@ -11,12 +11,11 @@ export interface RailResult {
   checked: string[];
 }
 
-export function checkMandate(m: Mandate, v: MarketView, cashHbar: number): RailResult {
+export function checkMandate(m: Mandate, v: MarketView, cashUsd: number): RailResult {
   const failures: string[] = [];
-  const checked = ["asset-allowlist", "expiry", "cash-reserve", "unit-integrity"];
+  const checked = ["asset-allowlist", "expiry", "unit-integrity"];
   if (m.symbol !== v.symbol) failures.push("asset-allowlist: mandate/market symbol mismatch");
   if (m.expiresAt && Date.parse(m.expiresAt) <= Date.parse(v.now)) failures.push("expiry: mandate expired");
-  if (cashHbar < env.MIN_CASH_RESERVE_HBAR) failures.push(`cash-reserve: desk below ${env.MIN_CASH_RESERVE_HBAR} HBAR reserve`);
   if (!(v.sharesPerToken > 0)) failures.push("unit-integrity: unknown shares-per-token");
   return { ok: failures.length === 0, failures, checked };
 }
@@ -37,7 +36,7 @@ export function validateCandidate(c: Candidate, m: Mandate, v: MarketView): stri
     if (c.fraction <= 0 || c.fraction > 1) return "fill size is out of range";
     if (v.pendingCorporateAction) return "a split or dividend has to be confirmed first";
   }
-  if (c.kind === "buy_evidence" && c.evidence && c.evidence.costHbar > m.evidenceBudgetHbar) {
+  if (c.kind === "buy_evidence" && c.evidence && c.evidence.costUsd > m.evidenceBudgetUsd) {
     return "the data costs more than this order's data budget";
   }
   return null;

@@ -1,13 +1,14 @@
 /**
- * On-chain balances via the mirror node, mapped onto ClosedBell's tokens.
- * Shared by the dealer (inventory), the vault (NAV) and the risk loop.
+ * On-chain balances on Base, mapped onto ClosedBell's tokens.
+ * Shared by the dealer (inventory), the vault (NAV) and the risk loop. For the vault, stock and cash held for
+ * open orders are left out: they belong to the people who placed them.
  */
-import { env, networkConfig } from "../config.js";
-import { mirrorFetch } from "../hedera/client.js";
+import { networkConfig } from "../config.js";
+import { desk, provider, token } from "../base/chain.js";
 
 export interface AccountBalances {
   account: string;
-  hbar: number;
+  eth: number;
   usd: number; // cbUSD in whole units
   lpShares: number; // cbLP in whole units
   stocks: Record<string, number>; // symbol → whole tokens
@@ -21,32 +22,27 @@ export async function balancesOf(account: string, { fresh = false } = {}): Promi
   const hit = cache.get(account);
   if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.v;
   const cfg = networkConfig();
-  if (!cfg) throw new Error("network config missing: run pnpm setup:testnet");
+  if (!cfg) throw new Error("network config missing: run scripts/base-deploy.ts");
+  const isVault = account.toLowerCase() === cfg.vault.toLowerCase();
+  const d = desk(provider);
+  const held = async (address: string) => (isVault ? ((await d.available(address)) as bigint) : ((await token(address).balanceOf(account)) as bigint));
 
-  const res = await mirrorFetch(`/api/v1/accounts/${account}?limit=100`);
-  if (!res.ok) throw new Error(`mirror node ${res.status} for ${account}`);
-  const a = (await res.json()) as { balance: { balance: number; tokens: { token_id: string; balance: number }[] } };
-  const byId = new Map(a.balance.tokens.map((t) => [t.token_id, t.balance]));
-
-  // The account endpoint lists at most 100 tokens; fetch any missing ones explicitly.
-  const want = [cfg.tokens.usd.id, cfg.tokens.lp.id, ...Object.values(cfg.tokens.stocks).map((s) => s.id)];
-  for (const id of want.filter((id) => !byId.has(id))) {
-    const r = await mirrorFetch(`/api/v1/accounts/${account}/tokens?token.id=${id}`);
-    if (r.ok) {
-      const j = (await r.json()) as { tokens: { token_id: string; balance: number }[] };
-      if (j.tokens[0]) byId.set(id, j.tokens[0].balance);
-    }
-  }
-
-  const whole = (id: string, decimals: number) => (byId.get(id) ?? 0) / 10 ** decimals;
+  const stockEntries = Object.entries(cfg.tokens.stocks);
+  const [eth, usd, lp, ...stockUnits] = await Promise.all([
+    provider.getBalance(account),
+    held(cfg.tokens.usd.id),
+    token(cfg.tokens.lp.id).balanceOf(account) as Promise<bigint>,
+    ...stockEntries.map(([, t]) => held(t.id)),
+  ]);
+  const whole = (units: bigint, decimals: number) => Number(units) / 10 ** decimals;
   const stocks: Record<string, number> = {};
-  for (const [sym, t] of Object.entries(cfg.tokens.stocks)) stocks[sym] = whole(t.id, t.decimals);
+  stockEntries.forEach(([sym, t], i) => (stocks[sym] = whole(stockUnits[i]!, t.decimals)));
 
   const v: AccountBalances = {
     account,
-    hbar: a.balance.balance / 1e8,
-    usd: whole(cfg.tokens.usd.id, cfg.tokens.usd.decimals),
-    lpShares: whole(cfg.tokens.lp.id, cfg.tokens.lp.decimals),
+    eth: Number(eth) / 1e18,
+    usd: whole(usd, cfg.tokens.usd.decimals),
+    lpShares: whole(lp, cfg.tokens.lp.decimals),
     stocks,
     fetchedAt: new Date().toISOString(),
   };

@@ -12,7 +12,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { publish } from "../hedera/hcs.js";
+import { publish } from "../base/notes.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystSummary } from "./analyst.js";
 import { deskStatus, markedBook } from "./desk.js";

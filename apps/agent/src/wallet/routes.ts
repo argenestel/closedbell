@@ -1,50 +1,40 @@
 /**
- * Browser-wallet API (MetaMask, Rabby, any EIP-1193 wallet on Hedera's EVM side):
- *   GET  /api/wallet/config      chain, RPC, vault and token EVM addresses
+ * Browser-wallet API (MetaMask, Rabby, Coinbase Wallet, any EIP-1193 wallet on Base):
+ *   GET  /api/wallet/config      chain, RPC, vault and token addresses
  *   POST /api/wallet/challenge   {address} → message to sign (free, moves nothing)
  *   POST /api/wallet/session     {address, nonce, signature} → session token
  *   GET  /api/wallet/me          balances for the signed-in wallet
- *   POST /api/wallet/fund        testnet: 1,000 cbUSD + HBAR for fees (creates the Hedera account)
- *   POST /api/wallet/trade       {symbol, side, sizeUsd | units, minOut} after approving the vault
- *   POST /api/wallet/open-orders {symbol, side, sizeUsd | units, limitPrice?} after approving the vault: fills at the next open
+ *   POST /api/wallet/fund        testnet: 1,000 cbUSD once a day
+ *   POST /api/wallet/permit      {token: "usd" | "lp" | SYMBOL, units} → EIP-712 permit to sign (free, moves nothing)
+ *   POST /api/wallet/trade       {symbol, side, sizeUsd | units, minOut, permit}
+ *   POST /api/wallet/open-orders {symbol, side, sizeUsd | units, limitPrice?, permit}: fills at the next open
  *   POST /api/wallet/open-orders/:id/cancel   refunds a waiting order
- *   POST /api/wallet/deposit     {usdUnits} after approving cbUSD
- *   POST /api/wallet/withdraw    {lpUnits} after approving cbLP
+ *   POST /api/wallet/deposit     {usdUnits, permit}
+ *   POST /api/wallet/withdraw    {lpUnits, permit}
+ * A permit is {signature, value, deadline}: the holder lets the desk contract pull exactly `value` units once.
+ * The desk sends every transaction and pays the gas, so a wallet needs no ETH.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { AccountId, Hbar, TokenId, TransferTransaction } from "@hashgraph/sdk";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { balancesOf, invalidateBalances } from "../chain/balances.js";
 import { env, executionBlocked, networkConfig } from "../config.js";
+import { CHAIN, operator, permitRequest, send, token, txUrl } from "../base/chain.js";
 import { liveQuote } from "../dealer/desk.js";
-import { pullFill } from "../dealer/fill.js";
+import { pullFill, type SignedPermit } from "../dealer/fill.js";
 import { cancelOpenOrder, ordersFor, placeOpenOrder } from "../dealer/open-orders.js";
 import { fillsFor } from "../dealer/pnl.js";
-import { issuerClient, mirrorFetch } from "../hedera/client.js";
 import { SYMBOLS } from "../market/reference.js";
-import { pullDeposit, pullWithdraw } from "../vault/pull.js";
+import { pullDeposit, pullWithdraw } from "../vault/flows.js";
 import { accountOf, challenge, openSession, sessionAddress } from "./session.js";
 
-const CHAIN = { testnet: { chainId: 296, rpcUrl: "https://testnet.hashio.io/api" }, mainnet: { chainId: 295, rpcUrl: "https://mainnet.hashio.io/api" } } as const;
 const FUND_USD = 1_000;
-const FUND_HBAR = 20;
 const FUND_WINDOW_MS = 24 * 3_600_000;
-const fundFile = resolve(import.meta.dirname, "../../data/wallet-fund.json");
-
-const tokenEvm = (id: string) => `0x${TokenId.fromString(id).toSolidityAddress()}`;
+const PERMIT_TTL_SEC = 20 * 60;
+const fundFile = resolve(import.meta.dirname, `../../data/wallet-fund-${env.NETWORK}.json`);
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-let vaultEvm: string | null = null;
-async function vaultEvmAddress(vault: string): Promise<string> {
-  if (vaultEvm) return vaultEvm;
-  const res = await mirrorFetch(`/api/v1/accounts/${vault}?transactions=false`);
-  if (!res.ok) throw new Error(`mirror node ${res.status}`);
-  // Approvals must name the vault by its EVM alias; the account-number form is rejected as a spender.
-  vaultEvm = ((await res.json()) as { evm_address: string }).evm_address;
-  return vaultEvm;
-}
+const testnet = () => env.NETWORK === "base-sepolia";
 
 /** Average-cost book of one account's trades with the desk: what its remaining tokens cost, and what selling realised. */
 function positionsOf(account: string) {
@@ -69,12 +59,19 @@ function readFunded(): Record<string, number> {
   return existsSync(fundFile) ? (JSON.parse(readFileSync(fundFile, "utf8")) as Record<string, number>) : {};
 }
 
+const Permit = z.object({
+  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/),
+  value: z.string().regex(/^\d{1,40}$/),
+  deadline: z.number().int().positive(),
+});
+
 const Trade = z.object({
   symbol: z.enum(SYMBOLS),
   side: z.enum(["buy", "sell"]),
   sizeUsd: z.number().positive().max(10_000).optional(),
   units: z.string().regex(/^\d{1,18}$/).optional(),
   minOut: z.number().nonnegative().optional(),
+  permit: Permit.optional(),
 });
 
 const OpenOrder = z.object({
@@ -83,7 +80,11 @@ const OpenOrder = z.object({
   sizeUsd: z.number().positive().max(10_000).optional(),
   units: z.string().regex(/^\d{1,18}$/).optional(),
   limitPrice: z.number().positive().nullable().optional(),
+  permit: Permit.optional(),
 });
+
+const PermitAsk = z.object({ token: z.string().min(2).max(8), units: z.string().regex(/^\d{1,40}$/) });
+const Flow = z.object({ usdUnits: z.number().int().positive().optional(), lpUnits: z.number().int().positive().optional(), permit: Permit.optional() });
 
 export function walletRoutes(app: Hono) {
   async function signedIn(auth: string | undefined) {
@@ -95,21 +96,39 @@ export function walletRoutes(app: Hono) {
   app.get("/api/wallet/config", async (c) => {
     const cfg = networkConfig();
     if (!cfg) return c.json({ error: "network config missing" }, 503);
+    const withEvm = <T extends { id: string }>(t: T) => ({ ...t, evm: t.id });
+    return c.json({
+      network: env.NETWORK,
+      chainId: CHAIN.chainId,
+      chainName: CHAIN.name,
+      rpcUrl: CHAIN.rpc, // the public endpoint; the desk's own provider stays private
+      explorer: CHAIN.explorer,
+      vault: cfg.vault,
+      vaultEvm: cfg.vault,
+      operator: cfg.operator,
+      executionBlocked: executionBlocked(cfg),
+      tokens: {
+        usd: withEvm(cfg.tokens.usd),
+        lp: withEvm(cfg.tokens.lp),
+        stocks: Object.fromEntries(Object.entries(cfg.tokens.stocks).map(([s, t]) => [s, withEvm(t)])),
+      },
+      fund: testnet() ? { usd: FUND_USD } : null,
+      gasless: true,
+    });
+  });
+
+  app.post("/api/wallet/permit", async (c) => {
+    const who = await signedIn(c.req.header("authorization"));
+    if ("error" in who) return c.json(who, 401);
+    const cfg = networkConfig();
+    if (!cfg) return c.json({ error: "network config missing" }, 503);
+    const b = PermitAsk.safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ error: "send {token: \"usd\" | \"lp\" | SYMBOL, units}" }, 400);
+    const t = b.data.token === "usd" ? cfg.tokens.usd : b.data.token === "lp" ? cfg.tokens.lp : cfg.tokens.stocks[b.data.token.toUpperCase()];
+    if (!t) return c.json({ error: "unknown token" }, 400);
+    const deadline = Math.floor(Date.now() / 1000) + PERMIT_TTL_SEC;
     try {
-      return c.json({
-        network: env.HEDERA_NETWORK,
-        ...CHAIN[env.HEDERA_NETWORK],
-        explorer: `https://hashscan.io/${env.HEDERA_NETWORK}`,
-        vault: cfg.vault,
-        vaultEvm: await vaultEvmAddress(cfg.vault),
-        executionBlocked: executionBlocked(cfg),
-        tokens: {
-          usd: { ...cfg.tokens.usd, evm: tokenEvm(cfg.tokens.usd.id) },
-          lp: { ...cfg.tokens.lp, evm: tokenEvm(cfg.tokens.lp.id) },
-          stocks: Object.fromEntries(Object.entries(cfg.tokens.stocks).map(([s, t]) => [s, { ...t, evm: tokenEvm(t.id) }])),
-        },
-        fund: env.HEDERA_NETWORK === "testnet" ? { usd: FUND_USD, hbar: FUND_HBAR } : null,
-      });
+      return c.json({ token: t.symbol, value: b.data.units, deadline, typedData: await permitRequest(t.id, who.address, BigInt(b.data.units), deadline) });
     } catch (e) {
       return c.json({ error: reason(e) }, 502);
     }
@@ -145,23 +164,22 @@ export function walletRoutes(app: Hono) {
       address: who.address,
       account,
       // The desk's own accounts can't trade or deposit against themselves; the app says so up front.
-      deskAccount: account && cfg ? (account === cfg.vault ? "vault" : account === cfg.issuer ? "issuer" : null) : null,
+      deskAccount: account && cfg ? (account.toLowerCase() === cfg.vault.toLowerCase() ? "vault" : account.toLowerCase() === cfg.operator.toLowerCase() ? "operator" : null) : null,
       balances: account ? await balancesOf(account, { fresh: c.req.query("fresh") === "1" }) : null,
       positions: account ? positionsOf(account) : [],
       trades: account ? fillsFor(account).slice(-20).reverse() : [],
       openOrders: account ? ordersFor(account) : [],
-      canFund: env.HEDERA_NETWORK === "testnet" && Date.now() - funded > FUND_WINDOW_MS,
+      canFund: testnet() && Date.now() - funded > FUND_WINDOW_MS,
     });
   });
 
   app.post("/api/wallet/fund", async (c) => {
     const who = await signedIn(c.req.header("authorization"));
     if ("error" in who) return c.json(who, 401);
-    if (env.HEDERA_NETWORK !== "testnet") return c.json({ error: "test funds are testnet-only" }, 400);
+    if (!testnet()) return c.json({ error: "test funds are testnet-only" }, 400);
     const cfg = networkConfig();
-    if (cfg && (who.account === cfg.vault || who.account === cfg.issuer)) return c.json({ error: "this wallet is one of the desk's own accounts" }, 400);
-    const client = issuerClient();
-    if (!cfg || !client) return c.json({ error: "test funds are not configured" }, 503);
+    if (!cfg || !operator()) return c.json({ error: "test funds are not configured" }, 503);
+    if ([cfg.vault, cfg.operator].some((a) => a.toLowerCase() === who.address.toLowerCase())) return c.json({ error: "this wallet is one of the desk's own addresses" }, 400);
     const log = readFunded();
     const key = who.address.toLowerCase();
     if (Date.now() - (log[key] ?? 0) < FUND_WINDOW_MS) return c.json({ error: "this wallet already got test funds today" }, 429);
@@ -169,18 +187,10 @@ export function walletRoutes(app: Hono) {
     mkdirSync(dirname(fundFile), { recursive: true });
     writeFileSync(fundFile, JSON.stringify(log, null, 1));
     try {
-      // Sending to the EVM alias creates the Hedera account (with automatic token association) if needed.
-      const to = who.account ? AccountId.fromString(who.account) : AccountId.fromEvmAddress(0, 0, who.address);
-      const units = FUND_USD * 10 ** cfg.tokens.usd.decimals;
-      const tx = await new TransferTransaction()
-        .addHbarTransfer(cfg.issuer, new Hbar(-FUND_HBAR)).addHbarTransfer(to, new Hbar(FUND_HBAR))
-        .addTokenTransfer(cfg.tokens.usd.id, cfg.issuer, -units).addTokenTransfer(cfg.tokens.usd.id, to, units)
-        .setTransactionMemo("closedbell:faucet")
-        .execute(client);
-      await tx.getReceipt(client);
-      if (who.account) invalidateBalances(who.account);
-      const txId = tx.transactionId.toString();
-      return c.json({ ok: true, usd: FUND_USD, hbar: FUND_HBAR, txId, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${txId}` });
+      const units = BigInt(FUND_USD) * 10n ** BigInt(cfg.tokens.usd.decimals);
+      const sent = await send(`faucet ${who.address}`, (o) => token(cfg.tokens.usd.id, operator()!).mint(who.address, units, o));
+      invalidateBalances(who.address);
+      return c.json({ ok: true, usd: FUND_USD, txId: sent.hash, txUrl: txUrl(sent.hash) });
     } catch (e) {
       delete log[key];
       writeFileSync(fundFile, JSON.stringify(log, null, 1));
@@ -192,17 +202,18 @@ export function walletRoutes(app: Hono) {
     const who = await signedIn(c.req.header("authorization"));
     if ("error" in who) return c.json({ ok: false, reason: who.error }, 401);
     const account = who.account ?? (await accountOf(who.address, { fresh: true }));
-    if (!account) return c.json({ ok: false, reason: "this wallet has no Hedera account yet; add test funds first" }, 400);
+    if (!account) return c.json({ ok: false, reason: "invalid wallet address" }, 400);
     const b = Trade.safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ ok: false, reason: "send {symbol, side, sizeUsd (buy) or units (sell)}" }, 400);
     const { symbol, side, minOut } = b.data;
+    const permit = b.data.permit as SignedPermit | undefined;
     try {
       if (side === "buy") {
         if (!b.data.sizeUsd) return c.json({ ok: false, reason: "send sizeUsd" }, 400);
         const q = await liveQuote(symbol, "buy", b.data.sizeUsd);
         if (!q.ok || !q.quoteId) return c.json({ ok: false, reason: q.reasons.join("; ") || "no quote", quote: q }, 409);
         if (minOut !== undefined && q.tokens < minOut) return c.json({ ok: false, reason: "the price moved past your limit; review the new price", quote: q }, 409);
-        const r = await pullFill(q.quoteId, account);
+        const r = await pullFill(q.quoteId, account, { permit });
         return c.json(r.ok ? { ...r, quote: q } : { ...r, quote: q }, r.ok ? 200 : 409);
       }
       const decimals = networkConfig()!.tokens.stocks[symbol]!.decimals;
@@ -216,7 +227,7 @@ export function walletRoutes(app: Hono) {
       const q = await liveQuote(symbol, "sell", Math.min(10_000, tokens * bid));
       if (!q.ok || !q.quoteId) return c.json({ ok: false, reason: q.reasons.join("; ") || "no quote", quote: q }, 409);
       if (minOut !== undefined && tokens * q.price < minOut) return c.json({ ok: false, reason: "the price moved past your limit; review the new price", quote: q }, 409);
-      const r = await pullFill(q.quoteId, account, { sellUnits: units });
+      const r = await pullFill(q.quoteId, account, { sellUnits: units, permit });
       return c.json({ ...r, quote: q }, r.ok ? 200 : 409);
     } catch (e) {
       return c.json({ ok: false, reason: reason(e) }, 502);
@@ -227,7 +238,7 @@ export function walletRoutes(app: Hono) {
     const who = await signedIn(c.req.header("authorization"));
     if ("error" in who) return c.json({ ok: false, reason: who.error }, 401);
     const account = who.account ?? (await accountOf(who.address, { fresh: true }));
-    if (!account) return c.json({ ok: false, reason: "this wallet has no Hedera account yet; add test funds first" }, 400);
+    if (!account) return c.json({ ok: false, reason: "invalid wallet address" }, 400);
     const b = OpenOrder.safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ ok: false, reason: "send {symbol, side, sizeUsd (buy) or units (sell), limitPrice?}" }, 400);
     const cfg = networkConfig();
@@ -236,8 +247,8 @@ export function walletRoutes(app: Hono) {
     const units = side === "buy" ? BigInt(Math.round((sizeUsd ?? 0) * 10 ** cfg.tokens.usd.decimals)) : BigInt(b.data.units ?? "0");
     if (units <= 0n) return c.json({ ok: false, reason: side === "buy" ? "send sizeUsd" : "send units" }, 400);
     try {
-      const order = await placeOpenOrder({ account, symbol, side, units, limitPrice: limitPrice ?? null });
-      return c.json({ ok: true, order, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${order.escrowTxId}` });
+      const order = await placeOpenOrder({ account, symbol, side, units, limitPrice: limitPrice ?? null, permit: b.data.permit as SignedPermit | undefined });
+      return c.json({ ok: true, order, txUrl: order.escrowTxId ? txUrl(order.escrowTxId) : null });
     } catch (e) {
       return c.json({ ok: false, reason: reason(e) }, 409);
     }
@@ -247,10 +258,10 @@ export function walletRoutes(app: Hono) {
     const who = await signedIn(c.req.header("authorization"));
     if ("error" in who) return c.json({ ok: false, reason: who.error }, 401);
     const account = who.account ?? (await accountOf(who.address, { fresh: true }));
-    if (!account) return c.json({ ok: false, reason: "no Hedera account" }, 400);
+    if (!account) return c.json({ ok: false, reason: "invalid wallet address" }, 400);
     try {
       const order = await cancelOpenOrder(c.req.param("id"), account);
-      return c.json({ ok: true, order, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${order.refundTxId}` });
+      return c.json({ ok: true, order, txUrl: order.refundTxId ? txUrl(order.refundTxId) : null });
     } catch (e) {
       return c.json({ ok: false, reason: reason(e) }, 409);
     }
@@ -260,12 +271,12 @@ export function walletRoutes(app: Hono) {
     app.post(`/api/wallet/${kind}`, async (c) => {
       const who = await signedIn(c.req.header("authorization"));
       if ("error" in who) return c.json({ ok: false, reason: who.error }, 401);
-      const account = who.account ?? (await accountOf(who.address, { fresh: true }));
-      if (!account) return c.json({ ok: false, reason: "this wallet has no Hedera account yet; add test funds first" }, 400);
-      const b = ((await c.req.json().catch(() => ({}))) ?? {}) as { usdUnits?: number; lpUnits?: number };
+      const b = Flow.safeParse(await c.req.json().catch(() => null));
+      if (!b.success) return c.json({ ok: false, reason: kind === "deposit" ? "send {usdUnits, permit}" : "send {lpUnits, permit}" }, 400);
+      const permit = b.data.permit as SignedPermit | undefined;
       try {
-        const r = kind === "deposit" ? await pullDeposit(account, Number(b.usdUnits)) : await pullWithdraw(account, Number(b.lpUnits));
-        return c.json({ ok: true, ...r, hashscan: `https://hashscan.io/${env.HEDERA_NETWORK}/transaction/${r.txId}` });
+        const r = kind === "deposit" ? await pullDeposit(who.address, Number(b.data.usdUnits), permit) : await pullWithdraw(who.address, Number(b.data.lpUnits), permit);
+        return c.json({ ok: true, ...r, txUrl: txUrl(r.txId) });
       } catch (e) {
         return c.json({ ok: false, reason: reason(e) }, 409);
       }

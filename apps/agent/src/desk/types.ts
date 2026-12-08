@@ -3,13 +3,13 @@ import { SYMBOLS } from "../market/reference.js";
 
 export const Mandate = z.object({
   id: z.string().default(() => `m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
-  customer: z.string().min(1), // Hedera account or agent identifier of the payer
+  customer: z.string().min(1), // wallet address or agent identifier of the payer
   symbol: z.enum(SYMBOLS),
   side: z.enum(["buy", "sell"]),
   notionalUsd: z.number().positive().max(10_000),
   maxPremiumBps: z.number().int().min(0).max(1_000).default(100),
   expiresAt: z.string().datetime().optional(),
-  evidenceBudgetHbar: z.number().min(0).max(50).default(1),
+  evidenceBudgetUsd: z.number().min(0).max(50).default(1),
   /** Customer may accept wider limits outside the cash session; never relaxes evidence checks. */
   afterHours: z.object({ allowed: z.boolean(), maxPremiumBps: z.number().int().min(0).max(1_000) }).optional(),
 });
@@ -54,7 +54,7 @@ export interface Candidate {
   allowed: boolean;
   reason: string;
   plan?: ContingentPlan;
-  evidence?: { what: string; costHbar: number; couldFlipTo: ActionKind };
+  evidence?: { what: string; costUsd: number; couldFlipTo: ActionKind };
 }
 
 export interface ContingentPlan {

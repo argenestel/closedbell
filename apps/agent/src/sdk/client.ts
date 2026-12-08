@@ -1,15 +1,26 @@
-import { AccountId, Hbar, PrivateKey, Transaction, TransferTransaction } from "@hashgraph/sdk";
+/**
+ * ClosedBell client for agents on Base. A trade is: ask for a firm quote, sign an EIP-2612 permit for exactly
+ * what you pay, and hand both to the desk, which settles them in one transaction and pays the gas.
+ *
+ * The permit is built here from pinned addresses (never from the server's answer), for the exact amount the
+ * quote implies, so a desk that misbehaved could at most refuse to trade, not take more than the quote.
+ */
+import { Contract, JsonRpcProvider, Wallet } from "ethers";
 
-/** Addresses the client checks every fill against. Pin them locally; never take them from the server. */
-export interface Deployment { vault: string; usd: string; stocks: Readonly<Record<string, string>> }
+/** Addresses the client signs against. Pin them locally; never take them from the server. */
+export interface Deployment { chainId: number; rpcUrl: string; vault: string; usd: string; stocks: Readonly<Record<string, string>> }
 
-/** The public ClosedBell testnet deployment. For mainnet, pass your own pinned Deployment. */
-export const TESTNET: Deployment = {
-  vault: "0.0.11684059",
-  usd: "0.0.11684063",
+/** The public ClosedBell deployment on Base Sepolia. */
+export const BASE_SEPOLIA: Deployment = {
+  chainId: 84532,
+  rpcUrl: "https://sepolia.base.org",
+  vault: "0xc32DbFa869Eb6B9490362B52e583c06A43aCAaF4",
+  usd: "0xC19dBbd1C4372f2E67753411607e0934403b9B30",
   stocks: {
-    AAPL: "0.0.11684064", NVDA: "0.0.11684065", TSLA: "0.0.11684066", SPY: "0.0.11684067",
-    QQQ: "0.0.11684068", MSFT: "0.0.11684069", GOOGL: "0.0.11684070", AMZN: "0.0.11684071",
+    AAPL: "0x214D63ec0ab46bea449f283Bd068890a32de9c32", NVDA: "0xEFC9d31B3387C166ef0ccDe7F812599ea828190e",
+    TSLA: "0x275161e8188B03A7EA3555f41688F2ADA5cC272e", SPY: "0xaf9bB572dDDf148912d9D5421d138DA39e65B9d8",
+    QQQ: "0x4dd20e117c88d94dCE0DAA3a7c83880A23012497", MSFT: "0x178EBabb4f240633859BCB3d17162a2f00C5418c",
+    GOOGL: "0x15698A6d8136041677B1c9822DDae3873D4f6200", AMZN: "0x0F47CbbCa2Ce196c67D094C7c11aBF229b508265",
   },
 };
 
@@ -39,17 +50,28 @@ export interface SettledFill {
   txId: string;
   consensusAt: string;
 }
-export type FillResult = { ok: true; fill: SettledFill; hashscan: string } | Refusal;
+export type FillResult = { ok: true; fill: SettledFill; txUrl: string } | Refusal;
 export interface ClientOptions {
   baseUrl: string;
-  accountId: string;
-  privateKey: string | PrivateKey;
-  /** Pinned deployment addresses; defaults to the public testnet deployment. */
+  privateKey: string;
+  /** Pinned deployment; defaults to the public Base Sepolia deployment. */
   deployment?: Deployment;
 }
 
-function units(amount: number, decimals: number, roundUp: boolean): bigint {
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error("invalid quote amount");
+const TOKEN_ABI = ["function name() view returns (string)", "function nonces(address) view returns (uint256)", "function balanceOf(address) view returns (uint256)"];
+const PERMIT_TYPES = {
+  Permit: [
+    { name: "owner", type: "address" },
+    { name: "spender", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+  ],
+};
+
+/** Exact decimal → integer units, rounding up or down (same rule as the desk). */
+export function toUnits(amount: number, decimals: number, roundUp: boolean): bigint {
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error("invalid amount");
   const [coefficient, exponent] = amount.toExponential().split("e");
   const digits = coefficient.replace(".", "");
   const shift = Number(exponent) + decimals + 1 - digits.length;
@@ -58,66 +80,24 @@ function units(amount: number, decimals: number, roundUp: boolean): bigint {
   return (BigInt(digits) + (roundUp ? divisor - 1n : 0n)) / divisor;
 }
 
-function verifiedTransfer(bytes: string, q: FirmQuote, taker: string, d: Deployment): TransferTransaction {
-  const { vault: VAULT, usd: USD, stocks: STOCKS } = d;
-  const tx = Transaction.fromBytes(Buffer.from(bytes, "base64"));
-  const id = tx.transactionId;
-  const nodes = tx.nodeAccountIds;
-  const duration = tx.transactionValidDuration;
-  const fee = tx.maxTransactionFee;
-  const expires = Date.parse(q.expiresAt);
-  if (!(tx instanceof TransferTransaction) || !Object.hasOwn(STOCKS, q.symbol) ||
-      (q.side !== "buy" && q.side !== "sell") || id?.accountId?.toString() !== taker ||
-      !id.validStart || id.scheduled || id.nonce || !nodes?.length ||
-      !nodes.every(n => ["0.0.3", "0.0.4", "0.0.5"].includes(n.toString())) ||
-      !fee || fee.toTinybars().greaterThan(new Hbar(1).toTinybars()) ||
-      duration < 1 || duration > 180 || !(expires > Date.now())) {
-    throw new Error("invalid fill");
-  }
-  const end = id.validStart.toDate().getTime() + duration * 1000;
-  if (end > expires || end <= Date.now()) throw new Error("invalid fill validity window");
-
-  const buy = q.side === "buy";
-  const cash = units(q.notionalUsd, 6, buy);
-  const stock = units(q.tokens, 8, !buy);
-  if (!cash || !stock) throw new Error("fill rounds to zero");
-  const usdIn = buy ? cash : -cash;
-  const stockOut = buy ? stock : -stock;
-  const expected = new TransferTransaction()
-    .setTransactionId(id).setNodeAccountIds(nodes).setTransactionValidDuration(duration)
-    .setMaxTransactionFee(fee).setTransactionMemo(`closedbell:${q.quoteId}`)
-    .addTokenTransfer(USD, taker, -usdIn).addTokenTransfer(USD, VAULT, usdIn)
-    .addTokenTransfer(STOCKS[q.symbol], VAULT, -stockOut).addTokenTransfer(STOCKS[q.symbol], taker, stockOut)
-    .freeze();
-  const bodies = expected.signableNodeBodyBytesList;
-  const incoming = tx.signableNodeBodyBytesList;
-  if (incoming.length !== bodies.length || !incoming.every((body, i) =>
-    Buffer.from(body.signableTransactionBodyBytes).equals(bodies[i].signableTransactionBodyBytes))) {
-    throw new Error("prepared transfers differ from the quote");
-  }
-  return tx;
-}
-
 export class ClosedBellClient {
   readonly #baseUrl: string;
-  readonly #account: string;
-  readonly #key: PrivateKey;
-  readonly #deployment: Deployment;
+  readonly #wallet: Wallet;
+  readonly #d: Deployment;
+  readonly #names = new Map<string, string>();
 
-  constructor({ baseUrl, accountId, privateKey, deployment = TESTNET }: ClientOptions) {
-    this.#deployment = deployment;
+  constructor({ baseUrl, privateKey, deployment = BASE_SEPOLIA }: ClientOptions) {
+    this.#d = deployment;
     this.#baseUrl = baseUrl.replace(/\/+$/, "");
-    this.#account = AccountId.fromString(accountId).toString();
     try {
-      if (typeof privateKey !== "string") this.#key = privateKey;
-      else {
-        const raw = privateKey.trim();
-        this.#key = raw.startsWith("30") && raw.length > 70
-          ? PrivateKey.fromStringDer(raw) : PrivateKey.fromStringECDSA(raw);
-      }
+      this.#wallet = new Wallet(privateKey.trim(), new JsonRpcProvider(deployment.rpcUrl, deployment.chainId, { staticNetwork: true }));
     } catch {
-      throw new Error("invalid taker key");
+      throw new Error("invalid key");
     }
+  }
+
+  get address() {
+    return this.#wallet.address;
   }
 
   async #post<T extends { ok: true }>(path: string, body: object): Promise<T | Refusal> {
@@ -135,6 +115,20 @@ export class ClosedBellClient {
     }
   }
 
+  /** A permit letting the pinned vault pull exactly `value` of `token` once, valid for 20 minutes. */
+  async permit(token: string, value: bigint) {
+    const t = new Contract(token, TOKEN_ABI, this.#wallet.provider);
+    if (!this.#names.has(token)) this.#names.set(token, String(await t.name()));
+    const nonce = (await t.nonces(this.#wallet.address)) as bigint;
+    const deadline = Math.floor(Date.now() / 1000) + 20 * 60;
+    const signature = await this.#wallet.signTypedData(
+      { name: this.#names.get(token)!, version: "1", chainId: this.#d.chainId, verifyingContract: token },
+      PERMIT_TYPES,
+      { owner: this.#wallet.address, spender: this.#d.vault, value, nonce, deadline },
+    );
+    return { signature, value: value.toString(), deadline };
+  }
+
   async quote(symbol: string, side: Side, sizeUsd: number): Promise<FirmQuote | Refusal> {
     const q = await this.#post<FirmQuote>("/api/quote", { symbol, side, sizeUsd });
     if (q.ok && (q.symbol !== symbol || q.side !== side || !q.quoteId ||
@@ -146,24 +140,29 @@ export class ClosedBellClient {
 
   async fill(quote: FirmQuote): Promise<FillResult> {
     if (!(Date.parse(quote.expiresAt) > Date.now())) return { ok: false, reason: "quote expired" };
-    const { quoteId } = quote;
-    const prepared = await this.#post<{ ok: true; txBase64: string }>("/api/fill/prepare", {
-      quoteId, taker: this.#account,
-    });
-    if (!prepared.ok) return prepared;
-    let signedTx: string;
+    const stock = this.#d.stocks[quote.symbol];
+    if (!stock) return { ok: false, reason: `no pinned token for ${quote.symbol}` };
+    let permit;
     try {
-      const tx = verifiedTransfer(prepared.txBase64, quote, this.#account, this.#deployment);
-      await tx.sign(this.#key);
-      signedTx = Buffer.from(tx.toBytes()).toString("base64");
+      // What the desk will pull: a buy's dollars rounded up, a sell's stock rounded up (both in the desk's favour).
+      permit = quote.side === "buy"
+        ? await this.permit(this.#d.usd, toUnits(quote.notionalUsd, 6, true))
+        : await this.permit(stock, toUnits(quote.tokens, 8, true));
     } catch {
-      return { ok: false, reason: "could not verify or sign the prepared fill for this quote" };
+      return { ok: false, reason: "could not sign the permit for this quote" };
     }
-    return this.#post<Extract<FillResult, { ok: true }>>("/api/fill/submit", { quoteId, signedTx });
+    return this.#post<Extract<FillResult, { ok: true }>>("/api/fill", { quoteId: quote.quoteId, taker: this.#wallet.address, permit });
   }
 
   async trade(symbol: string, side: Side, sizeUsd: number): Promise<FillResult> {
     const q = await this.quote(symbol, side, sizeUsd);
     return q.ok ? this.fill(q) : q;
+  }
+
+  /** Deposit cbUSD into the LP vault for cbLP shares at the current value per share. */
+  async deposit(usd: number) {
+    const units = toUnits(usd, 6, false);
+    const permit = await this.permit(this.#d.usd, units);
+    return this.#post<{ ok: true; shares: number; navPerShare: number; txId: string; txUrl: string }>("/api/vault/deposit", { lp: this.#wallet.address, usdUnits: Number(units), permit });
   }
 }

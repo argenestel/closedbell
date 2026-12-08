@@ -4,10 +4,9 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  depositShareUnits, navPerShareOf, readJournal, rejectDuplicate, saveJournal, unitsDown, validateTransfer, withdrawalPlan,
-  type MirrorTransfer, type Position,
+  depositShareUnits, navPerShareOf, readJournal, rejectDuplicate, saveJournal, unitsDown, withdrawalPlan,
+  type Position,
 } from "./nav.js";
-import { batchLegs } from "./withdraw.js";
 
 const VAULT = "0.0.100";
 const LP = "0.0.200";
@@ -15,21 +14,6 @@ const USD = "0.0.300";
 const NOW = 1_800_000_000_000;
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
-function transfer(over: Partial<MirrorTransfer> = {}, amount = 50_000_000, payer = "0.0.42"): MirrorTransfer {
-  return {
-    name: "CRYPTOTRANSFER",
-    result: "SUCCESS",
-    transaction_id: `${payer}-1799999990-000000001`,
-    consensus_timestamp: `${NOW / 1000 - 60}.000000001`,
-    memo_base64: b64("closedbell:deposit:abc-123"),
-    token_transfers: [
-      { token_id: USD, account: payer, amount: -amount },
-      { token_id: USD, account: VAULT, amount },
-    ],
-    ...over,
-  };
-}
-const valid = (tx: MirrorTransfer, min = 10_000_000) => validateTransfer(tx, "deposit", VAULT, USD, min, NOW);
 
 const pos = (symbol: string, units: number, fairValue: number, decimals = 8): Position => ({
   symbol, tokenId: `t-${symbol}`, decimals, units, tokens: units / 10 ** decimals, fairValue, valueUsd: (units / 10 ** decimals) * fairValue,
@@ -107,12 +91,6 @@ test("withdrawal fails explicitly when the vault cannot cover it", () => {
   assert.throws(() => withdrawalPlan(2_000_000_000, { navPerShare: 1, sharesOutstanding: 1_000, cashUnits: 1e12, positions: [] }), /exceeds/);
 });
 
-test("payout legs batch to at most 5 tokens (10 transfer entries) per transaction", () => {
-  const legs = Array.from({ length: 9 }, (_, i) => i);
-  assert.deepEqual(batchLegs(legs).map((b) => b.length), [5, 4]);
-  assert.deepEqual(batchLegs([1]).map((b) => b.length), [1]);
-});
-
 test("deposit then withdrawal keeps NAV per share within rounding + exit fee", () => {
   let book = 10_000, shares = 10_000;
   const navBefore = navPerShareOf(book, shares);
@@ -129,57 +107,6 @@ test("deposit then withdrawal keeps NAV per share within rounding + exit fee", (
 });
 
 // ------------------------------------------------------------- transfer validation
-
-test("a valid deposit transfer is accepted", () => {
-  assert.deepEqual(valid(transfer()), { payer: "0.0.42", units: 50_000_000, memo: "closedbell:deposit:abc-123", consensusAt: `${NOW / 1000 - 60}.000000001` });
-});
-
-test("memo must carry the right kind and a nonce", () => {
-  assert.throws(() => valid(transfer({ memo_base64: b64("closedbell:withdraw:abc") })), /memo/);
-  assert.throws(() => valid(transfer({ memo_base64: b64("closedbell:deposit:") })), /memo/);
-  assert.throws(() => valid(transfer({ memo_base64: b64("hello") })), /memo/);
-  assert.throws(() => valid(transfer({ memo_base64: "" })), /memo/);
-});
-
-test("transfers older than 15 minutes are rejected", () => {
-  assert.throws(() => valid(transfer({ consensus_timestamp: `${NOW / 1000 - 901}.0` })), /older than 15 minutes/);
-  assert.doesNotThrow(() => valid(transfer({ consensus_timestamp: `${NOW / 1000 - 899}.0` })));
-});
-
-test("failed, non-transfer, child, scheduled and self transfers are rejected", () => {
-  assert.throws(() => valid(transfer({ result: "INSUFFICIENT_TOKEN_BALANCE" })), /successful/);
-  assert.throws(() => valid(transfer({ name: "TOKENMINT" })), /successful/);
-  assert.throws(() => valid(transfer({ nonce: 1 })), /child/);
-  assert.throws(() => valid(transfer({ scheduled: true })), /scheduled/);
-  assert.throws(() => valid(transfer({}, 50_000_000, VAULT)), /self/);
-});
-
-test("amount, funding source and recipients are enforced", () => {
-  assert.throws(() => valid(transfer({}, 9_999_999)), /minimum/);
-  assert.throws(() => valid(transfer({ token_transfers: [] })), /debit the payer/);
-  assert.throws(() => valid(transfer({ token_transfers: [
-    { token_id: USD, account: "0.0.77", amount: -50_000_000 }, { token_id: USD, account: VAULT, amount: 50_000_000 },
-  ] })), /only from the payer/);
-  assert.throws(() => valid(transfer({ token_transfers: [
-    { token_id: USD, account: "0.0.42", amount: -50_000_000 }, { token_id: USD, account: VAULT, amount: 25_000_000 },
-    { token_id: USD, account: "0.0.78", amount: 25_000_000 },
-  ] })), /only from the payer/);
-  assert.throws(() => valid(transfer({ token_transfers: [
-    { token_id: USD, account: "0.0.42", amount: -50_000_000, is_approval: true }, { token_id: USD, account: VAULT, amount: 50_000_000 },
-  ] })), /approved/);
-  // The wrong token (e.g. cbLP sent to a deposit) credits nothing.
-  assert.throws(() => valid(transfer({ token_transfers: [
-    { token_id: LP, account: "0.0.42", amount: -50_000_000 }, { token_id: LP, account: VAULT, amount: 50_000_000 },
-  ] })), /debit the payer/);
-});
-
-test("withdrawals validate cbLP credits with their own memo", () => {
-  const tx = transfer({ memo_base64: b64("closedbell:withdraw:n1"), token_transfers: [
-    { token_id: LP, account: "0.0.42", amount: -5 }, { token_id: LP, account: VAULT, amount: 5 },
-  ] });
-  assert.equal(validateTransfer(tx, "withdraw", VAULT, LP, 1, NOW).units, 5);
-  assert.throws(() => validateTransfer(tx, "deposit", VAULT, LP, 1, NOW), /memo/);
-});
 
 // ------------------------------------------------------------- journal / duplicates
 

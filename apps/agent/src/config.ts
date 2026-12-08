@@ -3,28 +3,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 
-// Repo-root .env (shared secrets: PRIVATE_KEY, PYTH_API_KEY) first, then apps/agent/.env overrides.
+// Repo-root .env (shared secrets: PYTH_API_KEY) first, then apps/agent/.env overrides. In a checkout, the Base
+// deployer key in contracts/.env.base is the operator unless OPERATOR_PRIVATE_KEY says otherwise.
 const here = import.meta.dirname;
 loadEnv({ path: resolve(here, "../../../.env"), quiet: true });
+loadEnv({ path: resolve(here, "../../../contracts/.env.base"), quiet: true });
 loadEnv({ path: resolve(here, "../.env"), override: true, quiet: true });
 
 const Env = z.object({
-  HEDERA_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
-  /** A backup mirror node provider for HEDERA_NETWORK (e.g. Validation Cloud, key in the path), used only when the public mirror fails. Secret: never logged. */
-  HEDERA_MIRROR_URL: z.string().url().optional(),
-  // Issuer / treasury: mints test tokens and plays the stock issuer's mint/redeem window on testnet.
-  ISSUER_ACCOUNT_ID: z.string().optional(),
-  ISSUER_PRIVATE_KEY: z.string().optional(),
-  PRIVATE_KEY: z.string().optional(), // root .env funded key, used as issuer key when ISSUER_PRIVATE_KEY is unset
-  // Vault: the dealer's book. Takers trade against it; LP deposits go into it.
-  VAULT_ACCOUNT_ID: z.string().optional(),
-  VAULT_PRIVATE_KEY: z.string().optional(),
-  // Legacy desk identity (pre-vault); still used when no vault is configured.
-  DESK_PRIVATE_KEY: z.string().optional(),
-  DESK_EVM_ADDRESS: z.string().optional(),
-  DESK_ACCOUNT_ID_TESTNET: z.string().optional(),
-  DESK_ACCOUNT_ID_MAINNET: z.string().optional(),
-  HCS_TOPIC_ID: z.string().optional(),
+  NETWORK: z.enum(["base-sepolia", "base"]).default("base-sepolia"),
+  /** JSON-RPC endpoint for NETWORK. The public Base endpoint works; a provider's URL (key in the path) is kept secret. */
+  BASE_RPC_URL: z.string().url().optional(),
+  /** The desk agent's key: settles fills, deposits and withdrawals, runs the issuer window, posts marks and notes. */
+  OPERATOR_PRIVATE_KEY: z.string().optional(),
+  DEPLOYER_PRIVATE_KEY: z.string().optional(),
   PYTH_API_KEY: z.string().optional(),
   PYTH_HERMES_URL: z.string().default("https://hermes.pyth.network"),
   // Event-risk analyst: any OpenAI-compatible chat endpoint (OpenRouter by default; OpenCode Go works too).
@@ -69,7 +61,6 @@ const Env = z.object({
   /** Hours the stock exchange itself trades, shown to users and the AI agents. Nasdaq went 23/5 on Dec 6, 2026. */
   VENUE_HOURS: z.enum(["regular", "extended", "23x5"]).default("23x5"),
   MAX_PREMIUM_BPS: z.coerce.number().default(100),
-  MIN_CASH_RESERVE_HBAR: z.coerce.number().default(5),
   ALLOW_MAINNET_EXECUTION: z.string().optional(),
 });
 
@@ -77,34 +68,27 @@ const Env = z.object({
 const cleaned = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ""));
 export const env = Env.parse(cleaned);
 
-export function issuerKey(): string | undefined {
-  return env.ISSUER_PRIVATE_KEY ?? env.PRIVATE_KEY;
+export function operatorKey(): string | undefined {
+  return env.OPERATOR_PRIVATE_KEY ?? env.DEPLOYER_PRIVATE_KEY;
 }
 
-/** The account counterparties pay and trade with: the vault when configured, else the legacy desk. */
+/** The vault (the ClosedBellDesk contract) that counterparties trade with. */
 export function deskAccountId(): string | undefined {
-  if (env.VAULT_ACCOUNT_ID) return env.VAULT_ACCOUNT_ID;
-  return env.HEDERA_NETWORK === "mainnet" ? env.DESK_ACCOUNT_ID_MAINNET : env.DESK_ACCOUNT_ID_TESTNET;
+  return networkConfig()?.vault;
 }
 
-export function deskKey(): string | undefined {
-  return env.VAULT_PRIVATE_KEY ?? env.DESK_PRIVATE_KEY;
-}
-
-/** Public network config written by scripts/setup-testnet.ts (token and account ids, no secrets). */
+/** Public network config written by scripts/base-deploy.ts (contract addresses, no secrets). */
 export interface NetworkConfig {
-  network: "testnet" | "mainnet";
+  network: "base-sepolia" | "base";
+  chainId: number;
+  /** The operator: the desk agent's own address, which signs settlements and pays gas. */
+  operator: string;
+  /** Who plays the stock issuer; on testnet the desk contract's issuer window, run by the operator. */
   issuer: string;
+  /** ClosedBellDesk: the vault, its cbLP share token, fills, orders and the desk's notes. */
   vault: string;
-  hcsTopic?: string;
-  /** Hourly revenue and cost ledger. */
-  ledgerTopic?: string;
-  /** The desk's agent profile (HCS-14 UAID). */
-  identityTopic?: string;
-  /** Account holding money for orders that fill at the open; the vault's key controls it (scripts/setup-escrow.ts). */
-  escrow?: string;
-  /** ClosedBellMarks contract the desk posts stock marks to (scripts/setup-oracle.ts). */
-  oracle?: { contractId: string; evmAddress: string; deployedAt: string; txId: string };
+  /** ClosedBellMarks contract the desk posts stock marks to. */
+  oracle?: { contractId: string; evmAddress: string; deployedAt: string };
   tokens: {
     usd: { id: string; symbol: string; decimals: number };
     lp: { id: string; symbol: string; decimals: number };
@@ -116,7 +100,7 @@ export interface NetworkConfig {
   createdAt: string;
 }
 
-const networkConfigPath = resolve(here, `../config/${env.HEDERA_NETWORK}.json`);
+const networkConfigPath = resolve(here, `../config/${env.NETWORK}.json`);
 
 export function networkConfig(): NetworkConfig | null {
   if (!existsSync(networkConfigPath)) return null;
@@ -131,9 +115,9 @@ export const NETWORK_CONFIG_PATH = networkConfigPath;
  * explicit ALLOW_MAINNET_EXECUTION=true, set only after the contracts and keys have been audited.
  * Returns a reason when execution isn't allowed, or null when it is.
  */
-export function executionBlocked(cfg: NetworkConfig | null = networkConfig(), network: string = env.HEDERA_NETWORK): string | null {
+export function executionBlocked(cfg: NetworkConfig | null = networkConfig(), network: string = env.NETWORK): string | null {
   if (!cfg) return "network config missing";
-  if (cfg.network !== network) return `config is for ${cfg.network} but HEDERA_NETWORK is ${network}`;
-  if (cfg.network === "mainnet" && process.env.ALLOW_MAINNET_EXECUTION !== "true") return "mainnet execution is off (set ALLOW_MAINNET_EXECUTION=true after the audit)";
+  if (cfg.network !== network) return `config is for ${cfg.network} but NETWORK is ${network}`;
+  if (cfg.network === "base" && process.env.ALLOW_MAINNET_EXECUTION !== "true") return "mainnet execution is off (set ALLOW_MAINNET_EXECUTION=true after the audit)";
   return null;
 }

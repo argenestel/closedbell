@@ -71,11 +71,11 @@ test("issuer fees are book costs; Hedera fees are off-book and a mirror figure r
   const snap = l.snapshot(999.5);
   assert.equal(snap.inventoryPnlUsd, 0);
   assert.equal(snap.bookCostsUsd, 0.5);
-  l.recordCost("0.0.11684059@1764600000.000000002", "hedera", 0.0001);
-  l.recordCost("0.0.11684059-1764600000-000000002", "hedera", 0.0001); // same tx, other id format
+  l.recordCost("0xa2", "gas", 0.0001);
+  l.recordCost("0xa2", "gas", 0.0001); // same tx twice
   assert.equal(l.summary().costsUsd, 0.5001);
-  l.recordCost("0.0.11684059-1764600000-000000002", "hedera", 0.00008, "mirror");
-  l.recordCost("0.0.11684059-1764600000-000000002", "hedera", 0.0001); // estimate cannot overwrite mirror
+  l.recordCost("0xa2", "gas", 0.00008, "chain");
+  l.recordCost("0xa2", "gas", 0.0001); // an estimate cannot overwrite the on-chain receipt
   assert.equal(l.summary().costsUsd, 0.50008);
   assert.equal(l.summary().netPnlUsd, -0.50008);
 });
@@ -132,35 +132,13 @@ test("a lock held by a process that has exited is free at once", () => {
   assert.ok(l.tryAcquireLock(`${process.pid}:next`));
 });
 
-test("mirror fee refresh counts only vault-paid transactions and advances the cursor", async () => {
-  const { l } = ledger();
-  const vault = "0.0.11684059";
-  const calls: string[] = [];
-  const pages: Record<string, unknown> = {
-    rate: { current_rate: { cent_equivalent: 1000, hbar_equivalent: 100 } }, // $0.10 / HBAR
-    txs: { transactions: [
-      { transaction_id: `${vault}-1764600000-000000001`, charged_tx_fee: 100_000, consensus_timestamp: "1796137301.000000001" },
-      { transaction_id: `0.0.11684061-1764600000-000000002`, charged_tx_fee: 500_000, consensus_timestamp: "1796137302.000000001" },
-    ], links: { next: null } },
-  };
-  const fetcher = async (url: string) => {
-    calls.push(url);
-    return { ok: true, status: 200, json: async () => url.includes("exchangerate") ? pages.rate : pages.txs };
-  };
-  assert.deepEqual(await l.refreshCosts(vault, fetcher), { added: 1 });
-  assert.equal(l.summary().costsUsd, 0.0001);
-  await l.refreshCosts(vault, fetcher);
-  assert.equal(l.summary().costsUsd, 0.0001); // re-reading the same page is idempotent
-  assert.match(calls.at(-1)!, /timestamp=gt:1796137302\.000000001/);
-});
-
 test("x402 service revenue adds to net P&L once per settlement and never moves the book", () => {
   const { l } = ledger();
   {
     l.snapshot(1000);
     const r = { id: "0.0.7162784@1796351144.283389147", kind: "x402" as const, usd: 0.0025, amount: "5000000", asset: "0.0.0", payer: "0.0.42", resource: "/api/x402/signal/AAPL" };
     assert.ok(l.recordRevenue(r));
-    assert.equal(l.recordRevenue({ ...r, id: "0.0.7162784-1796351144-283389147" }), null, "same tx in the other id form is a duplicate");
+    assert.equal(l.recordRevenue({ ...r }), null, "the same settlement twice is a duplicate");
     l.recordCost("x402:0.0.7162784@1796351103.272563842", "data", 0.0005);
     const s = l.summary();
     assert.equal(s.serviceRevenueUsd, 0.0025);

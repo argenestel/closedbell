@@ -1,6 +1,6 @@
 /**
  * On-chain marks: the desk posts each stock's price, uncertainty band and session status to the
- * ClosedBellMarks contract on Hedera, so other contracts (a lender valuing stock-token collateral over a
+ * ClosedBellMarks contract on Base, so other contracts (a lender valuing stock-token collateral over a
  * weekend, a perp settling funding) can read them. Posting follows the usual deviation-plus-heartbeat
  * rule: post when a price moves, a band changes, a status flips, or the heartbeat runs out.
  *
@@ -9,19 +9,16 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { ContractExecuteTransaction, ContractId, Hbar } from "@hashgraph/sdk";
-import { decodeBytes32String, encodeBytes32String, Interface } from "ethers";
+import { encodeBytes32String, type ContractTransactionResponse } from "ethers";
 import { env, executionBlocked, networkConfig } from "../config.js";
 import { analystPause } from "../dealer/analyst.js";
 import { marketState } from "../dealer/desk.js";
 import { DAILY_VOL, driftDays, type MarketState } from "../dealer/quote.js";
-import { deskBalanceHbar, deskClient, mirrorFetch } from "../hedera/client.js";
+import { MARKS_ABI, operator, operatorBalanceEth, provider, send, txUrl } from "../base/chain.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 
 const here = import.meta.dirname;
-const artifact = JSON.parse(readFileSync(resolve(here, "ClosedBellMarks.json"), "utf8")) as { abi: unknown[]; bytecode: string };
-export const MARKS_ABI = new Interface(artifact.abi as never);
-export const MARKS_BYTECODE = artifact.bytecode;
+export { MARKS_ABI };
 
 export type MarkStatus = "open" | "closed" | "paused";
 const STATUS_CODE: Record<MarkStatus, number> = { open: 1, closed: 2, paused: 3 };
@@ -114,10 +111,10 @@ export function encodePost(marks: Mark[]): string {
 
 // ---- state ----
 
-interface Post { at: string; txId: string; symbols: string[]; reason: string; feeHbar: number | null; gasUsed: number | null }
+interface Post { at: string; txId: string; symbols: string[]; reason: string; feeUsd: number | null; gasUsed: number | null; marks?: Mark[] }
 interface State { last?: Record<string, Posted>; posts: Post[]; lastError?: { at: string; message: string } | null; lastCheck?: string }
 
-const STATE_FILE = resolve(here, "../../data/oracle.json");
+const STATE_FILE = resolve(here, `../../data/oracle-${env.NETWORK}.json`);
 let state: State = load();
 
 function load(): State {
@@ -135,36 +132,13 @@ export function oracleContract(): { contractId: string; evmAddress: string } | n
 
 // ---- posting ----
 
-async function estimateGas(from: string, to: string, data: string): Promise<number | null> {
-  try {
-    const res = await mirrorFetch(`/api/v1/contracts/call`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ from, to, data, estimate: true }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) return null;
-    const { result } = (await res.json()) as { result: string };
-    return Number(BigInt(result));
-  } catch {
-    return null;
-  }
-}
-
-async function deskEvmAddress(account: string): Promise<string | null> {
-  const res = await mirrorFetch(`/api/v1/accounts/${account}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  if (!res?.ok) return null;
-  return ((await res.json()) as { evm_address: string }).evm_address;
-}
-
 /** Checks the marks and posts them if a rule says so. Returns what happened, for logs and scripts. */
 export async function tickOracle(now = new Date(), force = false): Promise<string> {
   const contract = oracleContract();
   if (!contract) return "no oracle contract in the network config";
   const blocked = executionBlocked();
   if (blocked) return `posting off: ${blocked}`;
-  const client = deskClient();
-  if (!client) return "desk account not configured";
+  if (!operator()) return "the desk's operator key is not configured";
 
   const marks = await Promise.all(SYMBOLS.map(async (s) => markFor(await marketState(s, now), analystPause(s, now))));
   state.lastCheck = now.toISOString();
@@ -173,38 +147,30 @@ export async function tickOracle(now = new Date(), force = false): Promise<strin
   if (!due.length) { save(); return "no change worth posting"; }
   const reason = groupReasons(due);
 
-  const balance = await deskBalanceHbar();
-  if (balance !== null && balance < env.MIN_CASH_RESERVE_HBAR + 1) {
-    state.lastError = { at: now.toISOString(), message: `desk HBAR ${balance.toFixed(2)} is at its reserve; marks not posted` };
+  const balance = await operatorBalanceEth();
+  if (balance !== null && balance < 0.0005) {
+    state.lastError = { at: now.toISOString(), message: `the desk has ${balance.toFixed(5)} ETH left for gas; marks not posted` };
     save();
     return state.lastError.message;
   }
 
   const data = encodePost(due.map((d) => d.mark));
-  const from = await deskEvmAddress(client.operatorAccountId!.toString());
-  const estimate = from ? await estimateGas(from, contract.evmAddress, data) : null;
-  // Hedera charges at least 80% of the gas limit, so keep the limit close to the estimate.
-  const gas = estimate ? Math.ceil(estimate * 1.15) : 60_000 + 50_000 * due.length;
   try {
-    const tx = await new ContractExecuteTransaction()
-      .setContractId(ContractId.fromString(contract.contractId))
-      .setGas(gas)
-      .setMaxTransactionFee(new Hbar(5))
-      .setFunctionParameters(Buffer.from(data.slice(2), "hex"))
-      .execute(client);
-    const record = await tx.getRecord(client);
+    const sent = await send(`marks ${due.length}`, (o) =>
+      operator()!.sendTransaction({ to: contract.evmAddress, data, nonce: o.nonce }) as Promise<ContractTransactionResponse>);
     const post: Post = {
       at: now.toISOString(),
-      txId: tx.transactionId.toString(),
+      txId: sent.hash,
       symbols: due.map((d) => d.mark.symbol),
       reason,
-      feeHbar: record.transactionFee.toBigNumber().toNumber(),
-      gasUsed: record.contractFunctionResult ? Number(record.contractFunctionResult.gasUsed) : null,
+      feeUsd: sent.gasUsd,
+      gasUsed: Number(sent.receipt.gasUsed),
+      marks: due.map((d) => d.mark),
     };
     const posted = Object.fromEntries(due.map((d) => [d.mark.symbol, { ...d.mark, postedAt: now.getTime() }]));
-    state = { ...state, last: { ...state.last, ...posted }, posts: [post, ...state.posts].slice(0, 100), lastError: null };
+    state = { ...state, last: { ...state.last, ...posted }, posts: [post, ...state.posts].slice(0, 500), lastError: null };
     save();
-    return `posted ${due.length} marks (${reason}), gas ${post.gasUsed}/${gas}, fee ${post.feeHbar} HBAR, tx ${post.txId}`;
+    return `posted ${due.length} marks (${reason}), gas ${post.gasUsed}, tx ${post.txId}`;
   } catch (err) {
     state.lastError = { at: now.toISOString(), message: err instanceof Error ? err.message.slice(0, 200) : "post failed" };
     save();
@@ -233,17 +199,10 @@ function toMark(symbol: string, r: { price: bigint; bandBps: bigint; status: big
 }
 
 async function call(to: string, data: string): Promise<string> {
-  const res = await mirrorFetch(`/api/v1/contracts/call`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ to, data, block: "latest" }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`contract call ${res.status}`);
-  return ((await res.json()) as { result: string }).result;
+  return provider.call({ to, data });
 }
 
-/** The marks as the contract holds them now, read through the mirror node like any other caller would. */
+/** The marks as the contract holds them now, read with a plain contract call like any other caller would. */
 export async function readMarks(): Promise<OnchainMark[]> {
   const c = oracleContract();
   if (!c) return [];
@@ -252,45 +211,31 @@ export async function readMarks(): Promise<OnchainMark[]> {
   return SYMBOLS.map((s, i) => toMark(s, rows[i]));
 }
 
-export interface MarkLog { symbol: string; price: number; bandBps: number; status: string; at: string; txHash: string }
+export interface MarkLog { symbol: string; price: number; bandBps: number; status: string; at: string; txHash: string; url: string }
 
-/** Posted marks from the contract's event log, newest first; one stock or all. */
+/** Marks the desk posted, newest first; one stock or all. Each links to the transaction that wrote it. */
 export async function markHistory(symbol?: Symbol, limit = 100): Promise<MarkLog[]> {
-  const c = oracleContract();
-  if (!c) return [];
-  const topic0 = MARKS_ABI.getEvent("MarkPosted")!.topicHash;
-  const q = new URLSearchParams({ order: "desc", limit: String(limit), topic0 });
-  if (symbol) q.set("topic1", encodeBytes32String(symbol));
-  // The mirror node only searches topics within a timestamp range of at most 7 days.
-  const nowSec = Math.floor(Date.now() / 1000);
-  q.append("timestamp", `gte:${nowSec - Math.floor(6.9 * 86_400)}`);
-  q.append("timestamp", `lte:${nowSec + 60}`);
-  const res = await mirrorFetch(`/api/v1/contracts/${c.contractId}/results/logs?${q}`, { signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) return [];
-  const body = (await res.json()) as { logs: { data: string; topics: string[]; timestamp: string; transaction_hash: string }[] };
-  return body.logs.flatMap((l) => {
-    const parsed = MARKS_ABI.parseLog({ topics: l.topics, data: l.data });
-    if (!parsed) return [];
-    return [{
-      symbol: decodeBytes32String(parsed.args.symbol),
-      price: Number(parsed.args.price) / 1e8,
-      bandBps: Number(parsed.args.bandBps),
-      status: STATUS_NAME[Number(parsed.args.status)] ?? "none",
-      at: new Date(Number(l.timestamp.split(".")[0]) * 1000).toISOString(),
-      txHash: l.transaction_hash,
-    }];
-  });
+  state = load();
+  const out: MarkLog[] = [];
+  for (const p of state.posts) {
+    for (const m of p.marks ?? []) {
+      if (symbol && m.symbol !== symbol) continue;
+      out.push({ symbol: m.symbol, price: m.price, bandBps: m.bandBps, status: m.status, at: p.at, txHash: p.txId, url: txUrl(p.txId) });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
 }
 
 export async function oracleView() {
   state = load();
   const c = oracleContract();
   const marks = c ? await readMarks().catch(() => null) : null;
-  const fees = state.posts.map((p) => p.feeHbar ?? 0);
+  const fees = state.posts.map((p) => p.feeUsd ?? 0);
   return {
-    network: env.HEDERA_NETWORK,
+    network: env.NETWORK,
     contract: c,
-    signer: networkConfig()?.vault ?? null,
+    signer: networkConfig()?.operator ?? null,
     decimals: 8,
     rules: RULES,
     marks,
@@ -300,6 +245,6 @@ export async function oracleView() {
     /** When it wrote, for the activity timeline. */
     postTimes: state.posts.map((p) => p.at),
     postCount: state.posts.length,
-    avgFeeHbar: fees.length ? fees.reduce((a, b) => a + b, 0) / fees.length : null,
+    avgFeeUsd: fees.length ? fees.reduce((a, b) => a + b, 0) / fees.length : null,
   };
 }

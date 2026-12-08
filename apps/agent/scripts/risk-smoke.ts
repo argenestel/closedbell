@@ -14,8 +14,8 @@ const usd = (x: number) => `${x <= -0.005 ? "-" : ""}$${Math.abs(x).toFixed(2)}`
 
 async function main() {
   const cfg = networkConfig();
-  if (env.HEDERA_NETWORK !== "testnet" || cfg?.network !== "testnet") throw new Error("risk smoke is testnet only");
-  console.log(`vault ${cfg.vault} on testnet, HCS topic ${cfg.hcsTopic}`);
+  if (env.NETWORK !== "base-sepolia" || cfg?.network !== "base-sepolia") throw new Error("risk smoke is Base Sepolia only");
+  console.log(`vault ${cfg.vault} on Base Sepolia`);
 
   const r = await runRiskTick();
   const { book } = r;
@@ -30,7 +30,7 @@ async function main() {
 
   console.log(`\nrebalances: ${r.rebalances.length ? "" : "none"}`);
   for (const x of r.rebalances) {
-    console.log(`  ${x.side} ${x.tokens} ${x.symbol} for ${usd(x.cashUsd)} (fee ${usd(x.feeUsd)}) ${x.hashscan}`);
+    console.log(`  ${x.side} ${x.tokens} ${x.symbol} for ${usd(x.cashUsd)} (fee ${usd(x.feeUsd)}) ${x.txUrl}`);
   }
   for (const e of r.errors) console.log(`  error${e.symbol ? ` ${e.symbol}` : ""}: ${e.reason}`);
 

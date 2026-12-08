@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { env, networkConfig } from "../config.js";
-import { publish } from "../hedera/hcs.js";
+import { publish } from "../base/notes.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystSummary, callModel, providers } from "./analyst.js";
 import { dailyRiskLimits, fillsSince, pnlSummary, recordPnlCost } from "./pnl.js";
@@ -54,7 +54,7 @@ export interface Approval {
   fromPct?: number; toPct?: number; model?: string;
   createdAt: string; status: "pending" | "approved" | "rejected" | "used" | "expired"; decidedAt?: string;
 }
-export interface Execution { at: string; symbol: Symbol; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; hashscan: string; reason: string; approvalId?: string }
+export interface Execution { at: string; symbol: Symbol; side: "mint" | "redeem"; tokens: number; usd: number; txId: string; txUrl: string; reason: string; approvalId?: string }
 export interface PositionRun { at: string; ok: boolean; model: string; latencyMs: number; error?: string; changes: number }
 
 interface State {
@@ -156,7 +156,6 @@ export function flowBySymbol(fills: { symbol: string; side: "buy" | "sell"; noti
 async function announce(kind: string, body: Record<string, unknown>): Promise<string | null> {
   const res = await publish("position", { action: kind, ...body }).catch(() => ({ offline: true, txId: null }) as const);
   if (res.offline || !res.txId) return null;
-  recordPnlCost(res.txId, "hedera", 0.00025);
   return res.txId;
 }
 

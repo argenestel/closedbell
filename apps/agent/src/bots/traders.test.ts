@@ -22,10 +22,11 @@ test("sells instead of buying when cash runs low, and stops with nothing to sell
   assert.equal(pickMove({}, prices, 10, seq(0.5)), null);
 });
 
-test("parses bot accounts and rejects malformed ones", () => {
-  assert.deepEqual(parseBots("0.0.1:aa, 0.0.2:bb"), [{ id: "0.0.1", key: "aa" }, { id: "0.0.2", key: "bb" }]);
+test("parses bot keys and rejects malformed ones", () => {
+  const k1 = "0x" + "a1".repeat(32), k2 = "b2".repeat(32);
+  assert.deepEqual(parseBots(` ${k1}, ${k2} `), [k1, k2]);
   assert.deepEqual(parseBots(undefined), []);
-  assert.throws(() => parseBots("alice:aa"));
+  assert.throws(() => parseBots("0.0.1:aa"));
 });
 
 test("deposits the opening amount once, then small top-ups only with cash to spare", () => {

@@ -8,7 +8,6 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, resolve } from "node:path";
 import { getAddress, verifyMessage } from "ethers";
 import { env } from "../config.js";
-import { mirrorFetch } from "../hedera/client.js";
 
 const SESSION_TTL_MS = 12 * 3_600_000;
 const CHALLENGE_TTL_MS = 10 * 60_000;
@@ -49,7 +48,7 @@ export function challenge(address: string, origin: string): { nonce: string; mes
     "Signing is free and does not move any funds.",
     "",
     `Address: ${a}`,
-    `Network: Hedera ${env.HEDERA_NETWORK}`,
+    `Network: ${env.NETWORK === "base" ? "Base" : "Base Sepolia"}`,
     `Nonce: ${nonce}`,
     `Issued: ${new Date(now).toISOString()}`,
   ].join("\n");
@@ -93,21 +92,7 @@ export function sessionAddress(token: string | undefined | null): string | null 
   }
 }
 
-const accounts = new Map<string, { at: number; id: string | null }>();
-
-/** Hedera account id behind an EVM address (null until the address has received something on Hedera). */
-export async function accountOf(address: string, { fresh = false } = {}): Promise<string | null> {
-  const a = normalizeAddress(address);
-  if (!a) return null;
-  const hit = accounts.get(a);
-  if (!fresh && hit && (hit.id || Date.now() - hit.at < 5_000)) return hit.id;
-  const res = await mirrorFetch(`/api/v1/accounts/${a.toLowerCase()}?transactions=false`);
-  if (res.status === 404) {
-    accounts.set(a, { at: Date.now(), id: null });
-    return null;
-  }
-  if (!res.ok) throw new Error(`mirror node ${res.status}`);
-  const id = ((await res.json()) as { account: string }).account;
-  accounts.set(a, { at: Date.now(), id });
-  return id;
+/** On Base an account is its address; kept as a function so callers don't care. */
+export async function accountOf(address: string, _opts: { fresh?: boolean } = {}): Promise<string | null> {
+  return normalizeAddress(address);
 }
