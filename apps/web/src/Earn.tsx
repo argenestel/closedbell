@@ -77,7 +77,8 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
   const ret = e?.shareReturn.sinceLaunch;
   const avail = mode === "deposit" ? b?.usd ?? 0 : myShares;
   const exitFee = (e?.exitFeeBps ?? 10) / 10_000;
-  const stockUsd = nav ? nav.positions.reduce((s, p) => s + p.valueUsd, 0) : 0;
+  // Every token a buyer holds is something the vault owes at the stock's price.
+  const owedUsd = nav ? -nav.positions.reduce((s, p) => s + Math.min(0, p.valueUsd), 0) : 0;
   const monthly = e && valid && mode === "deposit" ? (n * feeYield(e, e.volume.perDayUsd, n)) / 12 : null;
 
   const amountChips = mode === "deposit"
@@ -161,13 +162,13 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
           {e ? <YieldSum e={e} /> : <RowsSkeleton />}
         </Section>
 
-        <PaintedBand scene={CELLAR_SCENE}>Between trades the vault keeps cash and the stock it sold or bought back, so its share price moves with both.</PaintedBand>
+        <PaintedBand scene={CELLAR_SCENE}>The vault keeps cash and owes buyers their stock at today’s price, so its share price moves against the stocks they hold.</PaintedBand>
 
         <Section title="What the vault holds" right={nav ? money(nav.bookValueUsd, 0) : undefined}>
           {nav ? (
             <>
-              <Split parts={[{ label: "Cash", value: nav.cashUsd, className: "bg-up" }, { label: "Stock", value: stockUsd, className: "bg-night" }]} />
-              <p className="mt-4 text-[15px] text-muted-foreground">An agent decides how much of the vault to hold in each stock, so the share price also moves with stock prices, up or down. <a className="font-semibold whitespace-nowrap text-foreground hover:underline" {...linkProps("/activity")}>See each stock</a></p>
+              <Split parts={[{ label: "Vault’s own", value: Math.max(0, nav.bookValueUsd), className: "bg-up" }, { label: "Owed to holders", value: owedUsd, className: "bg-night" }]} />
+              <p className="mt-4 text-[15px] text-muted-foreground">The vault creates a stock token for every buyer and takes it back from every seller, so it never runs out. What buyers hold, it owes: when those stocks rise the share price dips, when they fall it gains. An agent sets how much of each stock the desk will sell. <a className="font-semibold whitespace-nowrap text-foreground hover:underline" {...linkProps("/activity")}>See each stock</a></p>
             </>
           ) : navError ? <Empty>Holdings are unavailable right now.</Empty> : <RowsSkeleton rows={5} />}
         </Section>

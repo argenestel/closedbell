@@ -6,14 +6,14 @@ import { deskAccountId, env, executionBlocked, networkConfig } from "../config.j
 import { publish } from "../base/notes.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { markedBook, symbolRiskState, type MarkedBook, type SymbolRiskState } from "./desk.js";
-import { issuerSwap, ISSUER_FEE_BPS } from "./issuer.js";
-import { pctOf, recordExecution } from "./position-agent.js";
+import type { issuerSwap } from "./issuer.js";
 import {
-  dailyRiskLimits, pnlSummary, recordPnlCost, releaseRiskTick,
+  dailyRiskLimits, pnlSummary, releaseRiskTick,
   riskCheckpoint, snapshotPnl, subscribePnl, tryAcquireRiskTick, updateRiskCheckpoint,
 } from "./pnl.js";
 
 export interface StateChange extends SymbolRiskState { kind: "state"; at: string }
+/** An issuer restock from before stock was created on each buy; kept so older events still read. */
 export interface Rebalance extends Awaited<ReturnType<typeof issuerSwap>> {
   kind: "rebalance";
   at: string;
@@ -61,28 +61,6 @@ async function announce(event: StateChange | Rebalance) {
   return result.txId;
 }
 
-/**
- * Drift is relative to the position agent's target for the stock, a share of the vault it chose. Inside a ±35%
- * band the desk leaves the holding alone to save issuer fees, except when the target is zero: holding none means
- * none, so anything left above $20 is redeemed.
- */
-export function rebalanceOrder(ctx: MarkedBook, symbol: Symbol, cashUsd = ctx.book.cashUsd, pct = pctOf(symbol)) {
-  const m = ctx.markets[symbol];
-  if (ctx.book.source !== "onchain" || !m.cashOpen || m.unitAnomaly) return null;
-  const targetUsd = (ctx.bookValueUsd * pct) / 100;
-  const fair = ctx.prices[symbol];
-  const expectedTokens = ctx.book.tokens[symbol] ?? 0;
-  const differenceUsd = targetUsd - expectedTokens * fair;
-  const band = targetUsd === 0 ? 20 : Math.max(20, targetUsd * 0.35);
-  if (!(ctx.bookValueUsd > 0 && fair > 0) || Math.abs(differenceUsd) <= band) return null;
-  const side = differenceUsd > 0 ? "mint" as const : "redeem" as const;
-  const notional = side === "mint"
-    ? Math.min(differenceUsd, cashUsd / (1 + ISSUER_FEE_BPS / 10_000))
-    : -differenceUsd;
-  const tokens = notional / fair;
-  return tokens > 0 ? { symbol, side, tokens, expectedTokens } : null;
-}
-
 const pendingAnnouncements = new Map<string, Rebalance>();
 async function publishRebalance(event: Rebalance) {
   const hcsTxId = await announce(event);
@@ -117,34 +95,10 @@ async function tick({ now }: RiskTickOptions = {}) {
     }
 
     for (const event of pendingAnnouncements.values()) await publishRebalance(event);
+    // Stock is created on each buy and taken back on each sell, so there is no inventory to restock: the risk
+    // loop marks the book, publishes state changes and enforces the loss stop through the quotes.
     const rebalances: Rebalance[] = [];
     const errors: RiskError[] = [];
-    let cashUsd = ctx.book.cashUsd;
-    // Free up cash before sizing purchases. Each atomic swap rechecks the live issuer window.
-    for (const side of ["redeem", "mint"] as const) {
-      for (const symbol of SYMBOLS) {
-        const wanted = rebalanceOrder(ctx, symbol, cashUsd);
-        if (!wanted || wanted.side !== side) continue;
-        const order = wanted;
-        try {
-          const result = await issuerSwap(order);
-          recordExecution({ at: new Date().toISOString(), symbol, side, tokens: result.tokens, usd: result.cashUsd, txId: result.txId, txUrl: result.txUrl });
-          if (result.feeUsd > 0) recordPnlCost(result.txId, "issuer-fee", result.feeUsd);
-          cashUsd += side === "mint" ? -result.cashUsd : result.cashUsd;
-          const event: Rebalance = { kind: "rebalance", at: new Date().toISOString(), symbol, side, ...result };
-          rebalances.push(event);
-          remember(event);
-          pendingAnnouncements.set(event.txId, event);
-          await publishRebalance(event);
-        } catch (err) {
-          const error: RiskError = { kind: "error", at: new Date().toISOString(), symbol, reason: errorReason(err) };
-          remember(error);
-          errors.push(error);
-          // Cash may have moved despite an unknown receipt. Refresh the book before another swap.
-          return finish({ at, book: ctx.book, bookValueUsd: ctx.bookValueUsd, symbols, rebalances, errors, pnl: pnlSummary() });
-        }
-      }
-    }
     return finish({ at, book: ctx.book, bookValueUsd: ctx.bookValueUsd, symbols, rebalances, errors, pnl: pnlSummary() });
   } finally {
     releaseRiskTick(owner);

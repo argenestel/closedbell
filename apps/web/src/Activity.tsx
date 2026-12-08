@@ -152,7 +152,7 @@ function AiGrid() {
   const run = analyst.lastRun;
   const pending = a.approvals.filter((x) => x.status === "pending");
   const rows = analyst.views.map((v) => ({ v, stance: a.stances.find((s) => s.symbol === v.symbol), hold: dealer?.symbols.find((s) => s.symbol === v.symbol) }));
-  const max = Math.max(1, ...rows.map((r) => Math.max(r.hold?.inventoryValueUsd ?? 0, r.hold?.targetUsd ?? 0)));
+  const max = Math.max(1, ...rows.map((r) => Math.max(r.hold?.heldUsd ?? 0, r.hold?.capUsd ?? r.hold?.targetUsd ?? 0)));
   const riskiest = [...rows].sort((p, q) => RANK[q.v.risk] - RANK[p.v.risk])[0]?.v.symbol ?? null;
   const sel = rows.find((r) => r.v.symbol === (pick ?? riskiest));
 
@@ -162,7 +162,7 @@ function AiGrid() {
     try {
       await api.decideApproval(id, approve, token);
       localStorage.setItem("cb-operator", token);
-      toast.success(approve ? "Approved. It runs at the next check while the issuer is open." : "Rejected");
+      toast.success(approve ? "Approved. The new limit applies at the next check." : "Rejected");
       void agent.refresh();
     } catch (e) {
       toast.error("Not saved", { description: e instanceof Error ? e.message : String(e) });
@@ -211,12 +211,12 @@ function AiGrid() {
                   })}
                 </span>
               </span>
-              <TargetBar value={hold?.inventoryValueUsd ?? 0} target={hold?.targetUsd ?? 0} max={max} className="mt-3" />
+              <TargetBar value={hold?.heldUsd ?? 0} target={hold?.capUsd ?? hold?.targetUsd ?? 0} max={max} className="mt-3" />
             </button>
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Dots: {members.map((m) => m.label.split(" ")[0]).join(", ")}. Bar: what the vault holds; the line is the target the AI chose.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Dots: {members.map((m) => m.label.split(" ")[0]).join(", ")}. Bar: what buyers hold; the line is the limit the AI set.</p>
 
       {sel && (
         <div className="mt-5 grid gap-6 border-t pt-5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -236,7 +236,7 @@ function AiGrid() {
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between"><dt className="text-muted-foreground">Extra spread</dt><dd className="font-semibold tabular-nums">{sel.v.extraBps > 0 ? `+${(sel.v.extraBps / 100).toFixed(2)}%` : "none"}</dd></div>
               <div className="flex justify-between"><dt className="text-muted-foreground">Trading</dt><dd className="font-semibold">{sel.v.pause ? "Paused" : "On"}</dd></div>
-              {sel.hold && <div className="flex justify-between"><dt className="text-muted-foreground">Holds / target</dt><dd className="font-semibold tabular-nums">{money(sel.hold.inventoryValueUsd, 0)} / {money(sel.hold.targetUsd ?? 0, 0)}</dd></div>}
+              {sel.hold && <div className="flex justify-between"><dt className="text-muted-foreground">Buyers hold / limit</dt><dd className="font-semibold tabular-nums">{money(sel.hold.heldUsd ?? 0, 0)} / {money(sel.hold.capUsd ?? sel.hold.targetUsd ?? 0, 0)}</dd></div>}
               <div className="flex justify-between"><dt className="text-muted-foreground">Plan</dt><dd className={cn("font-semibold", sel.stance ? STANCE[sel.stance.stance].c : "")}>{sel.stance ? (sel.stance.pct !== undefined ? `${pctText(sel.stance.pct)}% of the vault` : STANCE[sel.stance.stance].label) : "—"}</dd></div>
             </dl>
             {sel.stance?.reason && <p className="mt-3 text-sm text-muted-foreground">{sel.stance.reason}</p>}

@@ -89,13 +89,17 @@ export interface MarketState {
 }
 
 export interface InventoryState {
-  tokens: number; // stock tokens the desk holds for this symbol
+  /**
+   * The vault's position in this stock, in tokens. The vault creates tokens when someone buys and takes them
+   * back when they sell, so this is minus what holders own: 0 or negative.
+   */
+  tokens: number;
   cashUsd: number; // stablecoin the desk can pay out
-  bookValueUsd: number; // total desk value across all symbols + cash
+  bookValueUsd: number; // vault value: cash less what it owes holders at fair value
   dailyPnlUsd: number;
   dailyLossLimitUsd: number;
-  /** Token value the desk aims to hold in this symbol; defaults to half the per-symbol budget. */
-  targetUsd?: number;
+  /** The most holders may own of this stock, in dollars at fair value; defaults to the per-stock share of the book. */
+  capUsd?: number;
 }
 
 export interface QuoteRequest {
@@ -195,30 +199,28 @@ export function quote(m: MarketState, inv: InventoryState, req: QuoteRequest, cf
     reasons.push(`event risk: ${m.eventRisk.label}`);
   }
 
-  // Inventory: can the desk actually deliver this, and how lopsided is it?
-  const tokensWanted = req.sizeUsd / fair;
-  if (req.side === "buy" && tokensWanted > inv.tokens) {
-    return { ok: false, symbol, mode: "refused", reasons: [`only $${(Math.floor(inv.tokens * fair * 100) / 100).toFixed(2)} of this stock is available until the desk restocks at the next open; try a smaller order`] };
+  // Exposure: buyers get newly created tokens, so the limit is how much of this stock holders may own in all.
+  const held = Math.max(0, -inv.tokens) * fair;
+  const cap = Math.max(0, inv.capUsd ?? inv.bookValueUsd * cfg.maxInventoryShare);
+  const room = Math.max(0, cap - held);
+  if (req.side === "buy" && req.sizeUsd > room) {
+    return { ok: false, symbol, mode: "refused", reasons: [room >= 1
+      ? `the desk can sell up to $${(Math.floor(room * 100) / 100).toFixed(2)} more of this stock right now; try a smaller order`
+      : "the desk has sold as much of this stock as it will for now; buying reopens as holders sell or the limit rises"] };
   }
   if (req.side === "sell" && req.sizeUsd > inv.cashUsd) {
     return { ok: false, symbol, mode: "refused", reasons: [`the desk can pay up to $${(Math.floor(inv.cashUsd * 100) / 100).toFixed(2)} right now; try a smaller order`] };
   }
-  const tokenValue = inv.tokens * fair;
-  const positionAfter = req.side === "sell" ? tokenValue + req.sizeUsd : tokenValue - req.sizeUsd;
-  if (inv.bookValueUsd > 0 && positionAfter / inv.bookValueUsd > cfg.maxInventoryShare) {
-    return { ok: false, symbol, mode: "refused", reasons: [`buying this would put more than ${cfg.maxInventoryShare * 100}% of the book in ${symbol}`] };
-  }
 
-  // Size impact: proportional to the share of the relevant inventory consumed.
-  const available = req.side === "buy" ? tokenValue : inv.cashUsd;
-  const sizeBps = available > 0 ? cfg.sizeImpactBps * (req.sizeUsd / available) : cfg.sizeImpactBps;
+  // Size impact: proportional to the share of the remaining room (buys) or the cash (sells) the order uses.
+  const available = req.side === "buy" ? room : inv.cashUsd;
+  const sizeBps = available > 0 ? cfg.sizeImpactBps * Math.min(1, req.sizeUsd / available) : cfg.sizeImpactBps;
 
-  // Skew: target holding half the symbol budget in tokens. Long tokens → shift mid down to sell them.
-  const target = inv.targetUsd ?? (inv.bookValueUsd * cfg.maxInventoryShare) / 2;
-  // A zero target (the position agent wants none) counts any holding as fully long.
-  const imbalance = target > 0 ? Math.max(-1, Math.min(1, (tokenValue - target) / target)) : tokenValue > 0 ? 1 : 0;
-  const skewBps = -imbalance * cfg.skewBpsAtFull;
-  if (Math.abs(imbalance) > 0.5) reasons.push(imbalance > 0 ? "holding extra tokens: prices lean toward selling" : "short on tokens: prices lean toward buying");
+  // Skew: the more of its limit holders already own, the more the mid leans up, so buying costs a little more
+  // and selling back pays a little more. That pulls the vault's exposure back toward zero.
+  const used = cap > 0 ? Math.min(1, held / cap) : held > 0 ? 1 : 0;
+  const skewBps = used * cfg.skewBpsAtFull;
+  if (used > 0.5) reasons.push("holders already own much of the desk's limit: prices lean toward selling back");
 
   const halfSpreadBps = cfg.baseBps + stalenessBps + eventBps + sizeBps;
   if (halfSpreadBps > cfg.maxHalfSpreadBps) {

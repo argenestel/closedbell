@@ -3,7 +3,8 @@ import test from "node:test";
 import { symbolRiskState, type MarkedBook } from "./desk.js";
 import type { MarketState } from "./quote.js";
 
-function marked(tokens = 6, overrides: Partial<MarketState> = {}): MarkedBook {
+// tokens is the vault's position: minus what holders own.
+function marked(tokens = -1, overrides: Partial<MarketState> = {}): MarkedBook {
   const now = new Date("2026-12-01T16:00:00Z");
   const market: MarketState = {
     symbol: "AAPL", now, referencePrice: 100, referenceTime: now, sharesPerToken: 1,
@@ -15,11 +16,16 @@ function marked(tokens = 6, overrides: Partial<MarketState> = {}): MarkedBook {
   };
 }
 
-test("a concentrated book continues to sell stock while declining more inventory", () => {
-  const state = symbolRiskState(marked(), "AAPL");
+test("a stock at its limit still buys back from holders but sells no more", () => {
+  // Holders own $1,000 of AAPL in a $1,000 vault: far past any limit the agent can set.
+  const state = symbolRiskState(marked(-10), "AAPL");
   assert.equal(state.mode, "quoting");
-  assert.deepEqual(state.blockedSides, ["sell"]);
-  assert.match(state.reason, /40%/);
+  assert.deepEqual(state.blockedSides, ["buy"]);
+  assert.match(state.reason, /sold as much/);
+});
+
+test("with room under the limit both sides quote", () => {
+  assert.deepEqual(symbolRiskState(marked(-0.1), "AAPL").blockedSides, []);
 });
 
 test("both sides pause at the daily loss boundary", () => {

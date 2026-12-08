@@ -145,7 +145,7 @@ const FAQ = [
   ["Can I skip the after-hours spread?", "Yes: choose At the open on the order card. Your money waits in a separate order account, and at the open the desk fills you at the first live price plus 0.15% (minus for a sell), wherever the stock opens. Set a limit and you get everything back if it opens past it. You can cancel until two minutes before the open."],
   ["Can I lose money?", "Yes. If you buy after hours and the stock opens lower, or not high enough to cover the spread, you lose. The order card shows your break-even and the odds before you confirm."],
   ["Who holds my money?", "You do, until you trade. Your wallet signs for exactly the order amount; the desk then moves both sides in one transaction, or nothing moves. Signing is free, and the desk pays the gas."],
-  ["What does the vault earn, and what can it lose?", "It keeps the spread on every trade and the fees agents pay for its signal. It also holds the stock it sells and buys, so when those prices fall the share price falls with them."],
+  ["What does the vault earn, and what can it lose?", "It keeps the spread on every trade and the fees agents pay for its signal. It creates the stock tokens it sells and owes buyers their value, so when the stocks buyers hold rise, the share price dips, and when they fall, it gains."],
   ["Is this real money?", "Not yet. Everything here runs on Base Sepolia with test tokens. Mainnet stays switched off until an audit."],
 ];
 
@@ -252,7 +252,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
       </Part>
 
       <Part n={7} title="The agent that runs the desk">
-        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent decides what share of the vault to hold in each stock, from the news risk, the hours to the next open, how much each stock trades and which way, and whether the vault is making its money on spread or losing it on stock held. The desk trades toward those targets through the issuer. Code caps each stock at 12.5% of the vault and all of them at 60%; cuts apply at once, and a raise over $400 waits for a person to approve. Every decision is written on-chain as an event from the desk contract, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a contract on Base that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
+        <p>The desk is three agents working together. Every 30 seconds the risk loop values the holdings, widens or pauses prices, and enforces a daily loss limit. Every 30 minutes a panel of AI models (DeepSeek, Qwen, GLM and Grok) reads earnings dates and headlines and each rates every stock’s event risk; the desk acts on the highest rating at least half of them back, and every model’s call is shown. Every 15 minutes a position agent sets how much of each stock the desk will sell, as a share of the vault, from the news risk, the hours to the next open, how much each stock trades and which way, and whether the vault is making its money on spread or losing it on what buyers hold. The desk creates each token when someone buys, so a stock never sells out; a buy past the limit waits until holders sell back or the limit rises. Code keeps each limit between 2% and 12.5% of the vault and all of them under 60%; cuts apply at once, and a raise over $400 waits for a person to approve. Every decision is written on-chain as an event from the desk contract, and the desk publishes its earnings and costs every hour. It also writes each stock’s price and uncertainty band to a contract on Base that lending and trading contracts can read, sells a risk signal to other agents, and buys its own price data, both over x402.</p>
         <ul className="mt-6 divide-y rounded-2xl border px-5">
           <Status ok={tickFresh} label="Checks its book every 30 seconds" value={lastTick ? `last check ${ago(lastTick, now)}` : "—"} />
           <Status ok={quoting == null ? null : quoting > 0} label="Quoting stocks" value={quoting != null && dealer ? `${quoting} of ${dealer.symbols.length}` : "—"} />
@@ -267,7 +267,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
           <Status
             ok={positions ? positions.configured && !!positions.lastRun?.ok : null}
             label="Position agent"
-            value={positions?.lastRun ? `${Math.round(positions.stances.reduce((s, x) => s + (x.pct ?? 0), 0))}% of the vault targeted in stocks, ${positions.executions.length} trades, ${ago(positions.lastRun.at, now)}` : positions ? "no run yet" : "—"}
+            value={positions?.lastRun ? `limits add up to ${Math.round(positions.stances.reduce((s, x) => s + (x.pct ?? 0), 0))}% of the vault, ${ago(positions.lastRun.at, now)}` : positions ? "no run yet" : "—"}
           />
           <Status
             ok={oracle ? !!oracle.contract && !oracle.lastError && !!oracle.posts[0] : null}
@@ -282,7 +282,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
         <ul className="list-disc space-y-2 pl-5">
           <li>After-hours prices are wide on purpose. Buying and selling back soon usually costs you the spread.</li>
           <li>A stock can open far from its last price, in either direction. Your break-even and odds are estimates, not promises.</li>
-          <li>Vault depositors carry the stock the vault holds; its share price can fall.</li>
+          <li>Vault depositors owe buyers the value of their stock; when those stocks rise, the share price falls.</li>
           <li>This runs on Base Sepolia with test tokens. Nothing here is investment advice.</li>
         </ul>
       </Part>

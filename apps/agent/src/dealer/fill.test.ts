@@ -115,11 +115,22 @@ test("the desk's own addresses, bad addresses, unknown and expired quotes are re
   assert.equal(settled.length, 0);
 });
 
-test("a vault that can't deliver refuses and frees the quote", async () => {
+test("a buy bigger than the vault holds creates the shortfall before the fill", async () => {
   const big = { ...quote(), tokens: 5, notionalUsd: 505 };
-  const { fills, settled } = service(big);
+  const created: [string, bigint][] = [];
+  const { fills, settled } = service(big, { create: async (stock, units) => { created.push([stock, units]); } });
   const r = await fills.pullFill(quoteId, taker, { permit: permit(505_000_000n) });
-  assert.match(!r.ok ? r.reason : "", /vault can't deliver 5 /);
+  assert.ok(r.ok, !r.ok ? r.reason : "");
+  // The vault holds 4 AAPL: it creates the fifth, in token units.
+  assert.deepEqual(created, [[cfg.tokens.stocks.AAPL!.id, 10n ** BigInt(cfg.tokens.stocks.AAPL!.decimals)]]);
+  assert.equal(settled.length, 1);
+});
+
+test("a sell the vault can't pay for refuses and frees the quote", async () => {
+  const sell = { ...quote(), side: "sell" as const, tokens: 2, notionalUsd: 200, price: 100 };
+  const { fills, settled } = service(sell);
+  const r = await fills.pullFill(quoteId, taker, { permit: permit(200_000_000n) });
+  assert.match(!r.ok ? r.reason : "", /vault can't deliver 200 /);
   assert.equal(settled.length, 0);
 });
 

@@ -138,7 +138,7 @@ export function Landing() {
   const rank = { high: 0, elevated: 1, low: 2, none: 3 } as Record<string, number>;
   const views = [...(analyst.data?.views ?? [])].sort((a, b) => (rank[a.risk] ?? 4) - (rank[b.risk] ?? 4)).slice(0, 4);
   const panelSize = analyst.data?.panel?.length ?? 0;
-  const moves = (agent.data?.executions ?? []).slice(0, 3);
+  const moves = (agent.data?.stances ?? []).flatMap((t) => (t.at ? [{ ...t, at: t.at }] : [])).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 3);
   const targets = agent.data?.stances ?? [];
   const inStocks = targets.reduce((s, t) => s + (t.pct ?? 0), 0);
 
@@ -166,22 +166,22 @@ export function Landing() {
       ),
     },
     {
-      key: "dawn", step: "4 AM", title: "The dealer restocks before the open", scene: "restock", position: "45% center",
+      key: "dawn", step: "4 AM", title: "The dealer sets its limits before the open", scene: "restock", position: "45% center",
       alt: "At dawn a robot pushes a cart of parcels toward a street stall",
       card: (
         <>
-          <p className="glass-ink text-sm leading-snug">An agent decides how much of the vault to hold in each stock, then buys from or sells back to the issuer. Right now {inStocks ? `${Math.round(inStocks * 10) / 10}%` : "a small share"} of the vault is in stocks.</p>
+          <p className="glass-ink text-sm leading-snug">The desk creates each stock token when you buy it, so it never sells out. An agent sets how much of each stock it will sell, from the news and the hours to the open. Right now buyers can hold up to {inStocks ? `${Math.round(inStocks * 10) / 10}%` : "a small share"} of the vault across all stocks.</p>
           <ul className="mt-3 divide-y divide-black/8 dark:divide-white/10">
             {moves.map((m) => (
-              <li key={m.txId} className="py-2.5">
-                <a href={m.txUrl} target="_blank" rel="noreferrer" className="flex justify-between gap-3 text-sm font-semibold no-underline hover:underline">
-                  <span>{m.side === "mint" ? "Bought" : "Sold back"} m{m.symbol}</span>
-                  <span className="tabular-nums">${m.usd.toFixed(2)} <span className="font-normal opacity-60">{ago(m.at, now.getTime())}</span></span>
-                </a>
+              <li key={`${m.symbol}${m.at}`} className="py-2.5">
+                <span className="flex justify-between gap-3 text-sm font-semibold">
+                  <span>m{m.symbol} limit {m.pct != null ? `${Math.round(m.pct * 100) / 100}%` : "set"}</span>
+                  <span className="font-normal opacity-60">{ago(m.at, now.getTime())}</span>
+                </span>
                 <span className="line-clamp-1 text-[13px] opacity-75">{m.reason}</span>
               </li>
             ))}
-            {!moves.length && <li className="py-3 text-sm opacity-70">No restocks yet today</li>}
+            {!moves.length && <li className="py-3 text-sm opacity-70">No limit changes yet today</li>}
           </ul>
         </>
       ),

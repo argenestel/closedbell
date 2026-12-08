@@ -1,15 +1,17 @@
 /**
- * Position agent: decides how much of the vault goes into each stock, and the desk trades to it.
+ * Position agent: decides how much of each stock the desk will sell, as a share of the vault.
  *
- * There is no fixed inventory target. Every POSITION_INTERVAL_MIN the agent reads the whole picture: the
- * vault's size and cash, each stock's holding, price, hours to the next open, typical daily move and the AI
- * analyst's risk view, the last 24 hours of trading in each stock (outside customers and the team's bots
- * counted apart), and the vault's P&L split into spread earned, gains and losses on stock held, and costs.
- * It answers with a share of the vault to hold in each stock, 0% to MAX_PCT. The risk loop then restocks or
- * redeems through the issuer toward those targets, an on-chain transaction on Base, while the issuer window
- * is open; a decision made overnight executes at the next open.
+ * The vault creates a stock token for every buy and takes it back on every sell, so it never runs out; what it
+ * carries is exposure: if holders own $5,000 of NVDA and NVDA rises 2%, the vault owes $100 more. Every
+ * POSITION_INTERVAL_MIN the agent reads the whole picture: the vault's size and cash, what holders own of each
+ * stock, price, hours to the next open, typical daily move and the AI analyst's risk view, the last 24 hours of
+ * trading in each stock (outside customers and the team's bots counted apart), and the vault's P&L split into
+ * spread earned, gains and losses on what holders own, and costs. It answers with a limit per stock: the most
+ * holders may own, as a share of the vault. Buys that would pass it are refused, and quotes lean toward
+ * selling back as holders near it.
  *
  * Guardrails (code, not prompt):
+ *   - at least MIN_PCT per stock, so a stock is never shut to buyers by a limit alone;
  *   - at most MAX_PCT of the vault in one stock and TOTAL_MAX_PCT across all of them;
  *   - a stock the analyst rates high or has paused is capped at RISKY_MAX_PCT;
  *   - more than EVEN_PCT only while the exchange is open and the analyst sees little or no risk;
@@ -39,6 +41,8 @@ export const EVEN_PCT = 100 / (2 * SYMBOLS.length);
 export const MAX_PCT = 12.5;
 export const TOTAL_MAX_PCT = 60;
 export const RISKY_MAX_PCT = 3;
+/** The lowest limit the agent can set: enough for a run of typical trades. A paused stock is closed by the pause. */
+export const MIN_PCT = 2;
 const LEGACY_MULT: Record<Stance, number> = { flat: 0, light: 0.5, normal: 1, heavy: 1.5 };
 
 export const stanceFor = (pct: number): Stance => (pct <= 0 ? "flat" : pct < EVEN_PCT * 0.75 ? "light" : pct <= EVEN_PCT * 1.25 ? "normal" : "heavy");
@@ -92,28 +96,29 @@ function save() {
   renameSync(tmp, DATA);
 }
 
-export const pctOf = (symbol: Symbol): number => state.stances[symbol]?.pct ?? EVEN_PCT;
+export const pctOf = (symbol: Symbol): number => Math.max(MIN_PCT, state.stances[symbol]?.pct ?? EVEN_PCT);
 export const stanceOf = (symbol: Symbol): Stance => stanceFor(pctOf(symbol));
-/** What the vault aims to hold of a stock, in dollars. */
+/** The most holders may own of a stock, in dollars. */
 export const targetUsdOf = (bookValueUsd: number, symbol: Symbol) => (bookValueUsd * pctOf(symbol)) / 100;
 
 /* ---------------- decide ---------------- */
 
-const SYSTEM = `You run the inventory of a dealer that quotes tokenized US stocks around the clock, and you decide
-how much of its vault to hold in each stock. Nothing is fixed: you choose a percentage of the vault per stock.
-The dealer earns the spread on every trade, and it can only sell a stock to buyers if it holds some. Holding
-stock also carries market risk: when prices fall the vault loses, and the worst risk is the GAP, holding while
-the exchange is closed, when earnings or news can move the price before anyone can trade.
-Weigh, per stock: how much trading it gets and which way (buyers need inventory to sell to; flow from the
-team's own bots is real trading but it is the team's money, so weigh outside customers more), the analyst's
-risk view, the typical daily move, hours until the next open, and how the vault's P&L splits between spread
-earned and gains or losses on stock held. If stock held is losing far more than spread earns, hold less.
-Hard limits enforced in code: 0 to ${MAX_PCT}% per stock, ${TOTAL_MAX_PCT}% across all stocks, at most ${RISKY_MAX_PCT}% in a
+const SYSTEM = `You set the limits of a dealer that quotes tokenized US stocks around the clock. Its vault creates a
+stock token for every buyer and takes it back from every seller, so it never runs out of stock; instead it
+carries exposure: whatever holders own, the vault owes at the stock's price, so when a held stock RISES the
+vault loses and when it falls the vault gains. The worst risk is the GAP: holders owning a lot while the
+exchange is closed, when earnings or news can move the price before anyone can trade.
+You choose, per stock, the most holders may own, as a percentage of the vault. A buy that would pass it is
+refused, so too low a limit turns customers away, and the dealer earns the spread only on trades it does.
+Weigh, per stock: how much trading it gets and which way (flow from the team's own bots is real trading but
+it is the team's money, so weigh outside customers more), how much holders already own against the current
+limit, the analyst's risk view, the typical daily move, hours until the next open, and how the vault's P&L
+splits between spread earned and gains or losses on what holders own. If those losses run far ahead of the
+spread, lower the limit on the stocks causing them.
+Hard limits enforced in code: ${MIN_PCT}% to ${MAX_PCT}% per stock, ${TOTAL_MAX_PCT}% across all stocks, at most ${RISKY_MAX_PCT}% for a
 stock the analyst rates high or paused, more than ${EVEN_PCT}% only while the exchange is open and risk is none
-or low. Cuts apply at once; a raise worth more than $${env.POSITION_AUTO_USD} waits for a person to approve.
-Trading toward your targets happens through the issuer only while the exchange is open; a choice made while it
-is closed executes at the next open, so decide for the period ahead. Each issuer trade costs a small fee, so
-don't churn: change a target only when the evidence moved.
+or low. Lowering applies at once (holders keep what they own; new buys wait until they're under it). Raising
+by more than $${env.POSITION_AUTO_USD} waits for a person to approve. Don't churn: change a limit only when the evidence moved.
 lastOpen, when present, is how your choice for the previous closure played out once the stock opened against an
 even split. Learn from it, but one open is one sample.
 Answer ONLY JSON: {"decisions":[{"symbol":"AAPL","pct":4,"reason":"one sentence naming the evidence"}]}
@@ -132,7 +137,7 @@ export interface TargetContext {
 export function guardTarget(proposed: unknown, ctx: TargetContext): number | null {
   const n = typeof proposed === "string" && proposed.trim() !== "" ? Number(proposed) : proposed;
   if (typeof n !== "number" || !Number.isFinite(n)) return null;
-  let pct = Math.round(Math.min(MAX_PCT, Math.max(0, n)) * 4) / 4;
+  let pct = Math.round(Math.min(MAX_PCT, Math.max(MIN_PCT, n)) * 4) / 4;
   if (ctx.analystRisk === "high" || ctx.analystPaused) pct = Math.min(pct, RISKY_MAX_PCT);
   if (!ctx.exchangeOpen || ctx.analystRisk === "elevated" || ctx.analystRisk === "high") pct = Math.min(pct, EVEN_PCT);
   if (ctx.lossUsedShare >= 0.5 && pct > ctx.currentPct) pct = ctx.currentPct;
@@ -198,8 +203,8 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
         exchangeOpen: m?.cashOpen ?? false,
         hoursToNextOpen: m?.nextOpen ? Math.round(((m.nextOpen.getTime() - now.getTime()) / 3_600_000) * 10) / 10 : null,
         typicalDailyMovePct: Math.round((DAILY_VOL[symbol] ?? 0.025) * 1000) / 10,
-        holdingUsd: Math.round(value),
-        currentTargetPct: pctOf(symbol),
+        holdersOwnUsd: Math.round(Math.max(0, -value)),
+        currentLimitPct: pctOf(symbol),
         last24h: flow[symbol] ?? { trades: 0 },
         analyst: v && "live" in v && v.live ? { risk: v.risk, paused: v.pause, reason: v.reason } : { risk: "none", paused: false, reason: "no live view" },
         lastOpen: (() => { const g = lastGrade(symbol); return g ? lessonFor(g) : null; })(),
@@ -208,7 +213,7 @@ async function decide(ctx: MarkedBook, now: Date): Promise<PositionRun> {
     const vault = {
       valueUsd: Math.round(ctx.bookValueUsd), cashUsd: Math.round(ctx.book.cashUsd),
       pnlSince: pnl.since, spreadEarnedUsd: Math.round(pnl.spreadEarnedUsd * 100) / 100,
-      stockHeldGainLossUsd: Math.round(pnl.inventoryPnlUsd * 100) / 100, costsUsd: Math.round(pnl.costsUsd * 100) / 100,
+      holdersExposureGainLossUsd: Math.round(pnl.inventoryPnlUsd * 100) / 100, costsUsd: Math.round(pnl.costsUsd * 100) / 100,
       todayPnlUsd: Math.round(limits.dailyPnlUsd * 100) / 100, dailyLossLimitUsedPct: Math.round(lossUsedShare * 100),
       raisesLeftTodayUsd: Math.max(0, Math.round(env.POSITION_DAILY_USD - usedTodayUsd(now))),
     };

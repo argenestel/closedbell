@@ -3,6 +3,10 @@
  * tokens for a sell); the desk then settles the quote with one ClosedBellDesk.fill transaction that pulls the
  * taker's side under that permit and pays out the vault's side. The desk pays the gas. One fill per quote, and
  * the contract refuses a quote id it has already settled. Amounts are integer units rounded in the desk's favour.
+ *
+ * Stock is created on demand: when a buy needs more tokens than the vault holds (tokens sold back earlier are
+ * reused first), the desk creates the shortfall in the vault just before the fill. The quote already checked
+ * the buy against the stock's limit.
  */
 import { balancesOf, invalidateBalances, type AccountBalances } from "../chain/balances.js";
 import { executionBlocked, networkConfig, type NetworkConfig } from "../config.js";
@@ -25,6 +29,8 @@ export interface FillDeps {
   balances: (account: string, options?: { fresh?: boolean }) => Promise<AccountBalances>;
   /** Sends the settlement; resolves once it has landed. */
   settle: (a: FillArgs) => Promise<Pick<Sent, "hash" | "at">>;
+  /** Creates `units` of a stock token in the vault, for a buy the vault doesn't hold enough of. */
+  create: (stock: string, units: bigint) => Promise<unknown>;
   index: (kind: string, payload: Record<string, unknown>, txHash: string, at: string) => Published;
 }
 
@@ -63,7 +69,13 @@ const defaults: FillDeps = {
     send(`fill ${a.quoteId}`, (o) =>
       desk().fill(idHash(a.quoteId), a.taker, a.stock, a.takerBuys, a.stockUnits, a.usdUnits, a.permit, o)),
   index: (kind, payload, txHash, at) => indexOnTape(kind, payload, txHash, at),
+  create: (stock, units) => createStock(stock, units),
 };
+
+/** Creates stock tokens in the vault (the desk is the token's issuer on testnet). No cash moves. */
+export function createStock(stock: string, units: bigint) {
+  return send(`create ${units} units of ${stock}`, (o) => desk().issuerTrade(stock, true, units, 0n, o));
+}
 
 export function createFillService(overrides: Partial<FillDeps> = {}) {
   const deps: FillDeps = { ...defaults, ...overrides };
@@ -151,7 +163,9 @@ export function createFillService(overrides: Partial<FillDeps> = {}) {
       const [have, decimals, label] = buy
         ? [wholeUnits(inventory.stocks[q.symbol], stock.decimals), stock.decimals, stock.symbol]
         : [wholeUnits(inventory.usd, usd.decimals), usd.decimals, usd.symbol];
-      if (have - reservedOut(out.token, r) < out.units) {
+      const short = out.units + reservedOut(out.token, r) - have;
+      if (short > 0n && buy) await deps.create(stock.id, short);
+      else if (short > 0n) {
         reservations.delete(quoteId);
         return refuse(`vault can't deliver ${Number(out.units) / 10 ** decimals} ${label} right now`);
       }

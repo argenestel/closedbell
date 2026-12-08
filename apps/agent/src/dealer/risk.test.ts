@@ -7,7 +7,6 @@ import { SYMBOLS } from "../market/reference.js";
 import { symbolRiskState, type MarkedBook } from "./desk.js";
 import { PnlLedger } from "./pnl.js";
 import type { MarketState } from "./quote.js";
-import { rebalanceOrder } from "./risk.js";
 
 // Book of $10,000: $5,000 cash, eight symbols at $100 with a $625 target each.
 function book(aaplTokens: number, opts: { cashOpen?: boolean; cashUsd?: number; source?: "onchain" | "simulated"; unitAnomaly?: boolean } = {}): MarkedBook {
@@ -27,45 +26,6 @@ function book(aaplTokens: number, opts: { cashOpen?: boolean; cashUsd?: number; 
     markets,
   };
 }
-
-test("no rebalance inside the ±35% band around the agent's target", () => {
-  assert.equal(rebalanceOrder(book(8.4), "AAPL"), null); // +34.4%
-  assert.equal(rebalanceOrder(book(4.1), "AAPL"), null); // −34.4%
-});
-
-test("a zero target redeems what's left even inside the band, but not dust", () => {
-  const order = rebalanceOrder(book(2), "AAPL", undefined, 0); // $200 held, target $0
-  assert.equal(order?.side, "redeem");
-  assert.ok(Math.abs(order!.tokens - 2) < 1e-9);
-  assert.equal(rebalanceOrder(book(0.15), "AAPL", undefined, 0), null); // $15 left: not worth the fee
-  assert.equal(rebalanceOrder(book(3), "AAPL", undefined, 3.125), null); // 3.125%: $312 target, $300 held
-});
-
-test("drift above the band redeems the excess back to target", () => {
-  const ctx = book(10); // $1,000 vs $625 target in a $10,000 book
-  const order = rebalanceOrder(ctx, "AAPL");
-  assert.ok(order);
-  assert.equal(order.side, "redeem");
-  assert.ok(Math.abs(order.tokens - 3.75) < 1e-9);
-  assert.equal(order.expectedTokens, 10);
-});
-
-test("drift below the band mints toward target, capped by cash after the issuer fee", () => {
-  const order = rebalanceOrder(book(2), "AAPL");
-  assert.ok(order);
-  assert.equal(order.side, "mint");
-  assert.ok(Math.abs(order.tokens - 4.25) < 1e-9);
-  const capped = rebalanceOrder(book(2), "AAPL", 100);
-  assert.ok(capped);
-  assert.ok(capped.tokens * 100 * 1.0005 <= 100 + 1e-9);
-});
-
-test("never rebalances while the exchange is closed, on unconfirmed units, or for a simulated book", () => {
-  assert.equal(rebalanceOrder(book(10, { cashOpen: false }), "AAPL"), null);
-  assert.equal(rebalanceOrder(book(2, { cashOpen: false }), "AAPL"), null);
-  assert.equal(rebalanceOrder(book(10, { unitAnomaly: true }), "AAPL"), null);
-  assert.equal(rebalanceOrder(book(10, { source: "simulated" }), "AAPL"), null);
-});
 
 test("a 2% daily loss from the ledger pauses quoting on every symbol", () => {
   const dir = mkdtempSync(join(tmpdir(), "cb-risk-"));

@@ -21,7 +21,7 @@ import { desk, idHash, NO_PERMIT, normalize, permitFrom, provider, send, TxFaile
 import { indexOnTape, publish } from "../base/notes.js";
 import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { pullError } from "../vault/flows.js";
-import type { SignedPermit } from "./fill.js";
+import { createStock, type SignedPermit } from "./fill.js";
 import { marketState } from "./desk.js";
 import { bus, type FillEvent } from "./events.js";
 import { DEFAULT_CONFIG, type MarketState } from "./quote.js";
@@ -261,8 +261,12 @@ async function fill(o: OpenOrder, openPrice: number) {
   const stockUnits = Math.floor(r.tokens * 10 ** stock.decimals);
   const usdUnits = Math.floor(r.usd * 10 ** usdTok.decimals);
   const vault = await balancesOf(cfg.vault, { fresh: true });
-  const short = o.side === "buy" ? (vault.stocks[o.symbol] ?? 0) < r.tokens : vault.usd < r.usd;
-  if (short) return refund(o, "the desk couldn't deliver at the open; nothing was charged", "refunded");
+  if (o.side === "sell" && vault.usd < r.usd) return refund(o, "the desk couldn't deliver at the open; nothing was charged", "refunded");
+  if (o.side === "buy") {
+    // Stock is created on demand: make whatever the vault doesn't already hold.
+    const shortUnits = stockUnits - Math.floor((vault.stocks[o.symbol] ?? 0) * 10 ** stock.decimals);
+    if (shortUnits > 0) await createStock(stock.id, BigInt(shortUnits));
+  }
 
   o.status = "filling";
   o.tokens = stockUnits / 10 ** stock.decimals;

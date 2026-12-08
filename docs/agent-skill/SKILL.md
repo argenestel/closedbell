@@ -16,7 +16,7 @@ Addresses: `GET /api/network`.
 
 ## How pricing works
 
-1. Mid is the live reference price (Pyth, or a labelled Yahoo fallback), skewed by the desk's inventory.
+1. Mid is the live reference price (Pyth, or a labelled Yahoo fallback), leaning up as buyers near the stock's limit (the vault creates tokens on each buy, so it never sells out).
 2. Half-spread = desk edge + drift since the last real print (volatility × √time) + pre-open width + size impact.
 3. Quotes are firm for 15–30 seconds, signed, single-use, and sized in cbUSD (test dollars), max $2,000.
 4. The desk pauses about 5 minutes before the open, on split-like moves, and at its 2% daily loss stop.
@@ -31,7 +31,7 @@ contract pull exactly what the trade takes (cbUSD for a buy, stock units for a s
 ```bash
 D=https://offstock.space
 
-# Market data: bid/ask/fair/mode/reasons, inventory, book value
+# Market data: bid/ask/fair/mode/reasons, what buyers hold, book value
 curl -s $D/api/dealer
 
 # 1. Firm quote (does not trade)

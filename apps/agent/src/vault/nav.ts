@@ -1,7 +1,9 @@
 /**
  * LP vault NAV and the pure accounting primitives shared by deposits and withdrawals.
  *
- * Book value  = the desk contract's cbUSD + Σ stock tokens × fair value, leaving out what open orders hold.
+ * Book value  = the desk contract's cbUSD (less what open orders hold) − Σ tokens holders own × fair value.
+ *               The vault creates a stock token for each buy and takes it back on each sell, so every token
+ *               outside the vault is something it owes at the stock's price; tokens back in the vault owe nothing.
  * Outstanding = cbLP total supply (the desk contract is the share token).
  *
  * Deposits and withdrawals settle in one transaction each, so nothing is ever half-way in the book.
@@ -10,7 +12,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { env, networkConfig, type NetworkConfig } from "../config.js";
-import { desk, provider } from "../base/chain.js";
+import { desk, provider, token } from "../base/chain.js";
 import { getReference, SYMBOLS, type Symbol } from "../market/reference.js";
 import { corporateState } from "../desk/corporate.js";
 
@@ -82,6 +84,7 @@ export function rejectDuplicate(j: Journal, id: string): void {
 
 // ---------------------------------------------------------------- live vault state
 
+/** The vault's position in a stock: minus what holders own, so units, tokens and value are 0 or negative. */
 export interface Position { symbol: string; tokenId: string; decimals: number; units: number; tokens: number; fairValue: number; valueUsd: number }
 
 export interface VaultNav {
@@ -111,14 +114,15 @@ export async function vaultNav(opts: NavOptions = {}): Promise<VaultNav> {
   const cfg = vaultConfig();
   const d = desk(provider);
   const entries = Object.entries(cfg.tokens.stocks);
-  const [cash, supply, ...held] = (await Promise.all([
-    d.available(cfg.tokens.usd.id),
-    d.totalSupply(),
-    ...entries.map(([, t]) => d.available(t.id)),
-  ])) as bigint[];
+  const [cash, supply, held, issued] = await Promise.all([
+    d.available(cfg.tokens.usd.id) as Promise<bigint>,
+    d.totalSupply() as Promise<bigint>,
+    Promise.all(entries.map(([, t]) => d.available(t.id) as Promise<bigint>)),
+    Promise.all(entries.map(([, t]) => token(t.id).totalSupply() as Promise<bigint>)),
+  ]);
 
   const positions: Position[] = await Promise.all(entries.map(async ([symbol, t], i) => {
-    const units = Number(held[i]);
+    const units = -Number(issued[i]! - held[i]!);
     const tokens = units / 10 ** t.decimals;
     const fairValue = await fairValueOf(symbol, opts.fairValues);
     return { symbol, tokenId: t.id, decimals: t.decimals, units, tokens, fairValue, valueUsd: tokens * fairValue };
@@ -193,10 +197,12 @@ export function withdrawalPlan(
   const netUnits = Number((BigInt(grossUnits) * BigInt(10_000 - feeBps)) / 10_000n);
   const cashUnits = Math.min(netUnits, Math.max(0, nav.cashUnits));
   const remainingUsd = (netUnits - cashUnits) / usdScale;
-  const stockValue = nav.positions.reduce((s, p) => s + p.valueUsd, 0);
+  // Only stock the vault actually holds can be paid out; what holders own is a debt, not something to hand over.
+  const payable = nav.positions.filter((p) => p.units > 0);
+  const stockValue = payable.reduce((s, p) => s + p.valueUsd, 0);
   if (remainingUsd > stockValue + 1e-9) throw new Error("vault cannot cover this withdrawal");
   const fraction = remainingUsd > 0 ? remainingUsd / stockValue : 0;
-  const stocks = nav.positions
+  const stocks = payable
     .map((p) => {
       const units = Math.min(p.units, Math.floor(p.units * fraction));
       const tokens = units / 10 ** p.decimals;

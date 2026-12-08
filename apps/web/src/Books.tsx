@@ -25,7 +25,7 @@ function Statement({ pnl }: { pnl: PnlSummary }) {
       {line("AI analyst", -c.inference)}
       {line("Issuer fees", -c["issuer-fee"])}
       <Row k="Operating result" strong className="border-t"><Pnl value={revenue - costs} /></Row>
-      {line("Stock the vault holds, at today's prices", pnl.inventoryPnlUsd)}
+      {line("Stock buyers hold, at today's prices", pnl.inventoryPnlUsd)}
       <Row k="Net P&L" strong className="border-t"><Pnl value={pnl.netPnlUsd} /></Row>
     </div>
   );
@@ -72,7 +72,7 @@ export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl
   const operating = pnl ? pnl.spreadEarnedUsd + pnl.serviceRevenueUsd - costs : null;
   const book = pnl?.bookValueUsd ?? dealer?.bookValueUsd ?? 0;
   const points = useMemo(() => (pnl?.snapshots ?? []).map((s) => ({ t: Date.parse(s.at), p: s.bookValueUsd })), [pnl?.snapshots]);
-  const holdings = dealer ? [{ k: "Cash", sub: `${dealer.cashUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD`, v: dealer.cashUsd, s: null as string | null }, ...dealer.symbols.map((s) => ({ k: `m${s.symbol}`, sub: `${s.inventoryTokens.toFixed(4)} shares, ${NAMES[s.symbol]}`, v: s.inventoryValueUsd, s: s.symbol }))] : [];
+  const holdings = dealer ? [{ k: "Cash", sub: `${dealer.cashUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })} cbUSD`, v: dealer.cashUsd, s: null as string | null }, ...dealer.symbols.map((s) => ({ k: `m${s.symbol}`, sub: `owed to holders: ${Math.max(0, -s.inventoryTokens).toFixed(4)} shares, ${NAMES[s.symbol]}`, v: s.inventoryValueUsd, s: s.symbol }))] : [];
 
   return (
     <div style={moveStyle(pnl ? pnl.netPnlUsd >= 0 : null)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
@@ -84,7 +84,7 @@ export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl
             <h1 className="hero-title rise mt-1 text-[48px] leading-none font-semibold tracking-tight sm:text-[56px]" style={{ ["--i" as string]: 2 }}>{pnl ? <Num value={pnl.netPnlUsd} /> : "—"}</h1>
             <dl className="glass rise mt-4 grid w-fit grid-cols-3 gap-x-6 gap-y-1 rounded-[18px] px-4 py-3 text-sm" style={{ ["--i" as string]: 3 }}>
               <div><dt className="opacity-70">Running the desk</dt><dd className="font-semibold tabular-nums">{operating != null ? <Pnl value={operating} /> : "—"}</dd></div>
-              <div><dt className="opacity-70">Stock it holds</dt><dd className="font-semibold tabular-nums">{pnl ? <Pnl value={pnl.inventoryPnlUsd} /> : "—"}</dd></div>
+              <div><dt className="opacity-70">Stock buyers hold</dt><dd className="font-semibold tabular-nums">{pnl ? <Pnl value={pnl.inventoryPnlUsd} /> : "—"}</dd></div>
               <div><dt className="opacity-70">Book value</dt><dd className="font-semibold tabular-nums">{book ? money(book) : "—"}</dd></div>
             </dl>
           </div>

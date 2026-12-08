@@ -51,7 +51,7 @@ export interface DealerStatus {
   bookValueUsd?: number;
   dailyPnlUsd: number;
   dailyLossLimitUsd: number;
-  symbols: { symbol: string; mode: string; riskMode: "quoting" | "widened" | "paused"; reason: string; bid: number | null; ask: number | null; fairValue: number | null; halfSpreadBps: number | null; reasons: string[]; inventoryTokens: number; inventoryValueUsd: number; targetUsd?: number; maxBuyUsd?: number; maxSellUsd?: number }[];
+  symbols: { symbol: string; mode: string; riskMode: "quoting" | "widened" | "paused"; reason: string; bid: number | null; ask: number | null; fairValue: number | null; halfSpreadBps: number | null; reasons: string[]; inventoryTokens: number; inventoryValueUsd: number; heldUsd?: number; capUsd?: number; targetUsd?: number; maxBuyUsd?: number; maxSellUsd?: number }[];
 }
 
 export interface FillResult {

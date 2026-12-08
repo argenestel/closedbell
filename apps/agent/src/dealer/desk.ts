@@ -9,11 +9,12 @@ import { SYMBOLS, type Symbol } from "../market/reference.js";
 import { analystEventRisk, analystPause } from "./analyst.js";
 import { dailyRiskLimits } from "./pnl.js";
 import { targetUsdOf } from "./position-agent.js";
-import { DEFAULT_CONFIG, quote, type MarketState, type Quote, type TakerSide } from "./quote.js";
+import { quote, type MarketState, type Quote, type TakerSide } from "./quote.js";
 
 export interface Book {
   source: "simulated" | "onchain";
   cashUsd: number;
+  /** The vault's position per stock in tokens: minus what holders own (the vault creates tokens on each buy). */
   tokens: Record<string, number>;
   dailyPnlUsd: number;
   dailyLossLimitUsd: number;
@@ -85,11 +86,13 @@ export async function markedBook({ fresh = false, now = new Date() }: { fresh?: 
     }
     return [m.symbol, fair];
   }));
-  const holdings = balances ? { cashUsd: balances.usd, tokens: balances.stocks } : simulatedHoldings(prices);
+  const holdings = balances
+    ? { cashUsd: balances.usd, tokens: Object.fromEntries(Object.entries(balances.outstanding ?? {}).map(([s, n]) => [s, -n])) }
+    : simulatedHoldings(prices);
   let bookValueUsd = holdings.cashUsd;
   for (const [symbol, amount] of Object.entries(holdings.tokens)) {
     if (!(symbol in prices)) throw new Error(`Missing fair value for ${symbol}`);
-    if (!Number.isFinite(amount) || amount < 0) throw new Error(`Invalid ${symbol} balance`);
+    if (!Number.isFinite(amount)) throw new Error(`Invalid ${symbol} balance`);
     bookValueUsd += amount * prices[symbol];
   }
   if (!Number.isFinite(bookValueUsd) || !(holdings.cashUsd >= 0)) throw new Error("Invalid vault value");
@@ -102,30 +105,27 @@ export async function currentBook(): Promise<Book> {
   return (await markedBook()).book;
 }
 
-/** Both the RFQ and the risk/status views apply the rails to the same marked inventory. */
-/** What the vault aims to hold of a stock: the share of the vault the position agent chose. */
-export const targetUsdFor = (bookValueUsd: number, symbol: Symbol) => targetUsdOf(bookValueUsd, symbol);
+/** The most holders may own of a stock, in dollars: the share of the vault the position agent chose. */
+export const capUsdFor = (bookValueUsd: number, symbol: Symbol) => targetUsdOf(bookValueUsd, symbol);
+
+/** What holders own of a stock, in dollars at fair value. */
+export const heldUsd = (ctx: MarkedBook, symbol: Symbol) => Math.max(0, -(ctx.book.tokens[symbol] ?? 0)) * ctx.prices[symbol];
 
 function bookQuote(ctx: MarkedBook, symbol: Symbol, side: TakerSide, sizeUsd: number): Quote {
   const { book, bookValueUsd } = ctx;
   const paused = analystPause(symbol, ctx.markets[symbol].now);
   if (paused) return { ok: false, symbol, mode: "paused", reasons: [paused] };
   const tokens = book.tokens[symbol] ?? 0;
-  // The concentration rail applies only when the vault takes on more of this stock.
-  const config = side === "buy" ? { ...DEFAULT_CONFIG, maxInventoryShare: 1 } : DEFAULT_CONFIG;
+  const capUsd = capUsdFor(bookValueUsd, symbol);
   const q = quote(ctx.markets[symbol], {
     tokens, cashUsd: book.cashUsd, bookValueUsd,
     dailyPnlUsd: book.dailyPnlUsd, dailyLossLimitUsd: book.dailyLossLimitUsd,
-    // Lean toward the position agent's target: while the issuer is closed, quotes are the only way to get there.
-    targetUsd: targetUsdFor(bookValueUsd, symbol),
-  }, { side, sizeUsd }, config);
+    capUsd,
+  }, { side, sizeUsd });
   if (!q.ok) return q;
-  // Check the actual quantity at the quoted price as well as quote()'s fair-value sizing check.
-  if (side === "buy" && q.tokens > tokens) {
-    return { ok: false, symbol, mode: "refused", reasons: ["insufficient stock for the quoted quantity"] };
-  }
-  if (side === "sell" && (tokens + q.tokens) * ctx.prices[symbol] > bookValueUsd * DEFAULT_CONFIG.maxInventoryShare) {
-    return { ok: false, symbol, mode: "refused", reasons: [`buying this would put more than 40% of the book in ${symbol}`] };
+  // quote() sizes the limit at fair value; check the tokens actually created at the quoted price too.
+  if (side === "buy" && (Math.max(0, -tokens) + q.tokens) * ctx.prices[symbol] > capUsd + 0.01) {
+    return { ok: false, symbol, mode: "refused", reasons: ["the desk has sold as much of this stock as it will for now; try a smaller order"] };
   }
   return q;
 }
@@ -190,8 +190,10 @@ export async function deskStatus() {
   const ctx = await markedBook();
   const { book, bookValueUsd } = ctx;
   const symbols = SYMBOLS.map(symbol => {
-    // The largest order each side can fill right now, so a nearly empty side still shows a price.
-    const maxBuyUsd = Math.floor((book.tokens[symbol] ?? 0) * ctx.prices[symbol] * 100) / 100;
+    // The largest order each side can fill right now, so a nearly full side still shows a price.
+    const capUsd = capUsdFor(bookValueUsd, symbol);
+    const held = heldUsd(ctx, symbol);
+    const maxBuyUsd = Math.floor(Math.max(0, capUsd - held) * 0.98 * 100) / 100;
     const maxSellUsd = Math.floor(book.cashUsd * 100) / 100;
     const bid = bookQuote(ctx, symbol, "sell", Math.max(1, Math.min(100, maxSellUsd)));
     const ask = bookQuote(ctx, symbol, "buy", Math.max(1, Math.min(100, maxBuyUsd)));
@@ -205,7 +207,9 @@ export async function deskStatus() {
       reasons: [...new Set([...ask.reasons, ...bid.reasons])],
       inventoryTokens: book.tokens[symbol] ?? 0,
       inventoryValueUsd: (book.tokens[symbol] ?? 0) * ctx.prices[symbol],
-      targetUsd: targetUsdFor(bookValueUsd, symbol),
+      heldUsd: Math.round(held * 100) / 100,
+      capUsd: Math.round(capUsd * 100) / 100,
+      targetUsd: capUsd,
       maxBuyUsd, maxSellUsd,
     };
   });

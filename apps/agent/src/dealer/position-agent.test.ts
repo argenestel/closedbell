@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EVEN_PCT, flowBySymbol, guardTarget, MAX_PCT, RISKY_MAX_PCT, stanceFor, type TargetContext } from "./position-agent.js";
+import { MIN_PCT, EVEN_PCT, flowBySymbol, guardTarget, MAX_PCT, RISKY_MAX_PCT, stanceFor, type TargetContext } from "./position-agent.js";
 
 const ctx = (over: Partial<TargetContext> = {}): TargetContext => ({
   symbol: "NVDA", exchangeOpen: true, analystRisk: "none", analystPaused: false, lossUsedShare: 0, currentPct: EVEN_PCT, ...over,
 });
 
-test("the agent's share of the vault passes through, rounded to a quarter point and kept within 0 to the cap", () => {
+test("the agent's limit passes through, rounded to a quarter point and kept within the floor and the cap", () => {
   assert.equal(guardTarget(4, ctx()), 4);
-  assert.equal(guardTarget(0, ctx()), 0);
+  assert.equal(guardTarget(0, ctx()), MIN_PCT);
   assert.equal(guardTarget("2.6", ctx()), 2.5);
   assert.equal(guardTarget(40, ctx()), MAX_PCT);
-  assert.equal(guardTarget(-3, ctx()), 0);
+  assert.equal(guardTarget(-3, ctx()), MIN_PCT);
 });
 
 test("unknown or malformed answers keep the current target", () => {
@@ -21,7 +21,7 @@ test("unknown or malformed answers keep the current target", () => {
 test("high risk or a paused stock is capped", () => {
   assert.equal(guardTarget(8, ctx({ analystRisk: "high" })), RISKY_MAX_PCT);
   assert.equal(guardTarget(8, ctx({ analystPaused: true })), RISKY_MAX_PCT);
-  assert.equal(guardTarget(1, ctx({ analystRisk: "high" })), 1);
+  assert.equal(guardTarget(1, ctx({ analystRisk: "high" })), MIN_PCT);
 });
 
 test("more than an even split needs an open exchange and little or no risk", () => {
@@ -33,7 +33,7 @@ test("more than an even split needs an open exchange and little or no risk", () 
 
 test("past half the daily loss limit, no target may go up", () => {
   assert.equal(guardTarget(6, ctx({ currentPct: 3, lossUsedShare: 0.6 })), 3);
-  assert.equal(guardTarget(1, ctx({ currentPct: 3, lossUsedShare: 0.6 })), 1);
+  assert.equal(guardTarget(1, ctx({ currentPct: 3, lossUsedShare: 0.6 })), MIN_PCT);
   assert.equal(guardTarget(6, ctx({ currentPct: 3, lossUsedShare: 0.3 })), 6);
 });
 

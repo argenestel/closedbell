@@ -428,7 +428,7 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
                   <Row k="Price per share">{price != null ? `$${price.toFixed(2)}` : "—"}</Row>
                 </div>
                 )}
-                {!atOpen && overLimit && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{side === "buy" ? `Only $${limit!.toFixed(2)} of m${symbol} is left until the desk restocks at the open.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}</p>}
+                {!atOpen && overLimit && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{side === "buy" ? `The desk can sell up to $${limit!.toFixed(2)} more of m${symbol} right now. Its limit rises as holders sell back.` : `The desk can pay up to $${limit!.toFixed(2)} right now.`}</p>}
                 {!atOpen && !overLimit && q && !q.ok && !pending && <p className="mt-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">{q.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ")}.</p>}
         {wallet.me?.deskAccount && (
           <p className="mt-3 rounded-xl bg-secondary px-3 py-2.5 text-sm" role="status">

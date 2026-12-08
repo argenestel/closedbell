@@ -17,7 +17,8 @@ const open: MarketState = {
   unitAnomaly: false,
 };
 const closed: MarketState = { ...open, now: sat, referenceTime: fri, cashOpen: false, nextOpen: mon };
-const inv: InventoryState = { tokens: 0.6, cashUsd: 500, bookValueUsd: 1000, dailyPnlUsd: 0, dailyLossLimitUsd: 20 };
+// Holders own 0.2 AAPL (the vault is short 0.2); the limit defaults to 40% of the $1,000 vault.
+const inv: InventoryState = { tokens: -0.2, cashUsd: 500, bookValueUsd: 1000, dailyPnlUsd: 0, dailyLossLimitUsd: 20 };
 
 test("open market quotes tight around fair value", () => {
   const q = quote(open, inv, { side: "buy", sizeUsd: 50 });
@@ -53,16 +54,27 @@ test("pauses on a split-like move", () => {
   assert.equal(q.ok, false);
 });
 
-test("refuses what it cannot deliver", () => {
-  const q = quote(open, { ...inv, tokens: 0.05 }, { side: "buy", sizeUsd: 100 });
-  assert.equal(q.ok, false);
+test("buys need no stock on hand: the vault creates the tokens", () => {
+  const q = quote(open, { ...inv, tokens: 0 }, { side: "buy", sizeUsd: 100 });
+  assert.ok(q.ok);
 });
 
-test("holding too many tokens skews prices toward selling", () => {
-  const heavy = quote(open, { ...inv, tokens: 1.1 }, { side: "buy", sizeUsd: 20 });
-  const light = quote(open, { ...inv, tokens: 0.2 }, { side: "buy", sizeUsd: 20 });
+test("refuses buys past the stock's limit, and says how much is left", () => {
+  // Holders own $354 of a $400 limit: $46 of room.
+  const big = quote(open, { ...inv, tokens: -1, capUsd: 400 }, { side: "buy", sizeUsd: 100 });
+  assert.equal(big.ok, false);
+  assert.ok(!big.ok && big.reasons[0]!.includes("$46"), !big.ok ? big.reasons[0] : "");
+  assert.ok(quote(open, { ...inv, tokens: -1, capUsd: 400 }, { side: "buy", sizeUsd: 40 }).ok);
+  // Selling back is always allowed while the vault has the cash.
+  assert.ok(quote(open, { ...inv, tokens: -1, capUsd: 400 }, { side: "sell", sizeUsd: 100 }).ok);
+});
+
+test("the more of its limit holders own, the more prices lean toward selling back", () => {
+  const heavy = quote(open, { ...inv, tokens: -1, capUsd: 400 }, { side: "buy", sizeUsd: 20 });
+  const light = quote(open, { ...inv, tokens: -0.1, capUsd: 400 }, { side: "buy", sizeUsd: 20 });
   assert.ok(heavy.ok && light.ok);
-  assert.ok(heavy.mid < light.mid);
+  assert.ok(heavy.mid > light.mid);
+  assert.ok(heavy.components.skewBps > 0);
 });
 
 test("stops at the daily loss limit", () => {
@@ -77,11 +89,8 @@ test("bigger orders pay more impact", () => {
   assert.ok(b.components.sizeBps > s.components.sizeBps);
 });
 
-test("a zero target (the position agent wants none) leans quotes toward selling", () => {
-  const normal = quote(closed, { ...inv, targetUsd: 0.6 * 354 }, { side: "buy", sizeUsd: 50 });
-  const none = quote(closed, { ...inv, targetUsd: 0 }, { side: "buy", sizeUsd: 50 });
-  assert.ok(normal.ok && none.ok);
-  assert.equal(Math.abs(normal.components.skewBps), 0);
-  assert.ok(none.components.skewBps < 0, `skew ${none.components.skewBps}`);
-  assert.ok(none.ask < normal.ask && none.bid < normal.bid);
+test("with nobody holding the stock, quotes don't lean", () => {
+  const q = quote(closed, { ...inv, tokens: 0, capUsd: 400 }, { side: "buy", sizeUsd: 50 });
+  assert.ok(q.ok);
+  assert.equal(q.components.skewBps, 0);
 });

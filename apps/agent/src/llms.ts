@@ -35,7 +35,7 @@ Vault deposit: POST /api/vault/deposit {"lp":"0x…","usdUnits":…,"permit":{�
 - GET /api/analyst     the AI panel's event-risk view per symbol (earnings, halts, headlines), with each
                         model's own rating and reason in votes[] (DeepSeek, Qwen, GLM, Grok)
 - GET /api/vault       LP vault value per share and holdings
-- GET /api/pnl         P&L split into spread earned, inventory, costs; recent fills
+- GET /api/pnl         P&L split into spread earned, gains and losses on what buyers hold, costs; recent fills
 - GET /api/tape        the desk's decisions, each a Note event from the desk contract (or the fill itself)
 - GET /api/risk/events risk-loop decisions
 - GET /api/ledger      hourly revenue and cost entries, as written on-chain (Note "ledger")
