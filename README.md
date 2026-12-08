@@ -22,7 +22,7 @@ App and API: https://closedbell-desk.vercel.app (web app on Vercel; the desk age
 | mAAPL · mNVDA · mTSLA · mSPY · mQQQ · mMSFT · mGOOGL · mAMZN (8 decimals) | see `apps/agent/config/base-sepolia.json` |
 | Desk agent's wallet (operator: signs settlements, pays gas) | [`0xF1c7b172Ae9920C1187DEC693708198422611805`](https://sepolia.basescan.org/address/0xF1c7b172Ae9920C1187DEC693708198422611805) |
 
-All tokens are ERC-20 with EIP-2612 permit. Contract sources are verified on Blockscout. The stock tokens are test assets priced from live markets, with no backing and no redemption.
+All tokens are ERC-20 with EIP-2612 permit. Contract sources are verified (Blockscout and Sourcify). The stock tokens are test assets priced from live markets, with no backing and no redemption.
 
 Test traders: `0x0544…9E02`, `0x9D09…3afF`, `0x41c1…5131` and `0x3392…016D` are wallets the team runs (listed under `bots` in the network config). They trade against the desk through the public SDK every 20 to 60 minutes so the books see steady flow between outside users, and the app labels each trade "(bot)". Each also deposits into the vault through the same permit flow as the app, so part of the vault's cbLP is held by the team. Every other address is an outside user.
 
