@@ -49,3 +49,29 @@ export function ThemeToggle() {
     </button>
   );
 }
+
+// Five bulbs hung along the wire's curve (the same points as the splash in index.html).
+const curve = (t: number) => [(1 - t) ** 2 * 4 + 2 * (1 - t) * t * 84 + t * t * 164, (1 - t) ** 2 * 4 + 2 * (1 - t) * t * 34 + t * t * 4 + 5] as const;
+const BULBS = [1, 2, 3, 4, 5].map((n) => curve(n / 6));
+
+/** The loading mark: the bell swings and the stall's string lights come on one by one. Styles live inline in index.html. */
+export function Loader({ label = "Loading" }: { label?: string }) {
+  return (
+    <div className="cb-loader" role="status" aria-label={label}>
+      <svg className="cb-bell" viewBox="0 0 32 32" aria-hidden="true">
+        <g className="clapper"><circle cx="16" cy="26.2" r="2.6" /></g>
+        <g className="body"><path d="M16 4.5c-4.6 0-7.5 3.6-7.5 8.1v5.3l-2.7 3.6h20.4l-2.7-3.6v-5.3c0-4.5-2.9-8.1-7.5-8.1z" fill="currentColor" /></g>
+      </svg>
+      <svg className="cb-lights" viewBox="0 0 168 30" aria-hidden="true">
+        <path className="wire" d="M4 4 Q84 34 164 4" />
+        {BULBS.map(([x, y], i) => (
+          <g key={i} style={{ ["--i" as string]: i }}>
+            <circle className="halo" style={{ ["--i" as string]: i }} cx={x} cy={y} r="8" />
+            <circle className="bulb" style={{ ["--i" as string]: i }} cx={x} cy={y} r="3.6" />
+          </g>
+        ))}
+      </svg>
+      <span className="cb-word">ClosedBell</span>
+    </div>
+  );
+}

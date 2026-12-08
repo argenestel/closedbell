@@ -96,7 +96,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
+  return <div className={cn("shimmer rounded-md", className)} />;
 }
 
 export function RowsSkeleton({ rows = 4 }: { rows?: number }) {

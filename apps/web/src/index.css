@@ -185,3 +185,11 @@
     .parallax { animation: sink linear both; animation-timeline: scroll(root); animation-range: 0 100vh; }
   }
 }
+
+/* While data loads, placeholders shimmer; while a painting loads, its frame shows the dusk sky. */
+:root, [data-theme="light"] { --shine: #ffffff; }
+[data-theme="dark"] { --shine: #222b45; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.shimmer { background: linear-gradient(100deg, var(--muted) 35%, var(--shine) 50%, var(--muted) 65%) var(--muted); background-size: 300% 100%; animation: shimmer 1.6s ease-in-out infinite; }
+@keyframes dusk { from { background-position: 0 0; } to { background-position: 0 100%; } }
+.dusk { background: linear-gradient(180deg, #1d2654 0%, #3d3f78 45%, #8a6a86 75%, #d79a7a 100%); background-size: 100% 180%; animation: dusk 6s ease-in-out infinite alternate; }

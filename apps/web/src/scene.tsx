@@ -30,7 +30,7 @@ export function sceneFor(now: Date, marketOpen: boolean): SceneInfo {
 /** A rounded painted card that heads a page: the scene drifts slowly behind whatever sits on it. */
 export function SceneCard({ scene, sizes = "(min-width: 1024px) 780px, 100vw", className, children }: { scene: SceneInfo; sizes?: string; className?: string; children: ReactNode }) {
   return (
-    <div className={cn("relative isolate overflow-hidden rounded-[22px] bg-[#1b2346]", className)}>
+    <div className={cn("dusk relative isolate overflow-hidden rounded-[22px]", className)}>
       {/* Keyed by scene so a change of hour fades the new painting in. */}
       <Scene key={scene.name} name={scene.name} alt={scene.alt} position={scene.position} sizes={sizes} className="scene-drift" />
       <div className="absolute inset-0 bg-gradient-to-t from-[#0b1024]/70 via-[#0b1024]/10 to-transparent" aria-hidden="true" />

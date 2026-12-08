@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Toaster } from "sonner";
-import { useTheme } from "./brand";
+import { Loader, useTheme } from "./brand";
 import { Landing } from "./Landing";
 import { NotFound } from "./NotFound";
 import { useRoute } from "./route";
@@ -14,7 +14,7 @@ export function App() {
   return (
     <>
       {route.page === "landing" ? <Landing /> : route.page === "notfound" ? <NotFound /> : (
-        <Suspense fallback={<div className="min-h-screen" aria-busy="true" />}>
+        <Suspense fallback={<div className="grid min-h-screen place-items-center" aria-busy="true"><Loader /></div>}>
           <Desk page={route.page} routeSymbol={route.symbol} />
         </Suspense>
       )}

@@ -88,7 +88,7 @@ export function LineChart({ points, height = 260, reference, gapMs = 2 * 3_600_0
           )}
         </svg>
       ) : (
-        <div className="h-full animate-pulse rounded-xl bg-muted" />
+        <div className="shimmer h-full rounded-xl" />
       )}
       {hp && timeLabel && (
         <span className="pointer-events-none absolute -top-6 -translate-x-1/2 text-xs whitespace-nowrap text-muted-foreground" style={{ left: Math.min(Math.max(hp.x, 50), width - 50) }}>

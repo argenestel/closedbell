@@ -17,3 +17,11 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+// The splash in index.html stays up until the first paint of the app, then fades out.
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  const boot = document.getElementById("boot");
+  if (!boot) return;
+  boot.classList.add("done");
+  setTimeout(() => boot.remove(), 500);
+}));

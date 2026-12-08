@@ -162,7 +162,7 @@ export function Landing() {
         </div>
       </header>
 
-      <section className="relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]" aria-label="ClosedBell">
+      <section className="dusk relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]" aria-label="ClosedBell">
         <div className="parallax absolute inset-0"><Scene name="hero" alt="A robot runs a lit street stall at dusk beside the closed stock exchange" position="80% center" className="scene-drift" /></div>
         <div className="absolute inset-0 bg-gradient-to-b from-[#1b2550]/45 via-transparent to-transparent" aria-hidden="true" />
         <div className="relative mx-auto flex h-full max-w-[1320px] flex-col px-5 pt-36 sm:pt-40">
@@ -212,7 +212,7 @@ export function Landing() {
               return (
                 <article
                   key={c.key}
-                  className={cn("chapter relative isolate min-h-[560px] overflow-hidden rounded-[18px] lg:min-h-0", active ? "lg:flex-[5]" : "lg:flex-[1] lg:cursor-pointer")}
+                  className={cn("dusk chapter relative isolate min-h-[560px] overflow-hidden rounded-[18px] lg:min-h-0", active ? "lg:flex-[5]" : "lg:flex-[1] lg:cursor-pointer")}
                   onClick={() => setChapter(c.key)}
                   onMouseEnter={() => matchMedia("(hover: hover) and (min-width: 1024px)").matches && setChapter(c.key)}
                 >
