@@ -1,0 +1,107 @@
+{
+  "network": "base-sepolia",
+  "chainId": 84532,
+  "issuer": "0xF1c7b172Ae9920C1187DEC693708198422611805",
+  "operator": "0xF1c7b172Ae9920C1187DEC693708198422611805",
+  "tokens": {
+    "stocks": {
+      "AAPL": {
+        "id": "0x214D63ec0ab46bea449f283Bd068890a32de9c32",
+        "symbol": "mAAPL",
+        "decimals": 8
+      },
+      "NVDA": {
+        "id": "0xEFC9d31B3387C166ef0ccDe7F812599ea828190e",
+        "symbol": "mNVDA",
+        "decimals": 8
+      },
+      "TSLA": {
+        "id": "0x275161e8188B03A7EA3555f41688F2ADA5cC272e",
+        "symbol": "mTSLA",
+        "decimals": 8
+      },
+      "SPY": {
+        "id": "0xaf9bB572dDDf148912d9D5421d138DA39e65B9d8",
+        "symbol": "mSPY",
+        "decimals": 8
+      },
+      "QQQ": {
+        "id": "0x4dd20e117c88d94dCE0DAA3a7c83880A23012497",
+        "symbol": "mQQQ",
+        "decimals": 8
+      },
+      "MSFT": {
+        "id": "0x178EBabb4f240633859BCB3d17162a2f00C5418c",
+        "symbol": "mMSFT",
+        "decimals": 8
+      },
+      "GOOGL": {
+        "id": "0x15698A6d8136041677B1c9822DDae3873D4f6200",
+        "symbol": "mGOOGL",
+        "decimals": 8
+      },
+      "AMZN": {
+        "id": "0x0F47CbbCa2Ce196c67D094C7c11aBF229b508265",
+        "symbol": "mAMZN",
+        "decimals": 8
+      }
+    },
+    "usd": {
+      "id": "0xC19dBbd1C4372f2E67753411607e0934403b9B30",
+      "symbol": "cbUSD",
+      "decimals": 6
+    },
+    "lp": {
+      "id": "0xc32DbFa869Eb6B9490362B52e583c06A43aCAaF4",
+      "symbol": "cbLP",
+      "decimals": 6
+    }
+  },
+  "createdAt": "2026-12-08T07:57:31.259Z",
+  "vault": "0xc32DbFa869Eb6B9490362B52e583c06A43aCAaF4",
+  "oracle": {
+    "contractId": "0xD1421988ea836aE2800Ba7dc5d04Ed9eD898f3B7",
+    "evmAddress": "0xD1421988ea836aE2800Ba7dc5d04Ed9eD898f3B7",
+    "deployedAt": "2026-12-08T07:57:51.937Z"
+  },
+  "seed": {
+    "usd": 25000,
+    "shares": 25000,
+    "txHash": "0x20481bd4d9566fd337c5f6f3577a1b91c2e0a98d6efdf4d3ff74fb4066470bbe",
+    "at": "2026-12-08T07:58:53.129Z"
+  },
+  "symbols": [
+    {
+      "symbol": "AAPL",
+      "id": "0x4141504c00000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "NVDA",
+      "id": "0x4e56444100000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "TSLA",
+      "id": "0x54534c4100000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "SPY",
+      "id": "0x5350590000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "QQQ",
+      "id": "0x5151510000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "MSFT",
+      "id": "0x4d53465400000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "GOOGL",
+      "id": "0x474f4f474c000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "symbol": "AMZN",
+      "id": "0x414d5a4e00000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}
