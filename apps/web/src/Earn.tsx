@@ -3,7 +3,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { SceneCard, VAULT_SCENE } from "./scene";
+import { CELLAR_SCENE, PaintedBand, SceneCard, VAULT_SCENE } from "./scene";
 import { api, type VaultEarnings, type VaultNav } from "./api";
 import { LineChart } from "./chart";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
@@ -137,7 +137,7 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
           </div>
         </SceneCard>
 
-        <div className="mt-8">
+        <div className="rise mt-8 rounded-[22px] border bg-card p-5 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 3 }}>
           {history.length >= 2 ? <LineChart points={history} height={220} reference={1} held={false} gapMs={6 * 3_600_000} timeLabel={(t) => localDateTime(new Date(t).toISOString())} label="Vault share price over time" /> : earnings.error ? <Empty>Share price history is unavailable right now.</Empty> : <RowsSkeleton rows={6} />}
         </div>
 
@@ -159,11 +159,13 @@ export function Earn({ nav, navError, wallet, network, onChanged }: { nav: Vault
           {e ? <YieldSum e={e} /> : <RowsSkeleton />}
         </Section>
 
+        <PaintedBand scene={CELLAR_SCENE}>Between trades the vault keeps cash and the stock it sold or bought back, so its share price moves with both.</PaintedBand>
+
         <Section title="What the vault holds" right={nav ? money(nav.bookValueUsd, 0) : undefined}>
           {nav ? (
             <>
               <Split parts={[{ label: "Cash", value: nav.cashUsd, className: "bg-up" }, { label: "Stock", value: stockUsd, className: "bg-night" }]} />
-              <p className="mt-4 text-[15px] text-muted-foreground">The vault aims for about half in stock, so the share price also moves with stock prices, up or down. <a className="font-semibold whitespace-nowrap text-foreground hover:underline" {...linkProps("/activity")}>See each stock</a></p>
+              <p className="mt-4 text-[15px] text-muted-foreground">An agent decides how much of the vault to hold in each stock, so the share price also moves with stock prices, up or down. <a className="font-semibold whitespace-nowrap text-foreground hover:underline" {...linkProps("/activity")}>See each stock</a></p>
             </>
           ) : navError ? <Empty>Holdings are unavailable right now.</Empty> : <RowsSkeleton rows={5} />}
         </Section>

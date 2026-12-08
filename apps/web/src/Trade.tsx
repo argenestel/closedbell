@@ -14,7 +14,7 @@ import { OnchainLine } from "./Oracle";
 import { OpenOrdersList } from "./OpenOrders";
 import { openEstimate } from "./outcome";
 import { useLive, useNow } from "./useLive";
-import { SceneCard, sceneFor } from "./scene";
+import { COUNTER_SCENE, PaintedBand, SceneCard, sceneFor } from "./scene";
 import { linkProps } from "./route";
 import { approve, ensureChain, isUserRejection, walletApi, type Settled } from "./evm";
 import type { Fill } from "./fills";
@@ -302,11 +302,11 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
             </div>
         </SceneCard>
 
-        <div className="mt-8">
+        <div className="rise mt-8 rounded-[22px] border bg-card p-5 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 3 }}>
           <LineChart points={points} height={280} reference={prev} held={!open} onHover={setScrub} timeLabel={(t) => etTime(new Date(t).toISOString())} label={`m${symbol} price, last ${range}`} />
-        </div>
-        <div className="mt-4 border-b">
-          <TextTabs label="Chart range" value={range} onChange={(v) => { setRange(v); localStorage.setItem("cb-range", v); }} options={RANGES.map((r) => ({ v: r.v, l: r.l }))} />
+          <div className="mt-3 border-t">
+            <TextTabs label="Chart range" value={range} onChange={(v) => { setRange(v); localStorage.setItem("cb-range", v); }} options={RANGES.map((r) => ({ v: r.v, l: r.l }))} />
+          </div>
         </div>
 
         {wallet.cfg && (
@@ -343,6 +343,8 @@ export function Trade({ symbol, onSymbol, reports, dealer, fills, network, walle
           {!open && <p className="mt-4 text-[15px] text-muted-foreground">The spread widens the longer the desk goes without a live price.</p>}
           <OnchainLine symbol={symbol} network={network} />
         </Section>
+
+        <PaintedBand scene={COUNTER_SCENE}>Every trade settles in one Hedera transaction: your cbUSD and the stock token move together, or not at all.</PaintedBand>
 
         <Section title="Recent trades">
           {recent.length === 0 ? <Empty>No trades in m{symbol} yet.</Empty> : (

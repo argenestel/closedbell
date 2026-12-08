@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInView } from "motion/react";
 import { cn } from "@/lib/utils";
 import { api, type PricePoint, type SessionReport } from "./api";
@@ -10,7 +10,7 @@ import { EarnSteps, WeekStrip } from "./viz";
 import { NAMES } from "./names";
 import { linkProps, navigate } from "./route";
 import { useLive, useNow } from "./useLive";
-import { Scene } from "./scene";
+import { Motes, Scene } from "./scene";
 import { CountUp, prefersReducedMotion, Reveal } from "./reveal";
 
 const change = (r: SessionReport) => (r.reference.previousClose ? ((r.reference.price - r.reference.previousClose) / r.reference.previousClose) * 100 : null);
@@ -30,13 +30,41 @@ const Arrow = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 
-/** Motes of lamplight around the stall: fixed positions so every visit looks the same. */
-const MOTES = Array.from({ length: 16 }, (_, i) => {
-  const r = (k: number) => ((Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
-  return { left: `${58 + r(1) * 36}%`, bottom: `${18 + r(2) * 34}%`, s: `${2 + r(3) * 3}px`, d: `${9 + r(4) * 9}s`, delay: `${-r(5) * 18}s`, dx: `${(r(6) - 0.5) * 80}px` };
-});
-
 const HEADLINE = "Trade stocks after the bell.";
+
+/** The hero is a slow time-lapse of one night at the stall: the same painting at dusk, midnight, 3 AM and dawn. */
+const FRAMES = [
+  { name: "hero", alt: "A robot runs a lit street stall at dusk beside the closed stock exchange" },
+  { name: "hero-night", alt: "The same stall at midnight under the stars" },
+  { name: "hero-deep", alt: "The same stall at 3 AM in light mist" },
+  { name: "hero-dawn", alt: "The same stall at dawn as the sun comes up" },
+];
+const FRAME_MS = 7000;
+
+function HeroFrames() {
+  const [i, setI] = useState(0);
+  // The later frames load after the first is on screen, so they never hold up the first paint.
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    const t = setTimeout(() => setMore(true), 1500);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (!more) return;
+    const iv = setInterval(() => !document.hidden && setI((n) => (n + 1) % FRAMES.length), FRAME_MS);
+    return () => clearInterval(iv);
+  }, [more]);
+  return (
+    <div className="scene-drift absolute inset-0">
+      {FRAMES.slice(0, more ? FRAMES.length : 1).map((f, k) => (
+        <div key={f.name} className="frame absolute inset-0" style={{ opacity: k === i ? 1 : 0 }} aria-hidden={k !== i || undefined}>
+          <Scene name={f.name} alt={k === i ? f.alt : ""} position="80% center" sizes="100vw" />
+        </div>
+      ))}
+    </div>
+  );
+}
 const CHAPTER_MS = 8000;
 
 type Chapter = { key: string; step: string; title: string; scene: string; alt: string; position: string; right?: boolean; card: ReactNode };
@@ -189,12 +217,10 @@ export function Landing() {
         className="dusk group/hero relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]"
         aria-label="ClosedBell"
       >
-        <div className="parallax absolute inset-0"><Scene name="hero" alt="A robot runs a lit street stall at dusk beside the closed stock exchange" position="80% center" className="scene-drift" /></div>
+        <div className="parallax absolute inset-0"><HeroFrames /></div>
         <div className="absolute inset-0 bg-gradient-to-b from-[#1b2550]/45 via-transparent to-transparent" aria-hidden="true" />
         <div className="lantern pointer-events-none absolute inset-0 opacity-0 group-hover/hero:opacity-100" aria-hidden="true" />
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          {MOTES.map((m, i) => <span key={i} className="mote" style={{ left: m.left, bottom: m.bottom, ["--s" as string]: m.s, ["--d" as string]: m.d, ["--delay" as string]: m.delay, ["--dx" as string]: m.dx } as CSSProperties} />)}
-        </div>
+        <Motes />
         <div className="grain" aria-hidden="true" />
         <div className="relative mx-auto flex h-full max-w-[1320px] flex-col px-5 pt-36 sm:pt-40">
           <h1 className="hero-title max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]" aria-label={HEADLINE}>

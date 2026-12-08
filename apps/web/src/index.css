@@ -227,3 +227,6 @@
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .chapter-fill { transform-origin: left; animation: fill var(--dur) linear forwards; }
 .paused .chapter-fill { animation-play-state: paused; }
+
+/* Hero time-lapse: each frame dissolves slowly into the next. */
+.frame { transition: opacity 2600ms ease-in-out; }
