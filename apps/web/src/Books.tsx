@@ -6,6 +6,7 @@ import { localDateTime } from "./format";
 import { CopyButton, Empty, ExtLink, money, moveStyle, Num, Pnl, Row, RowsSkeleton, Section, short } from "./kit";
 import { NAMES } from "./names";
 import { useLive } from "./useLive";
+import { LEDGER_SCENE, SceneCard } from "./scene";
 
 function Statement({ pnl }: { pnl: PnlSummary }) {
   const x = useLive(api.x402, 120_000).data;
@@ -75,16 +76,20 @@ export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl
   return (
     <div style={moveStyle(pnl ? pnl.netPnlUsd >= 0 : null)} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
       <div className="min-w-0">
-        <p className="text-sm font-semibold text-muted-foreground">ClosedBell desk, net P&L{pnl ? ` since ${localDateTime(pnl.since)}` : ""}</p>
-        <h1 className={cn("mt-1 text-[44px] leading-none font-bold tracking-tight", pnl && (pnl.netPnlUsd >= 0 ? "text-up" : "text-down"))}>{pnl ? <Num value={pnl.netPnlUsd} /> : "—"}</h1>
-        {pnl && operating != null && (
-          <p className="mt-2 text-[15px] text-muted-foreground">
-            <Pnl value={operating} className="font-semibold" /> from running the desk, <Pnl value={pnl.inventoryPnlUsd} className="font-semibold" /> from the stock it holds
-          </p>
-        )}
-        <p className="mt-1 text-sm text-muted-foreground">Book value <b className="text-foreground tabular-nums">{book ? money(book) : "—"}</b></p>
+        <SceneCard scene={LEDGER_SCENE} className="min-h-[340px] sm:h-[380px]">
+          <span className="glass rise w-fit rounded-full px-3.5 py-1.5 text-sm font-medium">Written to Hedera every hour</span>
+          <div className="text-white">
+            <p className="hero-title rise text-[15px] font-medium text-white/85" style={{ ["--i" as string]: 1 }}>Net P&L{pnl ? ` since ${localDateTime(pnl.since)}` : ""}</p>
+            <h1 className="hero-title rise mt-1 text-[48px] leading-none font-semibold tracking-tight sm:text-[56px]" style={{ ["--i" as string]: 2 }}>{pnl ? <Num value={pnl.netPnlUsd} /> : "—"}</h1>
+            <dl className="glass rise mt-4 grid w-fit grid-cols-3 gap-x-6 gap-y-1 rounded-[18px] px-4 py-3 text-sm" style={{ ["--i" as string]: 3 }}>
+              <div><dt className="opacity-70">Running the desk</dt><dd className="font-semibold tabular-nums">{operating != null ? <Pnl value={operating} /> : "—"}</dd></div>
+              <div><dt className="opacity-70">Stock it holds</dt><dd className="font-semibold tabular-nums">{pnl ? <Pnl value={pnl.inventoryPnlUsd} /> : "—"}</dd></div>
+              <div><dt className="opacity-70">Book value</dt><dd className="font-semibold tabular-nums">{book ? money(book) : "—"}</dd></div>
+            </dl>
+          </div>
+        </SceneCard>
 
-        <div className="mt-8">{points.length >= 2 ? <LineChart points={points} height={220} held={false} gapMs={15 * 60_000} timeLabel={(t) => localDateTime(new Date(t).toISOString())} label="Book value over time" /> : <RowsSkeleton rows={5} />}</div>
+        <div className="rise mt-8 rounded-[22px] border bg-card p-5 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 4 }}>{points.length >= 2 ? <LineChart points={points} height={220} held={false} gapMs={15 * 60_000} timeLabel={(t) => localDateTime(new Date(t).toISOString())} label="Book value over time" /> : <RowsSkeleton rows={5} />}</div>
 
         <Section title="Where the money came from">{pnl ? <Statement pnl={pnl} /> : <RowsSkeleton rows={8} />}</Section>
 
@@ -105,12 +110,12 @@ export function Books({ pnl, dealer, dealerError, net, network, onTrade }: { pnl
       </div>
 
       <aside className="lg:pt-2">
-        <div className="rounded-2xl border p-6">
+        <div className="rise rounded-[22px] border bg-card p-6 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 2 }}>
           <p className="text-lg font-bold">Published every hour</p>
           <p className="mt-1 text-sm text-muted-foreground">Each hour's earnings minus costs go to Hedera Consensus Service, so anyone can check the books.</p>
           <div className="mt-3"><Ledger net={net} network={network} /></div>
         </div>
-        <div className="mt-6 rounded-2xl border p-6">
+        <div className="rise mt-6 rounded-[22px] border bg-card p-6 shadow-[0_14px_40px_-18px_rgb(20_24_48/0.3)]" style={{ ["--i" as string]: 3 }}>
           <p className="text-lg font-bold">Agent identity</p>
           <div className="mt-2"><Identity network={network} /></div>
         </div>

@@ -33,6 +33,7 @@ export function SceneCard({ scene, sizes = "(min-width: 1024px) 780px, 100vw", c
     <div className={cn("dusk relative isolate overflow-hidden rounded-[22px]", className)}>
       {/* Keyed by scene so a change of hour fades the new painting in. */}
       <Scene key={scene.name} name={scene.name} alt={scene.alt} position={scene.position} sizes={sizes} className="scene-drift" />
+      <div className="grain" aria-hidden="true" />
       <div className="absolute inset-0 bg-gradient-to-t from-[#0b1024]/70 via-[#0b1024]/10 to-transparent" aria-hidden="true" />
       <div className="relative flex h-full flex-col justify-between gap-4 p-5 sm:p-6">{children}</div>
     </div>
@@ -41,3 +42,5 @@ export function SceneCard({ scene, sizes = "(min-width: 1024px) 780px, 100vw", c
 
 export const VAULT_SCENE: SceneInfo = { name: "vault", alt: "The robot counts coins into jars in a lamp-lit vault while a cat sleeps", position: "30% 60%" };
 export const LOG_SCENE: SceneInfo = { name: "analyst", alt: "The robot reads the night's news under a desk lamp", position: "70% 45%" };
+export const LEDGER_SCENE: SceneInfo = { name: "ledger", alt: "The robot writes the hour's figures into a large ledger under a green banker's lamp", position: "62% 50%" };
+export const CUTAWAY_SCENE: SceneInfo = { name: "cutaway", alt: "A cutaway of the stall at night: the robot hands a parcel across the counter, the news desk sits upstairs, the vault and a sleeping cat below", position: "62% 50%" };

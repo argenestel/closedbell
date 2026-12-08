@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useInView } from "motion/react";
 import { cn } from "@/lib/utils";
 import { api, type PricePoint, type SessionReport } from "./api";
 import { Logo, ThemeToggle } from "./brand";
@@ -10,6 +11,7 @@ import { NAMES } from "./names";
 import { linkProps, navigate } from "./route";
 import { useLive, useNow } from "./useLive";
 import { Scene } from "./scene";
+import { CountUp, prefersReducedMotion, Reveal } from "./reveal";
 
 const change = (r: SessionReport) => (r.reference.previousClose ? ((r.reference.price - r.reference.previousClose) / r.reference.previousClose) * 100 : null);
 
@@ -28,6 +30,15 @@ const Arrow = () => (
   <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 
+/** Motes of lamplight around the stall: fixed positions so every visit looks the same. */
+const MOTES = Array.from({ length: 16 }, (_, i) => {
+  const r = (k: number) => ((Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
+  return { left: `${58 + r(1) * 36}%`, bottom: `${18 + r(2) * 34}%`, s: `${2 + r(3) * 3}px`, d: `${9 + r(4) * 9}s`, delay: `${-r(5) * 18}s`, dx: `${(r(6) - 0.5) * 80}px` };
+});
+
+const HEADLINE = "Trade stocks after the bell.";
+const CHAPTER_MS = 8000;
+
 type Chapter = { key: string; step: string; title: string; scene: string; alt: string; position: string; right?: boolean; card: ReactNode };
 
 export function Landing() {
@@ -45,6 +56,11 @@ export function Landing() {
   const [history, setHistory] = useState<PricePoint[]>([]);
   const [scrolled, setScrolled] = useState(false);
   const [chapter, setChapter] = useState("night");
+  const [hold, setHold] = useState(false);
+  const heroRef = useRef<HTMLElement>(null);
+  const nightRef = useRef<HTMLDivElement>(null);
+  const nightInView = useInView(nightRef, { amount: 0.45 });
+  const autoplay = useMemo(() => !prefersReducedMotion(), []);
 
   useEffect(() => {
     document.title = "ClosedBell: trade tokenized US stocks after the bell";
@@ -162,13 +178,30 @@ export function Landing() {
         </div>
       </header>
 
-      <section className="dusk relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]" aria-label="ClosedBell">
+      <section
+        ref={heroRef}
+        onPointerMove={(ev) => {
+          const r = heroRef.current?.getBoundingClientRect();
+          if (!r || ev.pointerType !== "mouse") return;
+          heroRef.current!.style.setProperty("--lx", `${ev.clientX - r.left}px`);
+          heroRef.current!.style.setProperty("--ly", `${ev.clientY - r.top}px`);
+        }}
+        className="dusk group/hero relative isolate h-[min(100svh,920px)] min-h-[640px] overflow-hidden md:min-h-[900px]"
+        aria-label="ClosedBell"
+      >
         <div className="parallax absolute inset-0"><Scene name="hero" alt="A robot runs a lit street stall at dusk beside the closed stock exchange" position="80% center" className="scene-drift" /></div>
         <div className="absolute inset-0 bg-gradient-to-b from-[#1b2550]/45 via-transparent to-transparent" aria-hidden="true" />
+        <div className="lantern pointer-events-none absolute inset-0 opacity-0 group-hover/hero:opacity-100" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          {MOTES.map((m, i) => <span key={i} className="mote" style={{ left: m.left, bottom: m.bottom, ["--s" as string]: m.s, ["--d" as string]: m.d, ["--delay" as string]: m.delay, ["--dx" as string]: m.dx } as CSSProperties} />)}
+        </div>
+        <div className="grain" aria-hidden="true" />
         <div className="relative mx-auto flex h-full max-w-[1320px] flex-col px-5 pt-36 sm:pt-40">
-          <h1 className="hero-title rise max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]">Trade stocks after the bell.</h1>
-          <p className="hero-title rise mt-5 max-w-[40ch] text-lg text-white/90" style={{ ["--i" as string]: 1 }}>Tokenized US stocks on weekends, holidays and overnight. Settled on Hedera.</p>
-          <div className="rise mt-8 flex flex-wrap gap-3" style={{ ["--i" as string]: 2 }}>
+          <h1 className="hero-title max-w-[13ch] text-[46px] leading-[1.04] font-medium tracking-[-0.025em] text-white sm:text-[72px]" aria-label={HEADLINE}>
+            {HEADLINE.split(" ").map((w, i) => <span key={i} aria-hidden="true"><span className="word" style={{ ["--w" as string]: i }}>{w}</span>{" "}</span>)}
+          </h1>
+          <p className="hero-title rise mt-5 max-w-[40ch] text-lg text-white/90" style={{ ["--i" as string]: 3 }}>Tokenized US stocks on weekends, holidays and overnight. Settled on Hedera.</p>
+          <div className="rise mt-8 flex flex-wrap gap-3" style={{ ["--i" as string]: 4 }}>
             <a className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#14161b] no-underline shadow-sm hover:bg-white/90" {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading <Arrow /></a>
             <a className="glass inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold no-underline" {...linkProps("/vault")}>Earn from trades</a>
           </div>
@@ -176,8 +209,8 @@ export function Landing() {
           {/* The live quote rests on the wet street, left of the stall. */}
           <a
             {...linkProps(sym ? `/trade/${sym}` : "/trade")}
-            style={{ ...moveStyle(ch == null ? null : ch >= 0), ["--i" as string]: 3 }}
-            className="glass rise mt-auto mb-24 hidden w-[340px] rounded-[22px] p-5 no-underline transition-transform hover:-translate-y-0.5 md:block"
+            style={{ ...moveStyle(ch == null ? null : ch >= 0), ["--i" as string]: 5 }}
+            className="glass rise mt-auto mb-36 hidden w-[340px] rounded-[22px] p-5 no-underline transition-transform hover:-translate-y-0.5 md:block"
           >
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-sm font-semibold">{sym ? `m${sym}` : "Loading"} <span className="font-normal opacity-65">{sym ? NAMES[sym] : ""}</span></p>
@@ -192,11 +225,37 @@ export function Landing() {
             </div>
           </a>
 
-          <a href="#night" style={{ ["--i" as string]: 4 }} className="glass rise absolute bottom-7 left-1/2 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-medium whitespace-nowrap no-underline">
+          <a href="#night" style={{ ["--i" as string]: 6 }} className="glass rise absolute bottom-20 left-1/2 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-medium whitespace-nowrap no-underline">
             <span className={cn("live-dot size-2 rounded-full", open ? "bg-up" : "bg-[#f3b54a]")} aria-hidden="true" />
             <span className="max-w-[70vw] truncate">{status}</span>
           </a>
         </div>
+
+        {reports.length > 0 && (
+          <div className="tape rise absolute inset-x-0 bottom-0 overflow-hidden border-t border-white/12 bg-[#0b1024]/55 text-white backdrop-blur-md [mask-image:linear-gradient(90deg,transparent,#000_6%,#000_94%,transparent)]" style={{ ["--i" as string]: 7 }} aria-label="Prices now">
+            <div className="tape-track">
+              {[0, 1].map((copy) => (
+                <ul key={copy} className="flex shrink-0" aria-hidden={copy === 1 || undefined}>
+                  {reports.map((r) => {
+                    const c = change(r);
+                    const d = dealer.data?.symbols.find((x) => x.symbol === r.symbol);
+                    return (
+                      <li key={r.symbol}>
+                        <a {...linkProps(`/trade/${r.symbol}`)} tabIndex={copy === 1 ? -1 : undefined} className="flex h-12 items-center gap-2.5 px-6 text-sm whitespace-nowrap no-underline hover:bg-white/8">
+                          <span className="size-1.5 rounded-full bg-[#ffc56e] shadow-[0_0_8px_2px_rgb(255_190_110/0.6)]" aria-hidden="true" />
+                          <b className="font-semibold">m{r.symbol}</b>
+                          <span className="tabular-nums">${r.reference.price.toFixed(2)}</span>
+                          {c != null && <span className={cn("tabular-nums", c >= 0 ? "text-[#5fe0a3]" : "text-[#ff9a80]")}>{c >= 0 ? "+" : "−"}{Math.abs(c).toFixed(2)}%</span>}
+                          {d && <span className="tabular-nums text-white/60">{d.bid != null ? `$${d.bid.toFixed(2)}` : "—"} / {d.ask != null ? `$${d.ask.toFixed(2)}` : "sold out"}</span>}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       <main>
@@ -206,31 +265,51 @@ export function Landing() {
             <p className="mt-5 text-lg text-muted-foreground">AI agents watch the news, move the vault in and out of stocks, and quote you a price all night. Every call they make is written to Hedera.</p>
           </div>
 
-          <div className="mx-auto mt-14 flex max-w-[1500px] flex-col gap-2 lg:h-[min(760px,84vh)] lg:min-h-[600px] lg:flex-row">
+          <div
+            ref={nightRef}
+            onMouseEnter={() => setHold(true)}
+            onMouseLeave={() => setHold(false)}
+            onFocus={() => setHold(true)}
+            onBlur={() => setHold(false)}
+            className={cn("mx-auto mt-14 flex max-w-[1500px] flex-col gap-2 lg:h-[min(760px,84vh)] lg:min-h-[600px] lg:flex-row", (hold || !nightInView) && "paused")}
+          >
             {chapters.map((c, i) => {
               const active = chapter === c.key;
               return (
-                <article
+                <Reveal
+                  as="article"
                   key={c.key}
-                  className={cn("dusk chapter relative isolate min-h-[560px] overflow-hidden rounded-[18px] lg:min-h-0", active ? "lg:flex-[5]" : "lg:flex-[1] lg:cursor-pointer")}
+                  style={{ ["--i" as string]: i }}
+                  className={cn("dusk chapter shutter relative isolate min-h-[560px] overflow-hidden rounded-[18px] lg:min-h-0", active ? "lg:flex-[5]" : "lg:flex-[1] lg:cursor-pointer")}
                   onClick={() => setChapter(c.key)}
                   onMouseEnter={() => matchMedia("(hover: hover) and (min-width: 1024px)").matches && setChapter(c.key)}
                 >
                   <Scene name={c.scene} alt={c.alt} position={c.position} className="scene-drift" />
+                  <div className="grain" aria-hidden="true" />
                   <div className="absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/35 to-transparent" aria-hidden="true" />
                   <div className="relative flex h-full flex-col p-5 sm:p-6">
                     <button
                       type="button"
                       onClick={() => setChapter(c.key)}
                       aria-expanded={active}
-                      className={cn("inline-flex w-fit items-center gap-2 rounded-full px-3.5 py-2 text-[15px] font-semibold", active ? "bg-white text-[#14161b]" : "glass")}
+                      className={cn("relative inline-flex w-fit items-center gap-2 overflow-hidden rounded-full px-3.5 py-2 text-[15px] font-semibold", active ? "bg-white text-[#14161b]" : "glass")}
                     >
                       <span className="opacity-50 tabular-nums">{i + 1}</span>{c.step}
+                      {active && autoplay && (
+                        <span className="absolute inset-x-0 bottom-0 hidden h-[3px] bg-black/8 lg:block" aria-hidden="true">
+                          <span
+                            key={c.key}
+                            className="chapter-fill block h-full bg-[#14161b]/70"
+                            style={{ ["--dur" as string]: `${CHAPTER_MS}ms` }}
+                            onAnimationEnd={() => setChapter(chapters[(i + 1) % chapters.length]!.key)}
+                          />
+                        </span>
+                      )}
                     </button>
                     <h3 className={cn("hero-title rise mt-4 max-w-[18ch] text-[30px] leading-[1.1] font-medium tracking-[-0.02em] text-white sm:text-[38px]", !active && "lg:hidden")}>{c.title}</h3>
                     <div style={{ ["--i" as string]: 1 }} className={cn("glass rise mt-auto w-full max-w-[420px] rounded-[20px] p-5", c.right && "lg:ml-auto", !active && "lg:hidden")}>{c.card}</div>
                   </div>
-                </article>
+                </Reveal>
               );
             })}
           </div>
@@ -272,9 +351,9 @@ export function Landing() {
           <section className="border-t py-16">
             <h2 className="text-[32px] font-medium tracking-[-0.02em]">Stock tokens on Hedera mainnet today</h2>
             <dl className="mt-10 grid gap-8 sm:grid-cols-3">
-              <div><dt className="text-muted-foreground">Robinhood stock tokens issued</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums">{realValue ? `$${Math.round(realValue / 1000)}k` : "—"}</dd></div>
-              <div><dt className="text-muted-foreground">Liquidity to trade them</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums">{real?.pool.liquidityUsd != null ? `$${real.pool.liquidityUsd.toFixed(0)}` : "—"}</dd></div>
-              <div><dt className="text-muted-foreground">That pool’s NVDA price is off by</dt><dd className={cn("mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}>{real?.pool.offFairPct != null ? `${real.pool.offFairPct >= 0 ? "+" : "−"}${Math.abs(real.pool.offFairPct).toFixed(1)}%` : "—"}</dd></div>
+              <div><dt className="text-muted-foreground">Robinhood stock tokens issued</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={realValue} format={(n) => `$${Math.round(n / 1000)}k`} /></dd></div>
+              <div><dt className="text-muted-foreground">Liquidity to trade them</dt><dd className="mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums"><CountUp value={real?.pool.liquidityUsd} format={(n) => `$${n.toFixed(0)}`} /></dd></div>
+              <div><dt className="text-muted-foreground">That pool’s NVDA price is off by</dt><dd className={cn("mt-1 text-[40px] leading-none font-semibold tracking-tight tabular-nums", (real?.pool.offFairPct ?? 0) < 0 ? "text-down" : "text-up")}><CountUp value={real?.pool.offFairPct} format={(n) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}%`} /></dd></div>
             </dl>
             {real && <p className="mt-6 text-sm text-muted-foreground">Read live from the {real.pool.venue} {real.pool.pair} pool, <ExtLink href={`https://hashscan.io/mainnet/account/${real.pool.id}`}>{real.pool.id}</ExtLink>.</p>}
           </section>
@@ -291,6 +370,21 @@ export function Landing() {
             </div>
           </section>
         </div>
+        <section className="px-2 pt-6 pb-3 sm:px-3">
+          <Reveal className="dusk shutter relative isolate mx-auto flex min-h-[560px] max-w-[1500px] flex-col justify-end overflow-hidden rounded-[22px] sm:min-h-[640px]">
+            <Scene name="night" alt="The robot's stall, the only light on the street late at night" position="72% 58%" className="scene-drift" sizes="100vw" />
+            <div className="grain" aria-hidden="true" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b1024]/75 via-[#0b1024]/15 to-transparent" aria-hidden="true" />
+            <div className="relative p-6 sm:p-12">
+              <h2 className="hero-title max-w-[16ch] text-[38px] leading-[1.08] font-medium tracking-[-0.02em] text-white sm:text-[60px]">The exchange closes. The stall stays lit.</h2>
+              <p className="hero-title mt-4 max-w-[46ch] text-lg text-white/85">Buy or sell any hour of the week, and see your break-even before you confirm.</p>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <a className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#14161b] no-underline hover:bg-white/90" {...linkProps(sym ? `/trade/${sym}` : "/trade")}>Start trading <Arrow /></a>
+                <a className="glass inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold no-underline" {...linkProps("/how")}>How it works</a>
+              </div>
+            </div>
+          </Reveal>
+        </section>
       </main>
 
       <footer className="border-t">

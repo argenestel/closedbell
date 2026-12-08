@@ -12,6 +12,8 @@ import { ExtLink, money, moveStyle, Pnl } from "./kit";
 import { linkProps } from "./route";
 import { useLive, useNow } from "./useLive";
 import { useOutcome } from "./WhatIf";
+import { CUTAWAY_SCENE, Scene, SceneCard } from "./scene";
+import { Reveal } from "./reveal";
 
 const ago = (iso: string | undefined, now: number) => {
   if (!iso) return "—";
@@ -19,10 +21,30 @@ const ago = (iso: string | undefined, now: number) => {
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s ago` : `${duration(ms)} ago`;
 };
 
+/** Paintings that open some parts, each rolling up like the stall's shutter as it scrolls in. */
+const PART_SCENES: Record<number, { name: string; alt: string; position: string }> = {
+  1: { name: "night", alt: "The robot's stall, the only light on the street late at night", position: "72% 58%" },
+  3: { name: "hero", alt: "The robot's lit stall at dusk beside the closed exchange", position: "78% 62%" },
+  5: { name: "day", alt: "The robot serves a customer at the stall in daylight", position: "70% 55%" },
+  6: { name: "vault", alt: "The robot counts coins into jars in a lamp-lit vault while a cat sleeps", position: "25% 60%" },
+  7: { name: "analyst", alt: "The robot reads the night's news under a desk lamp", position: "68% 45%" },
+};
+
+const PARTS = ["The weekend gap", "Why liquidity is thin", "Pricing when closed", "Your outcome first", "One transaction", "The vault", "The agents", "The risks"];
+
 function Part({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  const sc = PART_SCENES[n];
   return (
-    <section className="border-t py-12">
-      <p className="text-sm font-bold text-move">{n}</p>
+    <section id={`part-${n}`} data-part={n} className="scroll-mt-24 border-t py-12">
+      {sc && (
+        <Reveal className="dusk shutter relative isolate mb-8 h-[200px] overflow-hidden rounded-[22px] sm:h-[260px]">
+          <Scene name={sc.name} alt={sc.alt} position={sc.position} sizes="(min-width: 1024px) 760px, 100vw" className="scene-drift" />
+          <div className="grain" aria-hidden="true" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b1024]/55 to-transparent" aria-hidden="true" />
+          <span className="glass absolute bottom-4 left-4 inline-flex size-10 items-center justify-center rounded-full text-[15px] font-semibold tabular-nums">{n}</span>
+        </Reveal>
+      )}
+      {!sc && <p className="text-sm font-bold text-move">{n}</p>}
       <h2 className="mt-1 text-[28px] leading-tight font-bold tracking-tight sm:text-[32px]">{title}</h2>
       <div className="mt-5 text-[17px] leading-relaxed text-muted-foreground [&_b]:text-foreground">{children}</div>
     </section>
@@ -150,11 +172,36 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
   const lastLedger = ledger?.entries[0];
   const lastData = x402?.spending.recent.find((r) => r.ok)?.at ?? x402?.hbarUsd?.at;
   const c = q?.ok ? q.components : undefined;
+  // Which part is on screen, for the contents list beside the article.
+  const [part, setPart] = useState(1);
+  useEffect(() => {
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && setPart(Number((e.target as HTMLElement).dataset.part))), { rootMargin: "-35% 0px -60% 0px" });
+    document.querySelectorAll("[data-part]").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
 
   return (
-    <article style={moveStyle(true)} className="mx-auto max-w-3xl">
-      <h1 className="text-[40px] leading-tight font-extrabold tracking-tight sm:text-[52px]">How ClosedBell works</h1>
-      <p className="mt-3 text-lg text-muted-foreground">Eight short parts. Every number on this page is live, including the ones read from Hedera mainnet.</p>
+    <div style={moveStyle(true)} className="mx-auto max-w-[1080px]">
+      <SceneCard scene={CUTAWAY_SCENE} sizes="(min-width: 1024px) 1080px, 100vw" className="min-h-[420px] sm:h-[480px]">
+        <span className="glass rise w-fit rounded-full px-3.5 py-1.5 text-sm font-medium">Eight short parts, every number live</span>
+        <div>
+          <h1 className="hero-title rise max-w-[14ch] text-[40px] leading-[1.05] font-medium tracking-[-0.02em] text-white sm:text-[60px]" style={{ ["--i" as string]: 1 }}>How ClosedBell works</h1>
+          <p className="hero-title rise mt-3 max-w-[44ch] text-lg text-white/85" style={{ ["--i" as string]: 2 }}>A stall that stays open when the exchange shuts: a counter for your trades, a vault that takes the other side, and agents upstairs reading the news.</p>
+        </div>
+      </SceneCard>
+      <div className="mt-6 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-14">
+        <nav aria-label="Parts" className="hidden lg:block">
+          <ol className="sticky top-24 mt-12 space-y-1 text-sm">
+            {PARTS.map((t, i) => (
+              <li key={t}>
+                <a href={`#part-${i + 1}`} className={cn("flex items-center gap-3 rounded-full px-3 py-1.5 no-underline transition-colors", part === i + 1 ? "bg-secondary font-semibold text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                  <span className={cn("size-1.5 rounded-full transition-colors", part === i + 1 ? "bg-move" : "bg-muted-foreground/40")} aria-hidden="true" />{t}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+    <article className="min-w-0 max-w-3xl">
 
       <Part n={1} title="Stocks still stop trading every weekend">
         <p>Since December 6, 2026, Nasdaq trades US stocks 23 hours a day: from Sunday 9 PM to Friday 8 PM New York time, with a one-hour pause each evening. But <b>from Friday 8 PM to Sunday 9 PM, and on holidays, nothing trades anywhere</b>, and none of it trades on Hedera.</p>
@@ -266,5 +313,7 @@ export function How({ reports, dealer, pnl, net, network }: { reports: SessionRe
         </div>
       </section>
     </article>
+      </div>
+    </div>
   );
 }

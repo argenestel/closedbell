@@ -193,3 +193,37 @@
 .shimmer { background: linear-gradient(100deg, var(--muted) 35%, var(--shine) 50%, var(--muted) 65%) var(--muted); background-size: 300% 100%; animation: shimmer 1.6s ease-in-out infinite; }
 @keyframes dusk { from { background-position: 0 0; } to { background-position: 0 100%; } }
 .dusk { background: linear-gradient(180deg, #1d2654 0%, #3d3f78 45%, #8a6a86 75%, #d79a7a 100%); background-size: 100% 180%; animation: dusk 6s ease-in-out infinite alternate; }
+
+/* Paper grain over the paintings, so frosted cards and scenes read as one painted surface. */
+.grain {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0.16; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* The stall's shutter: a painting rolls up into view the first time it scrolls in (class "in" set by Reveal). */
+.shutter { clip-path: inset(0 0 100% 0 round 22px); transition: clip-path 1100ms cubic-bezier(0.65, 0, 0.2, 1) calc(var(--i, 0) * 120ms); }
+.shutter.in { clip-path: inset(0 0 0 0 round 22px); }
+.lift { opacity: 0; transform: translateY(18px); transition: opacity 700ms ease-out, transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: calc(var(--i, 0) * 110ms); }
+.lift.in { opacity: 1; transform: none; }
+
+/* Hero: the headline arrives word by word; a lantern follows the pointer; motes of lamplight drift up by the stall. */
+.word { display: inline-block; animation: rise 900ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; animation-delay: calc(var(--w) * 90ms + 120ms); }
+.lantern { background: radial-gradient(420px circle at var(--lx, 70%) var(--ly, 60%), rgb(255 196 120 / 0.28), transparent 70%); mix-blend-mode: soft-light; transition: opacity 600ms; }
+@keyframes mote { 0% { transform: translate3d(0, 0, 0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate3d(var(--dx), -38vh, 0); opacity: 0; } }
+.mote { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; background: #ffd08a; box-shadow: 0 0 10px 2px rgb(255 190 110 / 0.7); animation: mote var(--d) linear var(--delay) infinite; }
+
+/* The tape: every stock's price runs past under the hero; hover holds it still. */
+@keyframes tape { to { transform: translateX(-50%); } }
+.tape-track { display: flex; width: max-content; animation: tape 48s linear infinite; }
+.tape:hover .tape-track, .tape:focus-within .tape-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .tape { overflow-x: auto; }
+  .tape-track { animation: none; }
+  .mote, .lantern { display: none; }
+  .shutter, .lift { clip-path: none; opacity: 1; transform: none; }
+}
+
+/* Night chapters move on by themselves; the active step's pill fills as it plays. */
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.chapter-fill { transform-origin: left; animation: fill var(--dur) linear forwards; }
+.paused .chapter-fill { animation-play-state: paused; }
