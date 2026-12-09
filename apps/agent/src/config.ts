@@ -14,6 +14,8 @@ const Env = z.object({
   NETWORK: z.enum(["base-sepolia", "base"]).default("base-sepolia"),
   /** JSON-RPC endpoint for NETWORK. The public Base endpoint works; a provider's URL (key in the path) is kept secret. */
   BASE_RPC_URL: z.string().url().optional(),
+  BASE_RPC_URLS: z.string().optional(),
+  BASE_RPC_FALLBACK_URL: z.string().url().optional(),
   /** The desk agent's key: settles fills, deposits and withdrawals, runs the issuer window, posts marks and notes. */
   OPERATOR_PRIVATE_KEY: z.string().optional(),
   DEPLOYER_PRIVATE_KEY: z.string().optional(),

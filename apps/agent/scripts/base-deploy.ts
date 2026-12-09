@@ -10,13 +10,13 @@
  * deposit from the team account.
  */
 import { config as loadEnv } from "dotenv";
-import { ContractFactory, Contract, JsonRpcProvider, NonceManager, Wallet, ZeroHash, encodeBytes32String, id } from "ethers";
+import { FailoverProvider, endpointsFromEnv } from "../src/base/rpc.js";
+import { ContractFactory, Contract, NonceManager, Wallet, ZeroHash, encodeBytes32String, id } from "ethers";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../../..");
 loadEnv({ path: resolve(root, "contracts/.env.base"), quiet: true });
-const RPC = process.env.BASE_RPC_URL ?? "https://sepolia.base.org";
 const OUT = resolve(import.meta.dirname, "../config/base-sepolia.json");
 const SEED_USD = 25_000;
 
@@ -30,7 +30,7 @@ function artifact(file: string, name: string) {
   return { abi: a.abi, bytecode: a.bytecode.object as string };
 }
 
-const provider = new JsonRpcProvider(RPC, 84532, { staticNetwork: true });
+const provider = new FailoverProvider(endpointsFromEnv(process.env, "https://sepolia.base.org"), 84532, { staticNetwork: true });
 const key = process.env.DEPLOYER_PRIVATE_KEY;
 if (!key) throw new Error("DEPLOYER_PRIVATE_KEY missing from contracts/.env.base");
 const wallet = new Wallet(key, provider);

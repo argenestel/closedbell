@@ -11,6 +11,7 @@ import {
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { env, networkConfig, operatorKey } from "../config.js";
+import { FailoverProvider, endpointsFromEnv } from "./rpc.js";
 
 const abi = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `abi/${name}.json`), "utf8"));
 export const TOKEN_ABI = new Interface(abi("CBToken"));
@@ -23,7 +24,8 @@ export const CHAINS = {
 } as const;
 export const CHAIN = CHAINS[env.NETWORK];
 
-export const provider = new JsonRpcProvider(env.BASE_RPC_URL ?? CHAIN.rpc, CHAIN.chainId, { staticNetwork: true, batchMaxCount: 20 });
+// Endpoints in order of preference; a metered one (BASE_RPC_FALLBACK_URL) is used only when the others fail.
+export const provider = new FailoverProvider(endpointsFromEnv(process.env, CHAIN.rpc), CHAIN.chainId, { staticNetwork: true, batchMaxCount: 20 });
 
 export const txUrl = (hash: string) => `${CHAIN.explorer}/tx/${hash}`;
 export const addressUrl = (address: string) => `${CHAIN.explorer}/address/${address}`;

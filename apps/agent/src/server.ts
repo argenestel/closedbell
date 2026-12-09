@@ -18,7 +18,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { deskAccountId, env, executionBlocked, networkConfig } from "./config.js";
-import { addressUrl, CHAIN, operatorBalanceEth, permitRequest, txUrl } from "./base/chain.js";
+import { addressUrl, CHAIN, operatorBalanceEth, permitRequest, provider, txUrl } from "./base/chain.js";
 import { readTape, readTopic } from "./base/notes.js";
 import { sessionReport } from "./market/clocks.js";
 import { priceHistory, referenceStatus, SYMBOLS, type Symbol } from "./market/reference.js";
@@ -47,7 +47,8 @@ import { lastLedgerEntry, startLedgerLoop } from "./dealer/ledger.js";
 const app = new Hono();
 app.use("/api/*", cors());
 
-app.get("/api/health", (c) => c.json({ ok: true }));
+// Which RPC host is serving and how many calls each has taken (hosts only, never keys).
+app.get("/api/health", (c) => c.json({ ok: true, rpc: provider.stats() }));
 
 app.get("/api/desk", async (c) => {
   const accountId = deskAccountId() ?? null;
@@ -383,6 +384,10 @@ serve({ fetch: app.fetch, port: env.PORT, hostname: process.env.HOST || undefine
   if (blocked) console.log(`risk loop off: ${blocked}`);
   if (!blocked && process.env.RISK_LOOP !== "0") {
     startRiskLoop({ intervalMs: 30_000 });
+    setInterval(() => {
+      const { serving, endpoints } = provider.stats();
+      console.log(`rpc: serving ${serving}; calls ${endpoints.map((e) => `${e.host} ${e.calls}${e.failures ? ` (${e.failures} failed)` : ""}`).join(", ")}`);
+    }, 60 * 60_000).unref();
     console.log("risk loop started (30s)");
     const account = deskAccountId();
     if (account) startLedgerLoop(account);

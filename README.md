@@ -78,7 +78,7 @@ Closed-market spreads are fitted to 2 years of real close→open gaps: the gap b
 ```bash
 pnpm install
 (cd contracts && forge build)
-# contracts/.env.base: DEPLOYER_PRIVATE_KEY (funded with Base Sepolia ETH), optional BASE_RPC_URL (set the same BASE_RPC_URL in apps/agent/.env and apps/agent/.env.traders: the desk, scripts and test traders all prefer it to the public endpoint)
+# contracts/.env.base: DEPLOYER_PRIVATE_KEY (funded with Base Sepolia ETH), optional BASE_RPC_URLS and BASE_RPC_FALLBACK_URL (also in apps/agent/.env and .env.traders: endpoints are tried in order, then the public one, then the fallback, so a metered key is touched only when the others fail)
 pnpm --filter @closedbell/agent base:deploy    # resumable: tokens, desk, marks, listing, $25,000 seed; writes config/base-sepolia.json
 pnpm --filter @closedbell/agent start          # API + risk loop + agents on :8787
 pnpm dev:web                                   # app on :5173

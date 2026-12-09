@@ -6,6 +6,7 @@
  * quote implies, so a desk that misbehaved could at most refuse to trade, not take more than the quote.
  */
 import { Contract, JsonRpcProvider, Wallet } from "ethers";
+import { FailoverProvider } from "../base/rpc.js";
 
 /** Addresses the client signs against. Pin them locally; never take them from the server. */
 export interface Deployment { chainId: number; rpcUrl: string; vault: string; usd: string; stocks: Readonly<Record<string, string>> }
@@ -56,8 +57,9 @@ export interface ClientOptions {
   privateKey: string;
   /** Pinned deployment; defaults to the public Base Sepolia deployment. */
   deployment?: Deployment;
-  /** Your own RPC endpoint for the deployment's chain (e.g. an Alchemy URL); defaults to the deployment's public one. */
-  rpcUrl?: string;
+  /** Your own RPC endpoint for the deployment's chain, or several in order of preference (the next is used while one
+   *  fails); defaults to the deployment's public one. */
+  rpcUrl?: string | string[];
 }
 
 const TOKEN_ABI = ["function name() view returns (string)", "function nonces(address) view returns (uint256)", "function balanceOf(address) view returns (uint256)"];
@@ -82,6 +84,12 @@ export function toUnits(amount: number, decimals: number, roundUp: boolean): big
   return (BigInt(digits) + (roundUp ? divisor - 1n : 0n)) / divisor;
 }
 
+function rpcProvider(rpcUrl: string | string[] | undefined, d: Deployment): JsonRpcProvider {
+  const urls = (Array.isArray(rpcUrl) ? rpcUrl : (rpcUrl ?? "").split(",")).map((u) => u.trim()).filter(Boolean);
+  if (urls.length > 1) return new FailoverProvider(urls, d.chainId, { staticNetwork: true });
+  return new JsonRpcProvider(urls[0] || d.rpcUrl, d.chainId, { staticNetwork: true });
+}
+
 export class OffStockClient {
   readonly #baseUrl: string;
   readonly #wallet: Wallet;
@@ -92,7 +100,7 @@ export class OffStockClient {
     this.#d = deployment;
     this.#baseUrl = baseUrl.replace(/\/+$/, "");
     try {
-      this.#wallet = new Wallet(privateKey.trim(), new JsonRpcProvider(rpcUrl?.trim() || deployment.rpcUrl, deployment.chainId, { staticNetwork: true }));
+      this.#wallet = new Wallet(privateKey.trim(), rpcProvider(rpcUrl, deployment));
     } catch {
       throw new Error("invalid key");
     }
