@@ -56,6 +56,8 @@ export interface ClientOptions {
   privateKey: string;
   /** Pinned deployment; defaults to the public Base Sepolia deployment. */
   deployment?: Deployment;
+  /** Your own RPC endpoint for the deployment's chain (e.g. an Alchemy URL); defaults to the deployment's public one. */
+  rpcUrl?: string;
 }
 
 const TOKEN_ABI = ["function name() view returns (string)", "function nonces(address) view returns (uint256)", "function balanceOf(address) view returns (uint256)"];
@@ -86,11 +88,11 @@ export class OffStockClient {
   readonly #d: Deployment;
   readonly #names = new Map<string, string>();
 
-  constructor({ baseUrl, privateKey, deployment = BASE_SEPOLIA }: ClientOptions) {
+  constructor({ baseUrl, privateKey, deployment = BASE_SEPOLIA, rpcUrl }: ClientOptions) {
     this.#d = deployment;
     this.#baseUrl = baseUrl.replace(/\/+$/, "");
     try {
-      this.#wallet = new Wallet(privateKey.trim(), new JsonRpcProvider(deployment.rpcUrl, deployment.chainId, { staticNetwork: true }));
+      this.#wallet = new Wallet(privateKey.trim(), new JsonRpcProvider(rpcUrl?.trim() || deployment.rpcUrl, deployment.chainId, { staticNetwork: true }));
     } catch {
       throw new Error("invalid key");
     }

@@ -8,6 +8,7 @@
  *   OFFSTOCK_URL           desk base URL (default http://localhost:8787)
  *   OFFSTOCK_ACCOUNT_ID    testnet taker account for offstock_trade
  *   OFFSTOCK_PRIVATE_KEY   testnet taker ECDSA key for offstock_trade
+ *   OFFSTOCK_RPC_URL       optional Base Sepolia RPC (e.g. your Alchemy URL); defaults to the public endpoint
  *
  * stdout carries the MCP protocol; all logging goes to stderr.
  */
@@ -116,7 +117,7 @@ export async function offstockTrade(args: QuoteArgs): Promise<ToolResult> {
     );
   }
   try {
-    const client = new OffStockClient({ baseUrl: deskUrl(), privateKey });
+    const client = new OffStockClient({ baseUrl: deskUrl(), privateKey, rpcUrl: process.env.OFFSTOCK_RPC_URL });
     const result = await client.trade(args.symbol, args.side, args.sizeUsd);
     return text(result, !result.ok);
   } catch (err) {

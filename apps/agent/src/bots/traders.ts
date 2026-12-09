@@ -70,7 +70,7 @@ async function main() {
   const log = (id: string, msg: string) => console.log(`${new Date().toISOString()} ${id} ${msg}`);
 
   async function run(key: string, first: number) {
-    const client = new OffStockClient({ baseUrl: desk, privateKey: key });
+    const client = new OffStockClient({ baseUrl: desk, privateKey: key, rpcUrl: process.env.BASE_RPC_URL });
     const bot = { id: client.address };
     const done = new Map<string, number>();
     await delay(first);
