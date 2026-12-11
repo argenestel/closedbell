@@ -22,6 +22,9 @@ rsync -a --delete --exclude .vercel --exclude .vercelignore "$ROOT/apps/web/dist
 cat > "$OUT/vercel.json" <<EOF
 {
   "\$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": ".",
   "cleanUrls": false,
   "rewrites": [
     { "source": "/api/:path*", "destination": "$DESK_URL/api/:path*" },
