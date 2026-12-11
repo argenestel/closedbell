@@ -4,7 +4,7 @@
  * The quote engine prices *ordinary* staleness from volatility and time. It cannot know that NVDA
  * reports earnings after tonight's close, that a stock was halted, or that a headline just broke.
  * Every ANALYST_INTERVAL_MIN the analyst reads upcoming earnings (Nasdaq calendar) and fresh
- * headlines (Google News) and asks a panel of LLMs (DeepSeek, Qwen, GLM, Grok; any OpenAI-compatible
+ * headlines (Google News) and asks a panel of LLMs (DeepSeek, Qwen, GLM, and Grok when XAI_API_KEY is set; any OpenAI-compatible
  * endpoint) to rate event risk per symbol. The desk acts on the highest rating at least half of the
  * models that answered back, so one model alone can't widen or pause a price; every model's call is kept.
  *
@@ -207,13 +207,15 @@ function grok(): Provider | null {
 
 const add = (list: Provider[], p: Provider | null) => { if (p && !list.some((x) => x.model === p.model)) list.push(p); };
 
-/** The fallback chain for single calls (position agent): primary, the configured fallback, then Grok. */
+/** The fallback chain for single calls (position agent): primary, the configured fallback, the panel's other models, then Grok. */
 export function providers(): Provider[] {
   const list: Provider[] = [];
-  add(list, primary());
+  const p = primary();
+  add(list, p);
   if (env.LLM_FALLBACK_API_KEY && env.LLM_FALLBACK_BASE_URL && env.LLM_FALLBACK_MODEL) {
     add(list, { baseUrl: env.LLM_FALLBACK_BASE_URL, apiKey: env.LLM_FALLBACK_API_KEY, model: env.LLM_FALLBACK_MODEL, inPerM: env.LLM_FALLBACK_USD_PER_MTOK_IN, outPerM: env.LLM_FALLBACK_USD_PER_MTOK_OUT });
   }
+  if (p) for (const model of env.LLM_PANEL_MODELS.split(",").map((m) => m.trim()).filter(Boolean)) add(list, { ...p, model });
   add(list, grok());
   return list;
 }

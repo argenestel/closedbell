@@ -37,7 +37,7 @@ const Env = z.object({
   LLM_FALLBACK_USD_PER_MTOK_OUT: z.coerce.number().default(0),
   // Extra models on the primary provider that sit on the analyst panel (comma-separated, e.g. "qwen4-max,glm-5.3").
   LLM_PANEL_MODELS: z.string().default(""),
-  // xAI (Grok): on the analyst panel, and the last fallback for the position agent. GROK_API_KEY also works.
+  // xAI (Grok): optional; when set it joins the analyst panel and is the last fallback for the position agent. GROK_API_KEY also works.
   XAI_API_KEY: z.string().optional(),
   GROK_API_KEY: z.string().optional(),
   XAI_BASE_URL: z.string().default("https://api.x.ai/v1"),

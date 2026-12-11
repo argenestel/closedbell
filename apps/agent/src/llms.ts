@@ -33,7 +33,7 @@ Vault deposit: POST /api/vault/deposit {"lp":"0x…","usdUnits":…,"permit":{�
 ## Read
 - GET /api/dealer      per-symbol bid/ask, fair value, mode (quoting/widened/paused) and why
 - GET /api/analyst     the AI panel's event-risk view per symbol (earnings, halts, headlines), with each
-                        model's own rating and reason in votes[] (DeepSeek, Qwen, GLM, Grok)
+                        model's own rating and reason in votes[] (DeepSeek, Qwen, GLM)
 - GET /api/vault       LP vault value per share and holdings
 - GET /api/pnl         P&L split into spread earned, gains and losses on what buyers hold, costs; recent fills
 - GET /api/tape        the desk's decisions, each a Note event from the desk contract (or the fill itself)
